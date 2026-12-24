@@ -90,6 +90,9 @@ func UntilPaced[T any](ctx context.Context, timeout time.Duration, pacing Pacing
 			}
 			failed = err
 			remaining = time.Until(deadline)
+			if remaining <= 0 {
+				return zero, expired()
+			}
 			if pacing.Hint != nil {
 				if hint, ok := pacing.Hint(err); ok && hint >= remaining {
 					// The server asks for more time than is left: its
@@ -97,7 +100,7 @@ func UntilPaced[T any](ctx context.Context, timeout time.Duration, pacing Pacing
 					return zero, err
 				}
 			}
-			if remaining <= 0 || retry >= remaining {
+			if retry >= remaining {
 				return zero, expired()
 			}
 			sleep = retry

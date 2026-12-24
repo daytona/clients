@@ -191,6 +191,28 @@ func TestUntilPaced_aReadThatAnsweredClearsTheFailure(t *testing.T) {
 	})
 }
 
+func TestUntilPaced_aHintThatArrivesOnceTheBudgetIsSpentIsATimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a refusal with a zero retry hint judged once the budget is
+		// spent.
+		failure := cerr.New(cerr.ExitFailure, "GET /sandboxes/sbx: 503 unavailable")
+		pacing := Pacing[string]{
+			Next: func(string, int) time.Duration { return time.Millisecond },
+			Transient: func(error, int) (time.Duration, bool) {
+				time.Sleep(time.Second)
+				return time.Second, true
+			},
+			Hint: func(error) (time.Duration, bool) { return time.Nanosecond, true },
+		}
+		// When
+		_, err := UntilPaced(context.Background(), 100*time.Millisecond, pacing,
+			func(context.Context, time.Duration) (string, error) { return "", failure },
+			func(string) (bool, error) { return false, nil }, nil)
+		// Then it is the timeout carrying the refusal, not the refusal.
+		requireReadTimeout(t, err, failure)
+	})
+}
+
 func TestUntilPaced_aRetryHintLongerThanTheTimeLeftReturnsTheFailure(t *testing.T) {
 	// Given a read refused with a retry hint longer than the time left.
 	failure := cerr.New(cerr.ExitFailure, "GET /sandboxes/sbx: 429 slow down")
