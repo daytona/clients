@@ -4056,6 +4056,30 @@ class TestWakeFenceSparseConfirmingReads:
         merged = _with_report_wake(_read_outcome({**detail, "start_pending": True}), report)
         assert (merged.start_pending, merged.last_error) == (True, "QUEUE_TIMEOUT")
 
+    @pytest.mark.parametrize(
+        ("report_fields", "expected"),
+        [
+            ({}, (None, False)),
+            ({"last_error_sent": True}, (None, True)),
+            ({"last_error": "QUEUE_TIMEOUT", "last_error_sent": True}, ("QUEUE_TIMEOUT", True)),
+        ],
+        ids=["report-omitted", "report-null", "report-error"],
+    )
+    async def test_a_same_version_read_takes_the_last_error_only_when_the_report_sent_it(
+        self, report_fields: Dict[str, object], expected: Tuple[Optional[str], bool]
+    ) -> None:
+        from daytona.v2._events import _read_outcome, _with_report_wake
+
+        # Given a report frame that sent last_error, or omitted it, and a
+        # confirming read at its version that omits it.
+        report = WaitOutcome("stopped", "stopped", version=12, start_pending=False, **report_fields)  # type: ignore[arg-type]
+        detail = {**_sandbox_detail_payload("abc-region-a", "stopped"), "version": 12}
+
+        merged = _with_report_wake(_read_outcome(detail), report)
+
+        # Then the merged read says last_error only when the report did.
+        assert (merged.last_error, merged.last_error_sent) == expected
+
 
 def _wake_item(sandbox_id: str, status: str, version: int, **fields: object) -> Dict[str, object]:
     """A batch-wait item as the API builds it now: with the wake fields."""

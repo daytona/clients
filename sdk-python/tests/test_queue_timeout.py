@@ -351,17 +351,28 @@ async def test_a_confirmed_queue_timeout_leaves_the_reports_wake_fields_on_the_h
     assert sandbox.start_pending is False
 
 
-@pytest.mark.parametrize(("from_report", "kept"), [(True, None), (False, "EARLIER")], ids=["merged", "omitted"])
-async def test_a_confirming_read_takes_the_reports_missing_last_error_as_a_clear(
-    from_report: bool, kept: Optional[str]
+@pytest.mark.parametrize(
+    ("from_report", "sent", "kept"),
+    [(True, True, None), (True, False, "EARLIER"), (False, False, "EARLIER")],
+    ids=["merged-null", "merged-omitted", "unmerged"],
+)
+async def test_a_confirming_read_takes_the_reports_null_last_error_as_a_clear(
+    from_report: bool, sent: bool, kept: Optional[str]
 ) -> None:
     # Given a handle that saw a last error during the wait, and a confirming
-    # read that omits the start's fields: merged from a report with no last
-    # error, that clears it; with nothing merged, the handle keeps its own.
+    # read that omits the start's fields: merged from a report that sent a
+    # null last error, that clears it; from one that omitted it, or with
+    # nothing merged, the handle keeps its own.
     api = _Api({"id": "sbx", "status": "assigned", "version": 11, "start_pending": True})
     read = {"id": "sbx", "status": "stopped", "version": 12, "error": None}
     outcome = WaitOutcome(
-        "stopped", "stopped", version=12, start_pending=False, detail=read, wake_from_report=from_report
+        "stopped",
+        "stopped",
+        version=12,
+        start_pending=False,
+        detail=read,
+        wake_from_report=from_report,
+        last_error_sent=sent,
     )
     hub = _ScriptedHub(_frame("assigned", 11, start_pending=True, last_error="EARLIER"), outcome)
     sandbox = _sandbox(api, hub)

@@ -1562,12 +1562,17 @@ class AsyncSandbox:
                     full_read = self._adopt_batch_item(outcome.detail) or full_read
                 # A confirming read that omits the start's fields keeps the
                 # report's (the hub merged them into the outcome): a report
-                # without a last error clears the handle's.
+                # that sent a null last error clears the handle's, and one
+                # that omitted it keeps the handle's.
                 if outcome.wake_from_report:
                     if outcome.start_pending is not None and outcome.detail.get("start_pending") is None:
                         self._update(start_pending=outcome.start_pending)
                     if "last_error" not in outcome.detail:
-                        self._update(raw_last_error=outcome.last_error)
+                        self._update(
+                            raw_last_error=outcome.last_error
+                            if outcome.last_error_sent or outcome.last_error is not None
+                            else before.raw_last_error
+                        )
                 last_read = (self.state, self.raw_state or "", self.error)
             else:
                 # A frame without a status leaves the wire status unknown (None,

@@ -289,8 +289,9 @@ Reads in `_wait_for_state`:
   status that omits the start's fields keeps the report's
   (`_with_report_wake`, which marks the outcome `wake_from_report`), and the
   wait's handle takes those merged fields too, so a confirmed
-  `QueueTimeoutError` leaves `last_error` set and a report without one clears
-  the handle's; any other read (a state the wait goes on
+  `QueueTimeoutError` leaves `last_error` set; a report that sent
+  `last_error: null` clears the handle's, and one that omitted it keeps the
+  handle's (`last_error_sent`, carried through the merge); any other read (a state the wait goes on
   through, or a terminal state a lagging read can still show) refutes the
   report: its
   `(wire status, version)` goes into `refuted`, frames and held states
