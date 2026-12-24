@@ -19,7 +19,7 @@
       "properties": {
         "reason": {
           "type": "string",
-          "examples": ["dirty-tree", "custom-api-url", "no-daytona", "bad-arguments", "local-sdk-module", "newer-v0"]
+          "examples": ["dirty-tree", "git-in-project", "custom-api-url", "no-daytona", "bad-arguments", "local-sdk-module", "newer-v0"]
         },
         "message": { "type": "string" }
       }

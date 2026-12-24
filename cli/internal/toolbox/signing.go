@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -91,17 +92,74 @@ func SignFileURL(ctx context.Context, apiClient *api.Client, detailClass, sandbo
 	return decodeSignedFileURLPayload(raw, apiClient.ConfiguredURL)
 }
 
-func SingleFileLocalDestination(rawPath, remotePath string) string {
-	if targetDir, ok := localDirectoryIntent(rawPath); ok {
-		if isWindowsVolumeRootDir(targetDir) {
-			return targetDir + path.Base(remotePath)
+// SingleFileLocalDestination is the local path a one-file download of
+// remotePath writes: rawPath itself, or, when rawPath names a directory, the
+// remote file's name inside it. That name must be one plain local file name
+// (LocalFileName); otherwise nothing is written and the error asks for an
+// explicit local name.
+func SingleFileLocalDestination(rawPath, remotePath string) (string, error) {
+	targetDir, ok := localDirectoryIntent(rawPath)
+	if !ok {
+		info, err := os.Stat(rawPath)
+		if err != nil || !info.IsDir() {
+			return rawPath, nil
 		}
-		return filepath.Join(targetDir, path.Base(remotePath))
+		targetDir = rawPath
 	}
-	if info, err := os.Stat(rawPath); err == nil && info.IsDir() {
-		return filepath.Join(rawPath, path.Base(remotePath))
+	name, err := LocalFileName(path.Base(remotePath))
+	if err != nil {
+		return "", err
 	}
-	return rawPath
+	if isWindowsVolumeRootDir(targetDir) {
+		return targetDir + name, nil
+	}
+	return filepath.Join(targetDir, name), nil
+}
+
+// localNamesFollowWindows selects the Windows rules in LocalFileName; tests
+// set it to check them on every platform.
+var localNamesFollowWindows = runtime.GOOS == "windows"
+
+// LocalFileName returns name, the last element of a sandbox path, when it is
+// one plain file name on this machine, so joining it to a local directory
+// stays in that directory. Refused everywhere: an empty name, `.`, `..`, and
+// names holding `/` or NUL. Refused on Windows too: names holding `\` or `:`
+// (separators, drive and UNC forms, alternate data streams) or a character
+// Windows does not allow in names (`* ? " < > |`), names made only of dots
+// and spaces, which Windows reads as `.` or `..`, and reserved device names
+// (`CON`, `NUL`, `COM1`, ..., with or without an extension).
+func LocalFileName(name string) (string, error) {
+	if PlainLocalName(name, localNamesFollowWindows) {
+		return name, nil
+	}
+	return "", cerr.Usage("sandbox file name %q is not a plain local file name", name).
+		WithHint("name the local file or directory in the destination instead of copying into a directory")
+}
+
+// PlainLocalName reports whether name is one plain local file name under
+// LocalFileName's rules, the Windows rules when windows is set.
+func PlainLocalName(name string, windows bool) bool {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+		return false
+	}
+	if windows {
+		return !strings.ContainsAny(name, `\:*?"<>|`) && strings.TrimRight(name, ". ") != "" && !windowsDeviceName(name)
+	}
+	return true
+}
+
+// windowsDeviceName reports whether name is a reserved device name, which
+// Windows opens as the device in every directory: the part before the first
+// dot, without trailing spaces, is one of them in any case.
+func windowsDeviceName(name string) bool {
+	stem, _, _ := strings.Cut(name, ".")
+	switch strings.ToUpper(strings.TrimRight(stem, " ")) {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+		"COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
+		"LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³":
+		return true
+	}
+	return false
 }
 
 // decodeSignedFileURLPayload checks the sign response at runtime the way the

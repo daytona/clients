@@ -47,13 +47,13 @@ func registerLinks(s *mcp.Server, r *Runtime) error {
 	if err := add(s, preview, r.preview, r.Sandbox != ""); err != nil {
 		return err
 	}
-	upload := definition("sandbox_upload_url", "Upload one file: POSIX command (PowerShell: curl.exe/raw url). Needs local shell; without one use sandbox_write_file for text.")
+	upload := definition("sandbox_upload_url", "Upload one file: curl command for POSIX shells or PowerShell (as curl.exe; not cmd.exe); empty, with a note, when the file name or link is unsafe: then POST the file to url as form field file. Needs local shell; without one use sandbox_write_file for text.")
 	// Destructive because an upload replaces an existing file.
 	upload.Annotations = annotations(false, true, false, true)
 	if err := add(s, upload, r.uploadURL, r.Sandbox != ""); err != nil {
 		return err
 	}
-	download := definition("sandbox_download_url", "Download one file: POSIX command (PowerShell: curl.exe/raw url), or browser link. Archive directories first with sandbox_exec.")
+	download := definition("sandbox_download_url", "Download one file: curl command for POSIX shells or PowerShell (as curl.exe; not cmd.exe); empty, with a note, when the file name or link is unsafe: then use url. url also opens in a browser. Archive directories first with sandbox_exec.")
 	download.Annotations = annotations(false, false, false, true)
 	return add(s, download, r.downloadURL, r.Sandbox != "")
 }

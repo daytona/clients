@@ -24,19 +24,55 @@ import (
 // POSIXQuote emits one literal shell argument, including newlines and substitutions.
 func POSIXQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
-// FileCommand quotes both the POSIX shell and curl's multipart filename grammar.
-// -g keeps curl from reading [ ] { } in the URL as a range pattern.
+// FileCommand returns a curl command for one file transfer, or "" when the
+// file name or the link could be read differently by a supported client;
+// the tool result then carries an empty command and a note. The name must be
+// one plain local file name under the strictest (Windows) rules made only of
+// ASCII letters, digits and `.`, `_`, `+`, `-`, not ending in `.`
+// (commandName), and the link only of URL characters and braces, without
+// `'` (commandURL). Each argument
+// then stays one literal word in POSIX shells and in PowerShell, Windows
+// PowerShell 5.1 included, whose native argument passing neither escapes nor
+// keeps quotes inside an argument, and curl's multipart grammar sees no
+// separator in the name. The command is not meant for cmd.exe. -g keeps curl
+// from reading [ ] { } in the URL as a range pattern.
 func FileCommand(method, remotePath, signedURL string) string {
 	name := path.Base(remotePath)
+	if !commandName(name) || !commandURL(signedURL) {
+		return ""
+	}
 	// A basename beginning with '-' must not become a curl option or stdin.
 	if strings.HasPrefix(name, "-") {
 		name = "./" + name
 	}
 	if method == http.MethodPost {
-		escaped := strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(name)
-		return "curl -gfsS -F " + POSIXQuote("file=@\""+escaped+"\"") + " " + POSIXQuote(signedURL)
+		return "curl -gfsS -F " + POSIXQuote("file=@"+name) + " " + POSIXQuote(signedURL)
 	}
 	return "curl -gfsSL -o " + POSIXQuote(name) + " " + POSIXQuote(signedURL)
+}
+
+// noCommandNote explains a link returned without a command.
+func noCommandNote(method string) string {
+	const why = "No command: the file name or link holds characters some shell or file system reads differently. "
+	if method == http.MethodPost {
+		return why + "Send a local file you choose to url as the multipart form field file."
+	}
+	return why + "Download url to a local file name you choose."
+}
+
+// commandName reports whether name may be written into a command. A name
+// ending in `.` is refused too: Windows drops the trailing dot, so the file
+// written would have another name.
+func commandName(name string) bool {
+	return clitoolbox.PlainLocalName(name, true) && !strings.HasSuffix(name, ".") && !strings.ContainsFunc(name, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._+-", r))
+	})
+}
+
+func commandURL(url string) bool {
+	return url != "" && !strings.ContainsFunc(url, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-._~:/?#[]@!$&()*+,;=%{}", r))
+	})
 }
 
 func (r *Runtime) fileURL(ctx context.Context, in fileLinkInput, method string) (*mcp.CallToolResult, fileLinkOutput, error) {
@@ -95,9 +131,14 @@ func (r *Runtime) fileURL(ctx context.Context, in fileLinkInput, method string) 
 		return failure[fileLinkOutput](err)
 	}
 	out := fileLinkOutput{URL: signedURL, ExpiresAt: link.ExpiresAt, Command: FileCommand(method, filePath, signedURL)}
-	if resolved.Detail.Status != "running" {
-		out.Note = "The sandbox must be running when the link is used; call sandbox_exec to start or resume it first."
+	var notes []string
+	if out.Command == "" {
+		notes = append(notes, noCommandNote(method))
 	}
+	if resolved.Detail.Status != "running" {
+		notes = append(notes, "The sandbox must be running when the link is used; call sandbox_exec to start or resume it first.")
+	}
+	out.Note = strings.Join(notes, " ")
 	return boundedJSON(out)
 }
 

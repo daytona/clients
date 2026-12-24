@@ -365,7 +365,7 @@ major version; Go uses its module path's `/v2` suffix instead:
   map to the built declarations or, unbundled, to `src/v0-unbundled.ts`.
   v0's root manifest declares `@opentelemetry/resources` and
   `@opentelemetry/otlp-exporter-base` (`^3.1.1` / `>=0.301.2 <0.303.0` at
-  `v0.242.0`, as its published package does), so the bundle takes those ranges; a runtime
+  `v0.244.0`, as its published package does), so the bundle takes those ranges; a runtime
   import no v0 manifest declares is pinned to the single version v0's
   `yarn.lock` resolves, so strict layouts (pnpm) resolve it; an ambiguous
   lockfile fails the bundle. The dependency
@@ -836,8 +836,8 @@ TypeScript tool).
     `expiresInSeconds`, `createAccessToken()` `ttlSeconds` / `operations` /
     `ports`, `followBuildLogs()` (client and sandbox) `cursor` /
     `timeoutSeconds` / `onEvent`; `reservations.create()` and `createBulk()`
-    `model`, `autoRenew`, `autoRenewWhenEmpty`, and `periods`; `createBulk()`
-    `minCount`; `reservations.renew()` `periods`; `reservations.update()`
+    `model`, `autoRenew`, `autoRenewWhenEmpty`, `periods`, and `termDays`;
+    `createBulk()` `minCount`; `reservations.renew()` `periods`; `reservations.update()`
     `autoRenew` and `autoRenewWhenEmpty`; `sandbox.volumes.pull()`
     `timeoutSeconds`; and `sandbox.mcp.endpoint()`
     `ttlSeconds`.
@@ -934,6 +934,38 @@ TypeScript tool).
   showed no execution timeout: then `timed_out` can only be the expired hold;
   a record the SDK could not parse shows nothing. The create request is never
   retried.
+- **Log reads after a process ended are bounded.** The page walks that
+  collect a finished process's log (Python `_all_log_pages`, TS
+  `collectLogPages`, Go `collectLogPagesHead` / `collectLogs`, whose inline
+  create page counts, the CLI's `finishProcessLogs`) and the PTY tails
+  (Python `_read_tail_page`, TS `terminalConnection`, Go `readTailPage`, each
+  after its first page) end at a next cursor they already read from, and stop
+  at 4,096 pages or 256 MiB of frame data (UTF-8 for text, decoded bytes for
+  base64; the page that crosses it is not kept or written) with
+  `PayloadTooLargeError` / `ErrPayloadTooLarge` (413, `PAYLOAD_TOO_LARGE`,
+  `SDK`; the CLI exit 1, `*ProcessLogTooLongError`, with a hint naming the
+  cursor to resume from). Python and TypeScript return no output with the
+  error; Go returns the frames read before the page that crossed the ceiling
+  with `Reason` unknown, so the partial output is never reported as a
+  complete run. A timed-out run's snapshot keeps its eight-page limit. Go's
+  streaming runs (`followResuming`, with writers or callbacks) are bounded
+  once the process is known to have ended (a terminal create, a stream state
+  event, or `RunCode`'s wait): the follow, resumes included, gets
+  `followAfterEndGrace` (10 s) to reach eof, then the request in progress is
+  cancelled and the rest is read by pages from the last cursor with the same
+  ceiling; events after the end count toward 4,096,000 events and 256 MiB of
+  frame data. A Go stream that never reports the end (`Exec` with writers
+  runs no concurrent wait) is a running process and stays bounded only by the
+  run's `Timeout`.
+  The CLI's follow (`followResuming`) uses the same grace and paged hand-off
+  after the create or a stream state event reports the end, without Go's
+  event and byte count during the grace, and does not resume a drop after the
+  end at all. In both, only the grace's own cancellation (or a drop) hands
+  over to the pages: an error of the caller's writer or callback that lands
+  at the same moment is returned as it is. The CLI's paged read
+  (`finishProcessLogs`) skips the byte ceiling for
+  `StreamProcessOptions.Transfer` (the archive stream of `sandbox cp`),
+  keeping the page ceiling and the repeated-cursor stop.
 - **Blocking runs refuse `stdin="open"`**; `start()` / `session.start()` send
   `keep_logs` `on_exit_ttl` when none is given; an execution timeout of `0` is
   omitted (no deadline); PTYs get `TERM=xterm-256color` unless `env` sets it.
@@ -1176,7 +1208,7 @@ TypeScript tool).
   `resources` entry (`Resources`, `MacosResources`) in MiB (`memory_mib`,
   `memory_max_mib`, `disk_mib`, `disk_max_mib`, the API's unit); the GiB
   fields (`memory`, `memory_max`, `disk`, `disk_max`) are deprecated in 2.x
-  (Python `DeprecationWarning`, TS `@deprecated` + one process warning, Go
+  (Python `FutureWarning`, shown by default, TS `@deprecated` + one process warning, Go
   `// Deprecated:`), must convert to whole MiB, and are removed in 3.0. A GiB
   field and its MiB field set together must agree. Reads carry both. A
   create that sets a GiB field without its MiB twin sends

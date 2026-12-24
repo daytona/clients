@@ -145,6 +145,89 @@ func TestReservationCreate_refusesBadCounts(t *testing.T) {
 	}
 }
 
+// --term-days buys one term per Mac instead of periods, on both the single and
+// the bulk purchase, and the reservation's term_days is printed.
+func TestReservationCreate_termDays(t *testing.T) {
+	termed := strings.TrimSuffix(macReservationFixture(`"m4-10c-16g"`, m4Capacity), "}") + `,"term_days":30}`
+	stdout, _, err := runCLIWithOutput(t, "table", []string{"reservation", "create", "--yes", "--region", "region-a", "--term-days", "30"}, []expectedRequest{{
+		method: http.MethodPost, path: "/reservations", status: 201, bodyJSON: `{"region_id":"region-a","term_days":30}`, response: termed,
+	}})
+	require.NoError(t, err)
+	require.Equal(t, "30", objectRows(t, stdout)["term_days"])
+
+	daily := strings.Replace(termed, `"term_days":30`, `"term_days":1`, 1)
+	batch := `{"requested":2,"reserved":2,"reservations":[` + daily + `,` + daily + `]}`
+	stdout, stderr, err := runCLIWithOutput(t, "table", []string{"reservation", "create", "--yes", "--region", "region-a", "--count", "2", "--term-days", "1"}, []expectedRequest{{
+		method: http.MethodPost, path: "/reservations/bulk", status: 201, bodyJSON: `{"region_id":"region-a","count":2,"term_days":1}`, response: batch,
+	}})
+	require.NoError(t, err)
+	require.Len(t, strings.Split(strings.TrimSpace(stdout), "\n"), 3)
+	require.Equal(t, "reserved 2 of 2 Macs\n", stderr)
+
+	// A reservation bought with periods has no term.
+	stdout, _, err = runCLIWithOutput(t, "table", []string{"reservation", "create", "--yes", "--region", "region-a"}, []expectedRequest{{
+		method: http.MethodPost, path: "/reservations", status: 201, bodyJSON: `{"region_id":"region-a"}`, response: macReservationFixture(`"m4-10c-16g"`, m4Capacity),
+	}})
+	require.NoError(t, err)
+	require.Equal(t, "-", objectRows(t, stdout)["term_days"])
+
+	for _, args := range [][]string{{"--term-days", "0"}, {"--term-days", "-1"}, {"--term-days", "7"}, {"--term-days", "31"}} {
+		_, _, err = runCLI(t, append([]string{"reservation", "create", "--yes", "--region", "region-a"}, args...), nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", args)
+		require.Equal(t, "error: term_days must be 1 or 30\n", stderrOf(err), "%v", args)
+	}
+	// A --file body is checked the same way before the confirmation: an
+	// explicit null (which would buy the default period), a term beside
+	// periods, and a term that is not 1 or 30.
+	dir := t.TempDir()
+	for body, message := range map[string]string{
+		`{"region_id":"region-a","term_days":null}`:           "error: term_days must be 1 or 30\n",
+		`{"region_id":"region-a","term_days":2}`:              "error: term_days must be 1 or 30\n",
+		`{"region_id":"region-a","term_days":30,"periods":2}`: "error: periods and term_days do not combine: a term purchase buys one term per Mac\n",
+	} {
+		path := filepath.Join(dir, "body.json")
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+		_, _, err = runCLI(t, []string{"reservation", "create", "--file", path}, nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), body)
+		require.Equal(t, message, stderrOf(err), body)
+	}
+	// A null periods beside a term is no periods.
+	path := filepath.Join(dir, "body.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"region_id":"region-a","term_days":1,"periods":null}`), 0o600))
+	_, _, err = runCLI(t, []string{"reservation", "create", "--yes", "--file", path}, []expectedRequest{{
+		method: http.MethodPost, path: "/reservations", status: 201, bodyJSON: `{"region_id":"region-a","term_days":1}`, response: daily,
+	}})
+	require.NoError(t, err)
+	_, _, err = runCLI(t, []string{"reservation", "create", "--yes", "--region", "region-a", "--term-days", "30", "--periods", "2"}, nil)
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "[periods term-days] were all set")
+}
+
+// --dry-run --term-days prices the purchase from the model's term price.
+func TestReservationCreate_dryRunPricesATerm(t *testing.T) {
+	routing := expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()}
+	catalog := expectedRequest{method: http.MethodGet, path: "/mac-catalog", query: "region_ids=region-b", status: 200, response: macCatalogFixture()}
+
+	stdout, _, err := runCLIWithOutput(t, "table", []string{"reservation", "create", "--region", "region-b", "--term-days", "30", "--dry-run"}, []expectedRequest{routing, catalog})
+	require.NoError(t, err)
+	require.Equal(t, "would reserve 1 x m4-10c-16g in region-b: $971.36 per Mac per 30-day term, $971.36 in total; 4 available now\n", stdout)
+
+	// Two Macs: the rate times every Mac-hour, rounded up once (134.91 x 1440 h).
+	stdout, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--count", "2", "--term-days", "30", "--dry-run"}, []expectedRequest{routing, catalog})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"region":"region-b","model":"m4-10c-16g","count":2,"available":4,"term_days":30,"term_cents":97136,"period_cents":null,"total_cents":194271}`, stdout)
+
+	stdout, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--model", "m4pro-12c-24g", "--term-days", "1", "--dry-run"}, []expectedRequest{routing, catalog})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"region":"region-b","model":"m4pro-12c-24g","count":1,"available":0,"term_days":1,"period_cents":null,"total_cents":null}`, stdout)
+
+	daily := catalog
+	daily.response = strings.Replace(catalog.response, `,{"days":30,"cents_per_hour":134.91,"term_cents":97136}`, "", 1)
+	_, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--term-days", "30", "--dry-run"}, []expectedRequest{routing, daily})
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+	require.Equal(t, "error: Mac model m4-10c-16g in region region-b has no 30-day term on sale (see `daytona mac-model list --region region-b`)\n", stderrOf(err))
+}
+
 // --dry-run reads the region's GET /mac-catalog and buys nothing: the model
 // defaults to the region's default model.
 func TestReservationCreate_dryRunPricesFromTheCatalog(t *testing.T) {
@@ -278,28 +361,5 @@ func TestReservationCreate_help(t *testing.T) {
 		"Change a Mac reservation's renewal settings",
 	} {
 		require.Contains(t, parent, line)
-	}
-}
-
-func TestReservationCreate_refusesATermFromFile_beforeQuotingOrBuying(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		args []string
-	}{
-		{"single", []string{"--yes"}},
-		{"single dry run", []string{"--dry-run"}},
-		{"bulk", []string{"--yes", "--count", "3"}},
-		{"bulk dry run", []string{"--dry-run", "--count", "3"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			// Given
-			bodyPath := filepath.Join(t.TempDir(), "reservation.json")
-			require.NoError(t, os.WriteFile(bodyPath, []byte(`{"region_id":"region-b","term_days":30}`), 0o600))
-			// When: no request is expected.
-			_, _, err := runCLI(t, append([]string{"reservation", "create", "--file", bodyPath}, tc.args...), nil)
-			// Then
-			require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
-			require.EqualError(t, err, `--file: "term_days" is not supported by the CLI yet; buy a term from the dashboard`)
-		})
 	}
 }

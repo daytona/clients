@@ -224,6 +224,7 @@ func cloneSandboxInfo(info SandboxInfo) SandboxInfo {
 	out := info
 	out.Labels = maps.Clone(info.Labels)
 	out.PortMap = slices.Clone(info.PortMap)
+	out.CACertificateFingerprints = slices.Clone(info.CACertificateFingerprints)
 	out.Image = clonePointer(info.Image)
 	out.Snapshot = clonePointer(info.Snapshot)
 	out.Persistent = clonePointer(info.Persistent)

@@ -177,6 +177,39 @@ jobs:
           uv run pytest -q -n auto
           uv build --out-dir "$RUNNER_TEMP/dist"
 
+  # Windows looks a bare program name up in the working directory before PATH: these tests check that both tools start
+  # only an installed Git there. The rest of the suites use POSIX shell stand-ins and run on Linux above.
+  windows-git:
+    name: Git lookup on Windows (npm and PyPI daytona-upgrade)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: upgrade/typescript/package-lock.json
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: npm daytona-upgrade
+        working-directory: upgrade/typescript
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npx vitest run --testTimeout=60000 tests/git-program.test.ts
+      - name: PyPI daytona-upgrade
+        working-directory: upgrade/python
+        shell: bash
+        env:
+          UV_PYTHON: '3.13'
+        run: |
+          set -euo pipefail
+          uv python install "$UV_PYTHON"
+          uv sync --locked
+          uv run pytest -q tests/test_git_program.py
+
   examples-typescript:
     name: Pinned 0.x TypeScript examples upgraded and type-checked against 2.x
     runs-on: ubuntu-latest

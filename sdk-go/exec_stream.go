@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 	"time"
 )
 
@@ -112,7 +113,12 @@ func (h *ProcessHandle) recoverExec(
 // whenever the stream goes idle for execFollowIdle or drops.
 func (o ExecOptions) consume(ctx context.Context, handle *ProcessHandle) ([]LogFrame, error) {
 	logs := make([]LogFrame, 0)
-	err := handle.followResuming(ctx, execFollowIdle, func(event ProcessLogEvent) error {
+	var ended chan struct{}
+	if handle.createdEnded {
+		ended = make(chan struct{})
+		close(ended)
+	}
+	err := handle.followResuming(ctx, execFollowIdle, ended, func(event ProcessLogEvent) error {
 		value, ok := event.(ProcessLogFrameEvent)
 		if !ok {
 			return nil
@@ -135,16 +141,42 @@ const processFollowResumes = 3
 // stream does not lose the run's result; a request counts as progress only
 // when it moved the cursor. Every other error, an error from onEvent
 // included, returns at once.
+//
+// Once the process is known to have ended (a state event on the stream, or
+// ended closed by the caller) the follow, resumes included, gets
+// followAfterEndGrace to reach eof. When the grace runs out the request or
+// pause in progress is cancelled and the rest of the log is read by pages
+// from the last event's cursor (collectLogPagesBudget, which ends on a
+// repeated cursor and has the collection ceiling), handed to onEvent as frame
+// events. Events the
+// stream delivers after the end count toward the same ceiling
+// (logCollectionMaxFrames events, logCollectionMaxBytes of frame data); past
+// it the follow returns ErrPayloadTooLarge without handing on the event that
+// passed it.
 func (h *ProcessHandle) followResuming(
-	ctx context.Context, idle time.Duration, onEvent func(ProcessLogEvent) error,
+	ctx context.Context, idle time.Duration, ended <-chan struct{}, onEvent func(ProcessLogEvent) error,
 ) error {
+	followCtx, after, release := h.newFollowAfterEnd(ctx, ended)
+	defer release()
+	counted := func(event ProcessLogEvent) error {
+		if err := after.count(event); err != nil {
+			return err
+		}
+		return onEvent(event)
+	}
 	cursor := ""
 	failures := 0
 	var delay time.Duration
 	for {
 		opened := cursor
-		next, dropped, err := h.followOnce(ctx, cursor, idle, onEvent)
+		next, dropped, err := h.followOnce(followCtx, cursor, idle, counted)
 		cursor = next
+		// Only the grace's own cancellation (its cause travels in the
+		// request's error) or a drop hands over to the pages; an error of
+		// onEvent or of the ceiling is returned as it is.
+		if graceEnded(ctx, followCtx) && (dropped != nil || errors.Is(err, errFollowAfterEndGrace)) {
+			return h.followRestByPages(ctx, cursor, after, onEvent)
+		}
 		if err != nil || dropped == nil {
 			return err
 		}
@@ -160,10 +192,142 @@ func (h *ProcessHandle) followResuming(
 		}
 		var pause time.Duration
 		delay, pause = readRetryDelay(delay, dropped)
-		if err = processFollowPause(ctx, h.sandbox.client.ctx, pause); err != nil {
+		if err = processFollowPause(followCtx, h.sandbox.client.ctx, pause); err != nil {
+			if graceEnded(ctx, followCtx) && errors.Is(err, errFollowAfterEndGrace) {
+				return h.followRestByPages(ctx, cursor, after, onEvent)
+			}
 			return err
 		}
 	}
+}
+
+// followAfterEndGrace is how long a follow may stay open once its process is
+// known to have ended before the rest of the log is read by pages. A healthy
+// stream sends its last frames and eof well within it.
+var followAfterEndGrace = 10 * time.Second
+
+// errFollowAfterEndGrace is the cause a follow is cancelled with when the
+// grace after the end runs out.
+var errFollowAfterEndGrace = errors.New("process log follow outlasted its grace after the process ended")
+
+// newFollowAfterEnd returns the context a follow's requests and pauses run
+// under, cancelled when the grace after the end runs out, its tracker, and
+// the function that releases both. A closed ended marks the end.
+func (h *ProcessHandle) newFollowAfterEnd(
+	ctx context.Context, ended <-chan struct{},
+) (context.Context, *followAfterEnd, func()) {
+	followCtx, cancel := context.WithCancelCause(ctx)
+	after := &followAfterEnd{processID: h.id, cancel: cancel}
+	if ended != nil {
+		select {
+		case <-ended:
+			// Already known (a terminal create): the end applies from the
+			// first event the follow reads.
+			after.markEnded()
+			return followCtx, after, after.releaser(cancel)
+		default:
+		}
+		go func() {
+			select {
+			case <-ended:
+				after.markEnded()
+			case <-followCtx.Done():
+			}
+		}()
+	}
+	return followCtx, after, after.releaser(cancel)
+}
+
+// releaser stops the grace timer, so it never fires after the follow
+// returned, and cancels the follow's context.
+func (f *followAfterEnd) releaser(cancel context.CancelCauseFunc) func() {
+	return func() {
+		f.stop()
+		cancel(nil)
+	}
+}
+
+// graceEnded reports whether followCtx was cancelled because the grace after
+// the end ran out, while the caller's ctx is still live.
+func graceEnded(ctx, followCtx context.Context) bool {
+	return ctx.Err() == nil && errors.Is(context.Cause(followCtx), errFollowAfterEndGrace)
+}
+
+// followRestByPages reads the log after cursor by pages and hands each frame
+// to onEvent; past the collection ceiling it hands on the frames read before
+// the page that passed it and returns ErrPayloadTooLarge.
+func (h *ProcessHandle) followRestByPages(
+	ctx context.Context, cursor string, after *followAfterEnd, onEvent func(ProcessLogEvent) error,
+) error {
+	// A page read from a cursor retention has passed fails (CURSOR_EXPIRED)
+	// rather than skip frames, so the pages need no gap signal of their own.
+	frames, _, readErr := h.collectLogPagesBudget(ctx, cursor, 0, &after.budget)
+	for _, frame := range frames {
+		if err := onEvent(ProcessLogFrameEvent{Cursor: frame.Cursor, Frame: frame}); err != nil {
+			return err
+		}
+	}
+	return readErr
+}
+
+// followAfterEnd tracks a follow once its process has ended.
+type followAfterEnd struct {
+	processID string
+	cancel    context.CancelCauseFunc
+	mu        sync.Mutex
+	ended     bool
+	stopped   bool
+	timer     *time.Timer
+	events    int
+	budget    logBudget
+}
+
+// markEnded records the end and arms the grace timer, once.
+func (f *followAfterEnd) markEnded() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ended || f.stopped {
+		return
+	}
+	f.ended = true
+	f.timer = time.AfterFunc(followAfterEndGrace, func() { f.cancel(errFollowAfterEndGrace) })
+}
+
+func (f *followAfterEnd) isEnded() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.ended
+}
+
+// stop disarms the grace timer; a markEnded after it (the end arriving as
+// the follow returns) arms none.
+func (f *followAfterEnd) stop() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped = true
+	if f.timer != nil {
+		f.timer.Stop()
+	}
+}
+
+// count counts an event the follow read. Every event after the end counts
+// toward the ceiling, state events included; the state event that reports
+// the end does not.
+func (f *followAfterEnd) count(event ProcessLogEvent) error {
+	if !f.isEnded() {
+		if _, ok := event.(ProcessLogStateEvent); ok {
+			f.markEnded()
+		}
+		return nil
+	}
+	f.events++
+	if f.events > logCollectionMaxFrames {
+		return logTooLong(f.processID)
+	}
+	if frame, ok := event.(ProcessLogFrameEvent); ok {
+		return f.budget.data(f.processID, len(frame.Frame.Data))
+	}
+	return nil
 }
 
 // followOnce follows one log request from cursor. It returns the last

@@ -657,6 +657,16 @@ one image's id and another image's name is ambiguous: `list_builds` and
   sandbox cannot stop; create a replacement without the proxy. Adding a proxy
   raises `BadRequestError` (400) when macOS proxy support is disabled, or
   `ServiceUnavailableError` (503) when the outbound proxy feature is disabled.
+  `passthrough_domains` lists entries of `allow_domains` whose HTTPS
+  connections on TCP port 443 are relayed without TLS termination: HTTP on them is not
+  inspected and secrets are never substituted on them. Passthrough routes by
+  the TLS server name alone, so a destination that shares a TLS endpoint with
+  other hosts can be used for domain fronting: treat an entry as an allowance
+  for that server name, not an HTTP host restriction. Omitted or empty
+  terminates every allowed domain. The API refuses an entry that is not in
+  `allow_domains` or that overlaps an attached secret's allowed domains, and
+  answers 503 where no capacity in the region supports it yet. The policy
+  reads them back as `passthrough_domains` (empty when none).
 - **Runtime-managed sandbox secrets** (supported Linux sandbox configurations)
   — `sandbox.get_secrets()` and `sandbox.replace_secrets(secrets=[...], if_match=...)`
   over `GET|PUT /sandboxes/{id}/secrets`.
@@ -1400,9 +1410,22 @@ with its reservation, or with its Mac when that Mac fails.
 organization in the region with room for its size, or, when none has room and
 your organization's auto-reserve setting is on, the server buys a reservation of the
 cheapest model that fits. `reservation="new"` always buys such a reservation for the
-sandbox (`auto_renew` is accepted only here). A reservation ID targets that
+sandbox (`auto_renew` and `model`, the Mac model to buy instead of the
+cheapest that fits, are accepted only here). `ca_certificates` (at most 4
+PEM strings) adds CA certificates that processes the sandbox's daemon starts
+trust through the CA bundle variables (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
+`NODE_EXTRA_CA_CERTS`, ...), as does the platform's egress proxy for the
+sandbox's upstream connections; apps that use the macOS system trust store do
+not trust them; `sandbox.ca_certificate_fingerprints` reads back their
+SHA-256 fingerprints. A reservation ID targets that
 reservation. Acceptance does not reserve room; the sandbox can wait for room
-or time out. Reservations are billed per 24-hour period; without `model`,
+or time out. Reservations are billed per period, whose length the catalog
+reports (`MacPrice.period_seconds`, and `MacReservation.period_seconds`);
+`periods` buys or renews several at once, up to the region's
+`max_reservation_periods` in the catalog. A reservation can be bought per term
+instead, with `term_days` (1 or 30 days, priced per model in the catalog's
+`MacPrice.term_prices`; automatic renewal adds one term of the same length,
+and `MacReservation.term_days` reports it); without `model`,
 `reservations.create()` reserves the region's default model and never upgrades
 an unavailable model to another one.
 
@@ -1489,8 +1512,8 @@ source, use `fork.wait(until="stopped")`.
 `d.v2.create_gpu(image, ...)` (`POST /sandboxes/gpu`) creates a sandbox with
 GPUs passed through, from a registered image name or `img_…` id. `gpu_type`
 picks the type: a `GpuType` (`from daytona.v2 import GpuType`;
-`GpuType.GB10`, `GpuType.H100`), any other type name as a string (sent
-unchanged), or a list of them in order of preference; omitted, the platform's
+`GpuType.GB10`, `GpuType.H100`, `GpuType.RTX_PRO_6000`), any other type name
+as a string (sent unchanged), or a list of them in order of preference; omitted, the platform's
 default type is used. `gpu_count` is the number of GPUs (default 1). The API
 checks types and counts and answers `BadRequestError` naming the valid
 values. `resources`, `env`, `labels`, `ports`, `volumes`, `secrets`, `user`,
@@ -1558,6 +1581,17 @@ reported them; `reason` is always set (`"unknown"` with the value on
 back from the process log, so its `keep_logs=` takes `"on_exit_ttl"` (default)
 or `"until_cleanup"`, not `"none"`. It returns no handle to write to, so it
 refuses `stdin="open"`: use `start()` for a process that reads stdin.
+
+Once the process has ended, `run()`, `session.run()` and `interpreter.run()` /
+`sandbox.run_code()` read its log a page at a time. That read ends at the
+log's end or at a position it has already read, and stops at 4,096 pages or
+256 MiB of frame data, far above what a sandbox keeps of one process's log:
+past either it raises `PayloadTooLargeError` (413, `PAYLOAD_TOO_LARGE`, source
+`SDK`) rather than return part of the output. Read such a log with
+`ProcessHandle.logs()` a page at a time, or follow it with `stream_logs()`. A
+result whose `reason` is `"timed_out"` reads at most eight pages instead. A
+PTY connection that reads the log of a process that ended before it opened
+stops at the same limits, after its first page, with the same error.
 
 `run()`, `session.run()` and `ProcessHandle.wait()` wait in rounds: the
 sandbox holds each request for at most 30 seconds (its read is bounded at 35
@@ -1913,15 +1947,33 @@ from the start) cannot be decoded: it is left out of `results` and reported
 with a `RuntimeWarning`. When the sandbox no longer holds the start of the
 log, the outputs after the lost part are kept.
 
-The first run of a language in a sandbox starts its kernel and installs it when
-the image does not ship it, which adds a few seconds: Python installs
-`ipykernel` from PyPI (`pypi.org`, `files.pythonhosted.org`) unless the image's
-Python already has it and its `venv` module, and TypeScript / JavaScript download Deno from
-`dl.deno.land` unless `deno` is on the image's `PATH`. A sandbox whose network
-policy blocks those hosts needs an image that ships the kernel, or those
-domains in `allow_domains`. When the kernel cannot be installed or started,
-the code does not run and `run_code()` raises `KernelUnavailableError` with the
-sandbox's setup diagnostic:
+In a Linux sandbox, GPU sandboxes included, the first run of a language starts
+its kernel in about two seconds and needs no network access: the platform
+provides `ipykernel` and Deno. What remains for the image:
+
+- Python code needs Python in the image.
+- The platform's Deno needs glibc, so TypeScript and JavaScript on a
+  musl-based image (such as Alpine) need a `deno` built for it on the image's
+  `PATH`.
+- A Python the platform's `ipykernel` does not cover installs `ipykernel` from
+  PyPI (`pypi.org`, `files.pythonhosted.org`) on its first run, so a sandbox
+  whose network policy blocks those hosts needs those domains in
+  `allow_domains`. That is any Python other than CPython 3.9 to 3.14 on glibc or
+  3.11 to 3.13 on musl, a free-threaded build, and a Python on an image with
+  glibc older than 2.26.
+
+A macOS sandbox still installs the kernel on the first run of a language,
+which takes a few seconds longer: Python installs `ipykernel` from PyPI
+(`pypi.org`, `files.pythonhosted.org`) unless the image's Python already has it
+and its `venv` module, and TypeScript / JavaScript download Deno from
+`dl.deno.land` unless `deno` is on the image's `PATH`. A macOS sandbox whose
+network policy blocks those hosts needs an image whose Python has `ipykernel`
+and `venv` and that has `deno` on its `PATH`, or those domains in
+`allow_domains`.
+
+When the kernel cannot be installed or started, the code does not run and
+`run_code()` raises `KernelUnavailableError` with the sandbox's setup
+diagnostic:
 
 ```python
 from daytona.v2 import KernelUnavailableError

@@ -25,6 +25,10 @@ type ProcessHandle struct {
 	// own deadline. The timeout is fixed at create. A record that failed to
 	// parse says nothing about it.
 	noExecutionTimeout atomic.Bool
+	// createdEnded records that the create response reported the process
+	// already terminal, so a run that follows its log starts with the end
+	// known (followResuming).
+	createdEnded bool
 }
 
 // observeExecutionTimeout records the execution timeout a record of this

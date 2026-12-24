@@ -170,6 +170,7 @@ func TestCreateGPU_returnsTheTypedAPIErrors(t *testing.T) {
 func TestGPUType_isAnOpenString(t *testing.T) {
 	require.Equal(t, "gb10", string(GPUTypeGB10))
 	require.Equal(t, "h100", string(GPUTypeH100))
+	require.Equal(t, "rtx-pro-6000", string(GPUTypeRTXPro6000))
 }
 
 func TestGPUType_namesEveryContractValue(t *testing.T) {

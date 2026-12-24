@@ -30,10 +30,11 @@ it('detects a dirty target when the environment redirects to a clean repository'
 it('removes all repository-affecting variables and passes the target with -C', () => {
   // Given
   const root = temporaryProject();
+  const bin = temporaryProject();
   const conditions = gitVariables.map(name => `[ -n "\${${name}+x}" ]`).join(' || ');
-  writeFileSync(join(root, 'git'), `#!/bin/sh\nif ${conditions}; then exit 99; fi\n[ "$1" = -C ] && [ "$2" = "${root}" ] || exit 98\necho '?? app.ts'\n`);
-  chmodSync(join(root, 'git'), 0o755);
-  vi.stubEnv('PATH', root);
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nif ${conditions}; then exit 99; fi\n[ "$1" = -C ] && [ "$2" = "${root}" ] || exit 98\necho '?? app.ts'\n`);
+  chmodSync(join(bin, 'git'), 0o755);
+  vi.stubEnv('PATH', bin);
   for (const name of gitVariables) vi.stubEnv(name, 'redirect');
   // When
   const safety = gitSafety(root, false);
@@ -47,10 +48,11 @@ it('writes without invoking broken Git when force is requested', async () => {
     'package.json': '{"dependencies":{"@daytona/sdk":"^0.224.0"}}',
     'app.ts': "import { Daytona } from '@daytona/sdk'; new Daytona().create();",
   });
-  const marker = join(root, 'git-called');
-  writeFileSync(join(root, 'git'), `#!/bin/sh\necho called > "${marker}"\nexit 99\n`);
-  chmodSync(join(root, 'git'), 0o755);
-  vi.stubEnv('PATH', root);
+  const bin = temporaryProject();
+  const marker = join(bin, 'git-called');
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\necho called > "${marker}"\nexit 99\n`);
+  chmodSync(join(bin, 'git'), 0o755);
+  vi.stubEnv('PATH', bin);
   // When
   const code = await main([root, '--force', '--yes'], { out: () => undefined, err: () => undefined });
   // Then

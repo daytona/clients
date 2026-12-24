@@ -171,6 +171,14 @@ _PTY_CLEANUP_SECONDS: Final = 5.0
 # returned with a ``timed_out`` result is bounded instead of chasing the tail.
 # Same value as the TS SDK's TIMED_OUT_LOG_PAGE_LIMIT.
 TIMED_OUT_LOG_PAGE_LIMIT = 8
+# The most of a log the SDK reads after its process ended: pages, and bytes
+# of frame data (UTF-8 for text, decoded for a PTY's base64). Both sit far above what a sandbox keeps of
+# one process's log, so only a log that never ends reaches them; the read then
+# raises PayloadTooLargeError instead of returning part of the output. Same
+# values as the TS SDK's LOG_COLLECTION_MAX_PAGES / _MAX_BYTES, the Go SDK's
+# and the CLI's.
+_LOG_COLLECTION_MAX_PAGES: Final = 4096
+_LOG_COLLECTION_MAX_BYTES: Final = 256 * 1024 * 1024
 # A followed log the server ends without eof, and one the HTTP client could
 # not finish reading. The second names no cursor: a stream cut before its
 # first event has none but the one the caller started from.
@@ -184,17 +192,48 @@ async def _all_logs(handle: AsyncProcessHandle, *, max_pages: Optional[int] = No
 
 async def _all_log_pages(handle: AsyncProcessHandle, *, max_pages: Optional[int] = None) -> List[LogPage]:
     """The log's pages from its retained head (a page's ``truncated_head``
-    marks frames removed before it)."""
+    marks frames removed before it).
+
+    Ends at the log's end, an empty page, or a next cursor this walk already
+    read from. Past ``_LOG_COLLECTION_MAX_PAGES`` pages or
+    ``_LOG_COLLECTION_MAX_BYTES`` bytes of frame data it raises
+    ``PayloadTooLargeError`` (413, ``PAYLOAD_TOO_LARGE``, source ``SDK``).
+    """
     pages: List[LogPage] = []
     cursor: Optional[str] = None
+    seen: Set[str] = set()
+    data_bytes = 0
     while True:
         if max_pages is not None and len(pages) >= max_pages:
             return pages
+        if len(pages) >= _LOG_COLLECTION_MAX_PAGES:
+            raise _log_too_long(handle.id)
         page = await handle.logs(cursor=cursor)
         pages.append(page)
-        if page.eof or not page.next_cursor or page.next_cursor == cursor or not page.items:
+        data_bytes += sum(_utf8_length(frame.data) for frame in page.items)
+        if data_bytes > _LOG_COLLECTION_MAX_BYTES:
+            raise _log_too_long(handle.id)
+        if cursor is not None:
+            seen.add(cursor)
+        if page.eof or not page.next_cursor or page.next_cursor in seen or not page.items:
             return pages
         cursor = page.next_cursor
+
+
+def _utf8_length(text: str) -> int:
+    # A lone surrogate (JSON allows one) counts as the 3 bytes it encodes to.
+    return len(text.encode("utf-8", "surrogatepass"))
+
+
+def _log_too_long(process_id: str) -> DaytonaError:
+    return create_error(
+        f"process {process_id} log is longer than the SDK reads after the process ends "
+        f"({_LOG_COLLECTION_MAX_PAGES} pages or {_LOG_COLLECTION_MAX_BYTES // (1024 * 1024)} MiB); "
+        "read it a page at a time with logs() or follow it with stream_logs()",
+        413,
+        "PAYLOAD_TOO_LARGE",
+        "SDK",
+    )
 
 
 def _malformed_event(event: str, field: str) -> DaytonaError:
@@ -660,9 +699,12 @@ class AsyncPtyConnection:
         self._failure: Optional[BaseException] = None
         # The log position still to read once the socket closed, a page per
         # read that needs more. `_tail_seen` holds the cursors it has read
-        # from: a repeated one ends it, as in every cursor walk.
+        # from: a repeated one ends it, as in every cursor walk; it stops at
+        # the log collection ceiling of pages and decoded bytes.
         self._tail: Optional[str] = None
         self._tail_seen: Set[str] = set()
+        self._tail_pages = 0
+        self._tail_bytes = 0
         self._read_lock = anyio.Lock()
         # The close the socket raises (`websockets` is imported only once a
         # terminal is attached, not with the SDK).
@@ -796,6 +838,10 @@ class AsyncPtyConnection:
         A position the sandbox no longer keeps moves on to its first available
         one, or ends the log when there is none.
         """
+        if self._tail_pages >= _LOG_COLLECTION_MAX_PAGES:
+            self._end(_log_too_long(self.handle.id))
+            return
+        self._tail_pages += 1
         self._tail_seen.add(cursor)
         try:
             page = await self.handle.logs(cursor=cursor, encoding="base64")
@@ -813,6 +859,10 @@ class AsyncPtyConnection:
                 self._end(None)
             return
         if self._closed_locally:
+            return
+        self._tail_bytes += sum(len(chunk) for chunk in chunks)
+        if self._tail_bytes > _LOG_COLLECTION_MAX_BYTES:
+            self._end(_log_too_long(self.handle.id))
             return
         self._pending.extend(chunk for chunk in chunks if chunk)
         if page.eof or not page.next_cursor or page.next_cursor in self._tail_seen:
@@ -1065,8 +1115,9 @@ class AsyncProcessService:
 
         The result holds the output available when the call returns:
         its per-process log is bounded, so very large output loses its oldest
-        frames, and a result that timed out collects only the first few log
-        pages.
+        frames, and a result that timed out reads at most eight log pages. Once the process has ended, a log that does not end after
+        4,096 pages or 256 MiB of frame data raises ``PayloadTooLargeError``
+        rather than return part of it.
 
         **Shell selection.** A string ``command`` runs through the sandbox shell
         (``bash``, else ``sh``; pin another with ``shell=``). Quote globs and brackets

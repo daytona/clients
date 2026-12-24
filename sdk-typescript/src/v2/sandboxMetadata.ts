@@ -28,6 +28,7 @@ export type SandboxMetadata = {
   lastError: string | undefined
   startTimeoutAt: string | undefined
   version: number | undefined
+  caCertificateFingerprints: readonly string[] | undefined
 }
 
 export function isSandboxInfo(value: SandboxDto | SandboxInfo): value is SandboxInfo {
@@ -84,6 +85,7 @@ const SANDBOX: ResponseFields = {
   created_at: 'timestamp?', updated_at: 'timestamp?', started_at: 'timestamp?', stopped_at: 'timestamp?',
   last_activity_at: 'timestamp?', create_timeout_at: 'timestamp?', ssh_gateway_host: 'string?', ssh_gateway_port: 'int32?',
   start_pending: 'boolean?', last_error: 'string?', start_timeout_at: 'timestamp?', version: 'integer?',
+  ca_certificate_fingerprints: arrayOf('string', true),
 }
 
 /**
@@ -159,6 +161,8 @@ export function metadataFromSandbox(sandbox: SandboxDto): SandboxMetadata {
     // whatever the object carries.
     startTimeoutAt: sandbox.start_pending === false || sandboxState(sandbox.status) === 'started' ? undefined : sandbox.start_timeout_at ?? undefined,
     version: sandbox.version ?? undefined,
+    // Omitted when empty; a batch-wait item that omits it keeps the handle's.
+    caCertificateFingerprints: sandbox.ca_certificate_fingerprints == null ? undefined : Object.freeze([...sandbox.ca_certificate_fingerprints]),
   }
 }
 
@@ -205,6 +209,7 @@ export function metadataFromInfo(info: SandboxInfo): SandboxMetadata {
     lastError: undefined,
     startTimeoutAt: undefined,
     version: undefined,
+    caCertificateFingerprints: undefined,
   }
 }
 

@@ -26,22 +26,21 @@ func TestReadyCommandKeepsUntrustedValuesLiteral(t *testing.T) {
 			dir := t.TempDir()
 			curl := filepath.Join(dir, "curl")
 			require.NoError(t, os.WriteFile(curl, []byte("#!/bin/sh\nprintf '%s\\000' \"$@\"\n"), 0700))
-			url := "https://proxy.example/a'$(printf injected)`printf bad`\n?q=x"
-			name := "/remote/a'\";file,with\\slashes.txt"
+			url := "https://proxy.example/a$(printf)&b=1;c=[x]{y}!*?q=%20#f"
+			name := "/remote/-a+b_c.tar.gz"
 			command := FileCommand(method, name, url)
+			require.NotEmpty(t, command)
 			sh := exec.CommandContext(t.Context(), "sh", "-c", command)
 			sh.Env = append(os.Environ(), "PATH="+dir)
 			// When.
 			output, err := sh.Output()
-			// Then: substitutions and newlines stayed inside one argument.
+			// Then: the link and the name each stayed one literal argument.
 			require.NoError(t, err)
 			args := strings.Split(strings.TrimSuffix(string(output), "\x00"), "\x00")
-			require.Equal(t, url, args[len(args)-1])
 			if method == http.MethodGet {
-				require.Equal(t, []string{"-gfsSL", "-o", filepath.Base(name), url}, args)
+				require.Equal(t, []string{"-gfsSL", "-o", "./-a+b_c.tar.gz", url}, args)
 			} else {
-				form := `file=@"a'\";file,with\\slashes.txt"`
-				require.Equal(t, []string{"-gfsS", "-F", form, url}, args)
+				require.Equal(t, []string{"-gfsS", "-F", "file=@./-a+b_c.tar.gz", url}, args)
 			}
 		})
 	}

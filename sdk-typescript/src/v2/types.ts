@@ -323,9 +323,10 @@ export type SandboxClass = 'linux' | 'macos' | 'gpu'
 /**
  * GPU types the platform offers, for `createGpu()` and a sandbox's
  * `gpuType`: `'gb10'` (a whole NVIDIA DGX Spark, one GPU), `'h100'`
- * (NVIDIA H100) and `'rtx-pro-6000'` (NVIDIA RTX PRO 6000). Open: `createGpu` also takes any other type name, sent
- * unchanged, so a type the platform adds later works before this SDK lists
- * it, and a sandbox reports such a type as the string it is.
+ * (NVIDIA H100) and `'rtx-pro-6000'` (NVIDIA RTX PRO 6000). Open: `createGpu`
+ * also takes any other type name, sent unchanged, so a type the platform adds
+ * later works before this SDK lists it, and a sandbox reports such a type as
+ * the string it is.
  */
 export type GpuType = 'gb10' | 'h100' | 'rtx-pro-6000'
 
@@ -411,6 +412,14 @@ export interface NetworkPolicyInput {
   readonly allowDomains?: readonly string[] | null
   /** Sends web egress through a forward proxy. `null` sends an explicit "not proxied". */
   readonly outboundProxy?: OutboundProxyInput | null
+  /**
+   * Entries of `allowDomains` whose TCP 443 connections are relayed by SNI
+   * without TLS termination: HTTP is not inspected there, and secrets are
+   * never substituted on them. Omitted or empty terminates every allowed
+   * domain. The API checks that each entry is in `allowDomains` and overlaps
+   * no attached secret's allowed domains.
+   */
+  readonly passthroughDomains?: readonly string[]
 }
 
 export interface VolumeMount {
@@ -447,6 +456,11 @@ export interface NetworkPolicy {
   readonly allowDomains?: readonly string[]
   /** Absent when egress is not proxied. */
   readonly outboundProxy?: OutboundProxy
+  /**
+   * Allowed domains relayed without TLS termination; empty when every allowed
+   * domain is terminated. Policies the SDK reads always carry it.
+   */
+  readonly passthroughDomains?: readonly string[]
 }
 
 export interface NetworkPolicyInfo {
@@ -838,6 +852,25 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
    */
   readonly autoRenew?: boolean
   /**
+   * Only with `reservation: 'new'`: the ID of the Mac model to buy
+   * (`macModels.list()`; case and surrounding spaces are ignored). Omitted
+   * buys the cheapest available model that fits; a blank one is refused before
+   * the request (it names no model). The API answers `400` when
+   * the sandbox cannot fit it and `ConflictError` `NO_MAC_AVAILABLE` when it is
+   * unavailable. Rejected before posting without `reservation: 'new'`.
+   */
+  readonly model?: string
+  /**
+   * CA certificates to trust for TLS in the sandbox, each one PEM-encoded X.509
+   * certificate, at most 4. Processes the sandbox's daemon starts trust them
+   * through the usual CA bundle environment variables (`SSL_CERT_FILE`,
+   * `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` and others), and the
+   * platform's egress proxy trusts them for this sandbox's upstream
+   * connections; apps that use the macOS system trust store do not. The API
+   * validates the certificates.
+   */
+  readonly caCertificates?: readonly string[]
+  /**
    * Network policy, as on `create`, effective from the sandbox's first boot.
    * Change it later with `sandbox.updateNetworkPolicy`.
    */
@@ -983,6 +1016,8 @@ export interface SandboxDto {
   mac_boot_mode?: string | null
   /** macOS only: the reservation selected for this sandbox. `GET /sandboxes/search` items omit it. */
   reservation_id?: string | null
+  /** macOS only: SHA-256 fingerprints of the sandbox's CA certificates; omitted when empty. */
+  ca_certificate_fingerprints?: readonly string[] | null
   /** Whether writable state survives stop/start and, on Linux, memory survives
    * pause/resume; absent on `GET /sandboxes/batch-wait` items. */
   persistent?: boolean | null
@@ -1932,7 +1967,7 @@ export type VolumeState = (typeof API_VOLUME_STATUSES)[number] | 'unknown'
 export type VolumeType = (typeof API_VOLUME_TYPES)[number] | 'unknown'
 
 export type {
-  MacResources, MacModel, MacPrice, MacCatalogModel, MacCatalogRegion, MacCatalog,
+  MacResources, MacModel, MacPrice, MacTermPrice, MacCatalogModel, MacCatalogRegion, MacCatalog,
   MacReservation, MacReservationStatus, MacReservationEndReason, MacReservationOrigin,
   MacReservationBatch, ListReservationsOptions, CreateReservationOptions,
   CreateReservationsBulkOptions, RenewReservationOptions, UpdateReservationOptions,

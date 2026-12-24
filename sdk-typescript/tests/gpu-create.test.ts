@@ -122,8 +122,8 @@ it.each([
 })
 
 it('types GpuType as the offered slugs', () => {
-  const offered: GpuType[] = ['gb10', 'h100']
-  expect(offered).toEqual(['gb10', 'h100'])
+  const offered: GpuType[] = ['gb10', 'h100', 'rtx-pro-6000']
+  expect(offered).toEqual(['gb10', 'h100', 'rtx-pro-6000'])
   // @ts-expect-error GpuType names only the offered slugs
   const unlisted: GpuType = 'future-gpu'
   void unlisted

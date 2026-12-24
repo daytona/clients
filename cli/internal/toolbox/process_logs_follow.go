@@ -26,6 +26,9 @@ type followProcessLogsOptions struct {
 	limit     int
 	onFrame   func(api.Raw[tbgen.LogFrameDto]) error
 	onWarning func(LogWarning)
+	// onEnd, when set, is called with the result of a state event that
+	// reports the process ended.
+	onEnd func(tbgen.ExitResult)
 }
 
 type processStateEvent struct {
@@ -125,6 +128,9 @@ func (c *Client) followProcessLogs(ctx context.Context, opts followProcessLogsOp
 			}
 			terminalStateSeen = event.State == tbgen.StateTerminal || event.Reason != nil
 			result = normalizeExit(tbgen.ExitResult{ExitCode: event.ExitCode, Reason: event.Reason, Signal: event.Signal})
+			if terminalStateSeen && opts.onEnd != nil {
+				opts.onEnd(result)
+			}
 			return nil
 		case "warning":
 			// The requested cursor expired: frames between it and

@@ -72,7 +72,7 @@ export type Dependency = { readonly file: string; readonly from: string; readonl
 /** Advice that is not a manual item: it never fails `--strict`. */
 export type Warning = { readonly file: string; readonly message: string };
 export type Refusal = {
-  readonly reason: 'dirty-tree' | 'custom-api-url' | 'no-daytona' | 'bad-arguments' | 'newer-v0';
+  readonly reason: 'dirty-tree' | 'git-in-project' | 'custom-api-url' | 'no-daytona' | 'bad-arguments' | 'newer-v0';
   readonly message: string;
 };
 export type Report = {

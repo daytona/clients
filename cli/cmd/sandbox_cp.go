@@ -36,7 +36,7 @@ func newSandboxCPSubcommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cp <src> <dst>",
 		Short: "Copy files to or from a sandbox",
-		Long: "Copies one file over a pre-signed toolbox URL minted by the API (POST /sandboxes/{id}/files/sign). A file copied onto an existing sandbox directory lands inside it, as with POSIX cp; a local directory needs -r. With -r, destination handling matches POSIX cp -r: if the destination ends with / (or is an existing local directory on download), the source directory is copied into it as <dest>/<basename(src)>; otherwise the destination path is the new directory itself. A -r upload whose source is a symbolic link (or, on Windows, a junction) to a directory copies that directory's content (only the source link itself is followed; links inside it are copied as links, and one with an absolute, volume-qualified or parent-relative target fails the upload). A -r download sets the recorded permissions on the directories it creates inside the copied directory and leaves the mode of local directories that already exist unchanged; the copied directory itself keeps its mode, or gets the default mode when the copy creates it. A file upload creates the missing parent directories of its remote destination, where the sandbox user may create them.\n" +
+		Long: "Copies one file over a pre-signed toolbox URL minted by the API (POST /sandboxes/{id}/files/sign). A file copied onto an existing sandbox directory lands inside it, as with POSIX cp; a local directory needs -r. With -r, destination handling matches POSIX cp -r: if the destination ends with / (or is an existing local directory on download), the source directory is copied into it as <dest>/<basename(src)>; otherwise the destination path is the new directory itself. A -r upload whose source is a symbolic link (or, on Windows, a junction) to a directory copies that directory's content (only the source link itself is followed; links inside it are copied as links, and one with an absolute, volume-qualified or parent-relative target fails the upload). A -r download sets the recorded permissions on the directories it creates inside the copied directory and leaves the mode of local directories that already exist unchanged; the copied directory itself keeps its mode, or gets the default mode when the copy creates it. A file upload creates the missing parent directories of its remote destination, where the sandbox user may create them. A download into a local directory names the copy after the sandbox file or directory, which must then be one plain local file name (not . or ..; on Windows also without \\ : * ? \" < > |, not only dots and spaces, and not a device name such as CON); otherwise name the local destination.\n" +
 			"A local endpoint of - is stdin (upload) or stdout (download), for one file; a local file named - is ./-. An upload from stdin needs a remote file path, not a directory.\n" +
 			"In JSON or YAML output (the default when stdout is not a terminal, or -o json|yaml) a finished copy prints {source, destination, bytes}, or {source, destination, recursive} for -r, where destination is where the file or directory landed (the local path for a download, <sandbox-id>:<remote path> for an upload); a download to stdout prints only the file. Table output (-o table, or the default at a terminal) prints no acknowledgement.\n" +
 			"Examples:\n  daytona sandbox cp ./app.py <sandbox-id>:/home/daytona/app.py\n  daytona sandbox cp <sandbox-id>:/var/log/app.log - | tail\n  tar -cf - src | daytona sandbox cp - <sandbox-id>:/tmp/src.tar",
@@ -80,6 +80,13 @@ func newSandboxCPSubcommand() *cobra.Command {
 					}
 					return printCopyAck(a, args[0], landed, -1)
 				}
+				localPath := args[1]
+				if localPath != "-" {
+					// Resolved before anything is signed or written.
+					if localPath, err = toolboxclient.SingleFileLocalDestination(args[1], src.Path); err != nil {
+						return err
+					}
+				}
 				signedURL, err := toolboxclient.SignFileURL(cmd.Context(), signer, string(target.Detail.Class), target.Detail.Id, http.MethodGet, src.Path, presignedTransferTTL)
 				if err != nil {
 					return err
@@ -88,7 +95,6 @@ func newSandboxCPSubcommand() *cobra.Command {
 					_, err := toolClient.DownloadTo(cmd.Context(), signedURL, a.Stdout)
 					return err
 				}
-				localPath := toolboxclient.SingleFileLocalDestination(args[1], src.Path)
 				n, err := toolClient.DownloadFileCounted(cmd.Context(), signedURL, localPath)
 				if err != nil {
 					return err
@@ -200,6 +206,7 @@ func recursiveDownload(cmd *cobra.Command, toolClient *toolboxclient.Client, rem
 			Stdout:      pw,
 			Stderr:      stderr,
 			LogEncoding: "base64",
+			Transfer:    true,
 		})
 		if err != nil {
 			_ = pw.CloseWithError(err)
@@ -305,21 +312,35 @@ func destinationUploadPath(localPath, remotePath string) string {
 	return remotePath
 }
 
+// recursiveDownloadPath is the local directory a -r download of remotePath
+// creates or fills. When localPath is a directory to copy into, the remote
+// directory's name is joined to it, and it must be one plain local file name
+// (toolboxclient.LocalFileName); the sandbox root keeps landing in localPath.
 func recursiveDownloadPath(remotePath, localPath string) (string, error) {
+	parent := localPath
 	if recursiveDestinationInto(localPath) {
-		return filepath.Join(filepath.Clean(localPath), path.Base(path.Clean(remotePath))), nil
-	}
-	info, err := os.Stat(localPath)
-	if err == nil {
-		if info.IsDir() {
-			return filepath.Join(localPath, path.Base(path.Clean(remotePath))), nil
+		parent = filepath.Clean(localPath)
+	} else {
+		info, err := os.Stat(localPath)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				return "", err
+			}
+			return localPath, nil
 		}
-		return localPath, nil
+		if !info.IsDir() {
+			return localPath, nil
+		}
 	}
-	if !os.IsNotExist(err) {
+	remote := path.Clean(remotePath)
+	if remote == "/" {
+		return filepath.Clean(parent), nil
+	}
+	name, err := toolboxclient.LocalFileName(path.Base(remote))
+	if err != nil {
 		return "", err
 	}
-	return localPath, nil
+	return filepath.Join(parent, name), nil
 }
 
 func recursiveDestinationInto(localPath string) bool {

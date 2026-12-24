@@ -42,8 +42,11 @@ type createBody struct {
 	Desktop     *desktopWire       `json:"desktop,omitempty"`
 	Reservation string             `json:"reservation,omitempty"`
 	AutoRenew   *bool              `json:"auto_renew,omitempty"`
-	GPU         *int               `json:"gpu,omitempty"`
-	GPUType     any                `json:"gpu_type,omitempty"`
+	Model       string             `json:"model,omitempty"`
+	// CACertificates is nil when omitted; a pointer keeps an explicit [].
+	CACertificates *[]string `json:"ca_certificates,omitempty"`
+	GPU            *int      `json:"gpu,omitempty"`
+	GPUType        any       `json:"gpu_type,omitempty"`
 }
 
 type createPort struct {

@@ -27,10 +27,12 @@ from daytona.v2 import (
     ClientClosedError,
     ConnectionError,
     DaytonaError,
+    PayloadTooLargeError,
     ProcessNotFoundError,
     UnsupportedOperationError,
     _transport,
 )
+from daytona.v2 import process as process_module
 from daytona.v2._transport import AsyncTransport
 from daytona.v2.process import AsyncProcessService, AsyncPtyService
 from daytona.v2.types import JsonObject
@@ -297,6 +299,67 @@ async def test_ends_the_log_tail_when_its_cursors_repeat(
     sockets.last.server_close(1005)
     assert await _read_all(connection) == "ab"
     assert len(toolbox.log_reads) == 3
+
+
+@pytest.mark.anyio
+async def test_ends_the_log_tail_on_a_three_cursor_cycle(
+    pty: AsyncPtyService, sockets: Sockets, toolbox: Toolbox
+) -> None:
+    toolbox.page(None, _page("c1", False))
+    toolbox.page("c1", _page("c2", False, "a"))
+    toolbox.page("c2", _page("c3", False, "b"))
+    toolbox.page("c3", _page("c1", False, "c"))
+    connection = await pty.attach()
+    sockets.last.server_close(1005)
+    assert await _read_all(connection) == "abc"
+    assert len(toolbox.log_reads) == 4
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("chunk", ["x", None], ids=["output on every page", "empty pages"])
+async def test_ends_the_log_tail_with_payload_too_large_at_the_page_ceiling(
+    pty: AsyncPtyService,
+    sockets: Sockets,
+    toolbox: Toolbox,
+    monkeypatch: pytest.MonkeyPatch,
+    chunk: Optional[str],
+) -> None:
+    # Given: every page names a cursor the tail has not read, past a ceiling of 5 pages.
+    monkeypatch.setattr(process_module, "_LOG_COLLECTION_MAX_PAGES", 5)
+    chunks = () if chunk is None else (chunk,)
+    toolbox.page(None, _page("c0", False))
+    for index in range(10):
+        toolbox.page(f"c{index}", _page(f"c{index + 1}", False, *chunks))
+    connection = await pty.attach()
+    sockets.last.server_close(1005)
+    # When
+    with pytest.raises(PayloadTooLargeError) as raised:
+        await _read_all(connection)
+    # Then
+    assert raised.value.code == "PAYLOAD_TOO_LARGE"
+    assert raised.value.source == "SDK"
+    assert len(toolbox.log_reads) == 1 + 5
+
+
+@pytest.mark.anyio
+async def test_ends_the_log_tail_with_payload_too_large_past_the_byte_ceiling(
+    pty: AsyncPtyService, sockets: Sockets, toolbox: Toolbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given: tail pages of 2 decoded bytes each, past a ceiling of 5 bytes.
+    monkeypatch.setattr(process_module, "_LOG_COLLECTION_MAX_BYTES", 5)
+    toolbox.page(None, _page("c0", False))
+    for index in range(10):
+        toolbox.page(f"c{index}", _page(f"c{index + 1}", False, "ab"))
+    connection = await pty.attach()
+    sockets.last.server_close(1005)
+    # When: the first two pages arrive; the third would pass the ceiling.
+    received = b""
+    with pytest.raises(PayloadTooLargeError):
+        async for chunk in connection:
+            received += chunk
+    # Then
+    assert received == b"abab"
+    assert len(toolbox.log_reads) == 1 + 3
 
 
 @pytest.mark.anyio

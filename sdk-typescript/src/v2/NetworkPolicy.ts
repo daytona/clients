@@ -9,7 +9,7 @@ import type { NetworkPolicy, NetworkPolicyInfo, NetworkPolicyInput, OutboundProx
 import { badRequest, enumerableKeys } from './options.js'
 import { deepFrozen } from './frozen.js'
 
-const INPUT_FIELDS = new Set(['blockAll', 'allowCidrs', 'allowDomains', 'outboundProxy'])
+const INPUT_FIELDS = new Set(['blockAll', 'allowCidrs', 'allowDomains', 'outboundProxy', 'passthroughDomains'])
 const OUTBOUND_PROXY_FIELDS = new Set(['url', 'credentialsSecret'])
 
 export function createNetworkPolicyCreateField(options: { readonly networkPolicy?: NetworkPolicyInput | null }): Record<string, unknown> | null | undefined {
@@ -66,6 +66,12 @@ export function serializeNetworkPolicyInput(input: unknown): Record<string, unkn
   }
   if (input.outboundProxy !== undefined) {
     body.outbound_proxy = input.outboundProxy === null ? null : serializeOutboundProxy(input.outboundProxy)
+  }
+  if (input.passthroughDomains !== undefined) {
+    const passthrough = requestStringArray(input.passthroughDomains, 'networkPolicy.passthroughDomains')
+    // Empty is the default (every allowed domain is terminated), as in Go,
+    // whose empty PassthroughDomains is omitted.
+    if (passthrough.length > 0) body.passthrough_domains = passthrough
   }
   return body
 }
@@ -128,6 +134,7 @@ function optionalNetworkPolicy(value: unknown, fieldName: string): NetworkPolicy
     blockAll: requiredBoolean(data.block_all, `${fieldName}.block_all`),
     allowCidrs: responseStringArray(data.allow_cidrs, `${fieldName}.allow_cidrs`),
     allowDomains: optionalResponseStringArray(data.allow_domains, `${fieldName}.allow_domains`),
+    passthroughDomains: optionalResponseStringArray(data.passthrough_domains, `${fieldName}.passthrough_domains`) ?? [],
   }
   const outboundProxy = optionalOutboundProxy(data.outbound_proxy, `${fieldName}.outbound_proxy`)
   return outboundProxy === undefined ? policy : { ...policy, outboundProxy }

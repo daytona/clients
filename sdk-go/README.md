@@ -326,11 +326,22 @@ A non-zero `ExitCode` is not an error; `err` means the call itself failed.
 res, err := sandbox.RunCode(ctx, "x = 21\nprint(x * 2)", nil)
 ```
 
-The first run of a language installs its kernel when the image does not ship
-it (Python's `ipykernel` from PyPI, Deno from `dl.deno.land`), which adds a few
-seconds and needs those hosts reachable under a network policy. When the kernel
-cannot be installed or started, `RunCode` returns `ErrKernelUnavailable` with
-the sandbox's setup diagnostic in the message.
+In a Linux sandbox, GPU sandboxes included, the first run of a language starts
+its kernel in about two seconds and needs no network access: the platform
+provides `ipykernel` and Deno. Python code needs Python in the image. The
+platform's Deno needs glibc, so TypeScript and JavaScript on a musl-based image
+(such as Alpine) need a `deno` built for it on the image's `PATH`. A Python the
+platform's `ipykernel` does not cover installs `ipykernel` from PyPI
+(`pypi.org`, `files.pythonhosted.org`) on its first run, which a network
+policy must allow: any Python other than CPython 3.9 to 3.14 on glibc or 3.11
+to 3.13 on musl, a free-threaded build, and a Python on an image with glibc
+older than 2.26. A macOS sandbox still installs the kernel on the first run of
+a language, which adds a few seconds and needs those hosts reachable under a
+network policy: Python installs `ipykernel` from PyPI unless the image's Python
+already has it and its `venv` module, and TypeScript and JavaScript download
+Deno from `dl.deno.land` unless `deno` is on the image's `PATH`. When the kernel cannot be installed or
+started, `RunCode` returns `ErrKernelUnavailable` with the sandbox's setup
+diagnostic in the message.
 
 Each rich output (a plot, an HTML table, a large result) is one entry of
 `Results`, and one `OnOutput` call, up to 32 MiB; a larger one is left out and
@@ -707,6 +718,19 @@ replacement without the proxy. Adding a proxy returns `ErrBadRequest`
 when macOS proxy support is disabled, or `ErrServiceUnavailable` when the
 outbound proxy feature is disabled.
 
+**TLS passthrough.** `NetworkPolicySpec.PassthroughDomains` lists entries of
+`AllowDomains` whose HTTPS connections on TCP port 443 are relayed without TLS
+termination (HTTPS on any other port is terminated):
+HTTP on them is not inspected and secrets are never substituted on them.
+Passthrough routes by the TLS server name alone, so a destination that shares
+a TLS endpoint with other hosts can be used for domain fronting: treat an
+entry as an allowance for that server name, not an HTTP host restriction. Nil
+or empty terminates every allowed domain. The API refuses an
+entry that is not in `AllowDomains` or that overlaps an attached secret's
+allowed domains, and returns `ErrServiceUnavailable` where no capacity in the
+region supports it yet. `GetNetworkPolicy` reports them as
+`NetworkPolicy.PassthroughDomains`.
+
 ```go
 domains := []string{"pypi.org"} // the rules to keep: an update replaces them all
 info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
@@ -722,8 +746,8 @@ info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
 `client.CreateGPU(ctx, image, opts)` (`POST /sandboxes/gpu`) creates a sandbox
 with GPUs passed through, from a registered image name or `img_` ID.
 `CreateGPUOptions.GPUType` lists the types in order of preference
-(`GPUTypeGB10`, `GPUTypeH100`, or any other name as a `GPUType`, sent
-unchanged); nil uses the platform's default type. `GPUCount` is the number of
+(`GPUTypeGB10`, `GPUTypeH100`, `GPUTypeRTXPro6000`, or any other name as a
+`GPUType`, sent unchanged); nil uses the platform's default type. `GPUCount` is the number of
 GPUs (zero sends the default 1). The API checks types and counts and returns
 `ErrBadRequest` naming the valid values. The other options work as on
 `Create`.
@@ -988,6 +1012,27 @@ Every duration is a `time.Duration`:
   timeout), then checks the process with one read bounded at 5 seconds; if
   that check succeeds and the process already ended, the run reports how it
   ended rather than `timed_out`.
+- Once the process has ended, `Exec`, `ExecArgs`, `Run`, `RunArgs` and
+  `Session.Run` without writers (whose create's inline page counts as the
+  first), and `RunCode` without writers or callbacks, read its log a page at
+  a time. That read ends at the log's end or at a position it has already
+  read, and stops at 4,096 pages or 256 MiB of frame data, far above what a
+  sandbox keeps of one process's log: past either it returns
+  `ErrPayloadTooLarge` (code `PAYLOAD_TOO_LARGE`, source `SDK`) with the
+  frames read before the page that crossed the limit and the result's
+  `Reason` unknown, so the partial output is never reported as a complete
+  run. A run that timed out reads at most eight pages instead. The runs with
+  writers or callbacks follow a stream; once the create or the stream reports
+  the end (or, for `RunCode`, the wait does), the stream, resumes included,
+  has 10 seconds to finish, after which it is closed and the rest of the log
+  is read by pages with the same limits. Output a background child writes
+  more than 10 seconds after the process ended is therefore not part of the
+  result. Events the stream delivers after the end count toward 4,096,000
+  events and 256 MiB of frame data; past either the run returns the same
+  error without writing the event that passed. Read such a log with
+  `ProcessHandle.LogPage` a page at a time, or follow it with `StreamLogs`. A `PTYConnection` that reads the log of a
+  process that ended before it opened stops after its first page at the same
+  limits (4,096 pages, 256 MiB of decoded bytes) with the same error.
 - Ordinary requests time out after 60 seconds by default
   (`daytona.WithRequestTimeout`); transfers use that as an idle timeout.
   `FileSystem.Move` takes `&daytona.MoveOptions{Timeout: ...}` to replace it

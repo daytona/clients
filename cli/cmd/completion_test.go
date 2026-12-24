@@ -56,6 +56,7 @@ func TestCompletionOffersFlagValues(t *testing.T) {
 		{[]string{"sandbox", "create-gpu", "cuda", "--on-lifecycle-timeout", ""}, []string{"delete"}},
 		{[]string{"sandbox", "create-gpu", "cuda", "--gpu-type", ""}, []string{"gb10", "h100", "rtx-pro-6000"}},
 		{[]string{"sandbox", "create-gpu", "cuda", "--gpu-type", "h"}, []string{"h100"}},
+		{[]string{"sandbox", "create-gpu", "cuda", "--gpu-type", "r"}, []string{"rtx-pro-6000"}},
 		{[]string{"sandbox", "create-gpu", "cuda", "--gpu-type", "a100,"}, []string{"a100,gb10", "a100,h100", "a100,rtx-pro-6000"}},
 		{[]string{"sandbox", "create-gpu", "cuda", "--gpu-type", "a100,g"}, []string{"a100,gb10"}},
 		{[]string{"sandbox", "create-gpu", "cuda", "--gpu-type", "a1"}, []string{}},

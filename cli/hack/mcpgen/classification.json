@@ -59,7 +59,7 @@
     "set_registry": "Use the dashboard or CLI to set registry credentials without passing them through the model.",
     "set_otel_config": "Use the dashboard or CLI to set telemetry credentials without passing them through the model.",
     "set_secret": "Use the dashboard or CLI to set secret values without passing them through the model.",
-    "sign_sandbox_access_url": "Credential-returning operations are not available through the API tools.",
+    "sign_sandbox_access_url": "Use the sandbox tools; credential-returning operations are not available through the API tools.",
     "sign_sandbox_file_url": "Use sandbox_upload_url or sandbox_download_url.",
     "update_secret": "Use the dashboard or CLI to set secret values without passing them through the model."
   },

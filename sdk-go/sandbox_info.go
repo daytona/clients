@@ -77,6 +77,11 @@ type SandboxInfo struct {
 	ForkedFrom string
 	// ReservationID identifies the associated Mac reservation.
 	ReservationID string
+	// CACertificateFingerprints are the lowercase hex SHA-256 fingerprints of
+	// a macOS sandbox's CA certificates (CreateMacOSOptions.CACertificates),
+	// in request order without duplicates, as of the last read; empty when it
+	// has none or no read has reported them. It is not part of ToJSON.
+	CACertificateFingerprints []string
 	// ImageBuildID identifies the associated image build.
 	ImageBuildID string
 	// SSHGatewayHost is the SSH gateway host for the sandbox's region as of

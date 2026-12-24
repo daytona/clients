@@ -7,7 +7,7 @@ import type * as api from './gen/api-types.js'
 import type { CreateGpuSandboxOptions, CreateMacosSandboxOptions, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, Resources } from './types.js'
 import { assertLifecycleClassSupport, lifecycleBody } from './http.js'
 import { assertKnownOptions, badRequest } from './options.js'
-import { hasLoneSurrogate } from './pyText.js'
+import { hasLoneSurrogate, isBlank } from './pyText.js'
 import { assertCreateNestedOptions, createEnv, withoutNullOptions, CREATE_KEYS, SNAPSHOT_CREATE_KEYS, MACOS_CREATE_KEYS, GPU_CREATE_KEYS } from './clientOptionKeys.js'
 import { createRegion, rejectV0Target, createWaitSeconds, wireWaitSeconds, createTimeoutSeconds, imageSourceString, linuxCreateArguments, macosCores, resolveIdempotencyKey, snapshotSourceString } from './clientCreateOptions.js'
 import { deprecatedResourcesInput, resourceMib, warnResourcesDeprecated } from './resourceSizing.js'
@@ -132,6 +132,13 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
   if (options.autoRenew !== undefined && options.reservation !== 'new') {
     throw badRequest('macos create takes autoRenew only with reservation: "new"')
   }
+  if (options.model !== undefined && options.reservation !== 'new') {
+    throw badRequest('macos create takes model only with reservation: "new"')
+  }
+  // A blank model is refused before the request, as the API refuses it as not
+  // a Mac model ID: to buy the cheapest model that fits, the caller omits
+  // `model`. (A non-string is refused by the type checks.)
+  if (typeof options.model === 'string' && isBlank(options.model)) throw badRequest('model must not be blank')
   const cores = macosCores(options.resources?.cpu)
   warnResourcesDeprecated(options.resources, true)
   const memoryMib = resourceMib(options.resources, 'memory', 4096)
@@ -154,6 +161,8 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
     disk_mib: diskMib,
     reservation: options.reservation,
     auto_renew: options.autoRenew,
+    model: options.model,
+    ca_certificates: caCertificates(options.caCertificates),
     lifecycle_policy: lifecyclePolicy,
     wait_seconds: wireWaitSeconds(createWaitSeconds(options.waitSeconds)),
     create_timeout_seconds: createTimeoutSeconds(options.createTimeoutSeconds),
@@ -162,6 +171,20 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
     network_policy: createNetworkPolicyCreateField(options),
   }
   return { path: '/sandboxes/macos', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, sandboxClass: 'macos', persistent: options.persistent, ...deprecatedResourcesInput(options.resources) } }
+}
+
+// The contract bounds the list (at most 4) and each certificate (at most 16384
+// characters); the API parses and checks the PEM itself.
+function caCertificates(value: readonly string[] | undefined): string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) throw badRequest('caCertificates must be an array of PEM strings')
+  // Every index, holes of a sparse array included (`some` skips them).
+  const certificates: string[] = Array.from(value)
+  if (certificates.some((item: unknown) => typeof item !== 'string')) throw badRequest('caCertificates must be an array of PEM strings')
+  if (certificates.length > 4) throw badRequest('caCertificates takes at most 4 certificates')
+  // Characters are code points, as the contract's maxLength counts them.
+  if (certificates.some((item) => [...item].length > 16384)) throw badRequest('each of caCertificates must be at most 16384 characters')
+  return certificates
 }
 
 /** The Linux CPU checks, shared by `create` and `createGpu`. */

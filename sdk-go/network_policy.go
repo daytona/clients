@@ -23,6 +23,13 @@ type NetworkPolicySpec struct {
 	// OutboundProxy sends web egress through an HTTP or HTTPS forward proxy;
 	// nil leaves egress unproxied.
 	OutboundProxy *OutboundProxySpec
+	// PassthroughDomains lists entries of AllowDomains whose TCP 443
+	// connections are relayed by SNI without TLS termination: HTTP is not
+	// inspected there, and secrets are never substituted on them. Nil or empty
+	// omits the field, so every allowed domain is terminated. The API checks
+	// that each entry is in AllowDomains and overlaps no attached secret's
+	// allowed domains.
+	PassthroughDomains []string
 }
 
 // OutboundProxySpec is the forward proxy a network-policy request sends web
@@ -59,6 +66,9 @@ type NetworkPolicy struct {
 	AllowDomains []string
 	// OutboundProxy is nil when egress is not proxied.
 	OutboundProxy *OutboundProxy
+	// PassthroughDomains are the allowed domains relayed without TLS
+	// termination; empty when every allowed domain is terminated.
+	PassthroughDomains []string
 }
 
 // NetworkPolicyInfo contains desired and applied policy state. Updates apply
@@ -94,6 +104,7 @@ type networkPolicyWire struct {
 	AllowCIDRs    *[]string          `json:"allow_cidrs,omitempty"`
 	AllowDomains  *[]string          `json:"allow_domains,omitempty"`
 	OutboundProxy *outboundProxyWire `json:"outbound_proxy,omitempty"`
+	Passthrough   []string           `json:"passthrough_domains,omitempty"`
 }
 
 type outboundProxyWire struct {
@@ -119,6 +130,9 @@ func networkPolicyBody(spec NetworkPolicySpec) (networkPolicyWire, error) {
 	if spec.AllowDomains != nil {
 		domains := slices.Clone(*spec.AllowDomains)
 		body.AllowDomains = &domains
+	}
+	if len(spec.PassthroughDomains) > 0 {
+		body.Passthrough = slices.Clone(spec.PassthroughDomains)
 	}
 	if proxy := spec.OutboundProxy; proxy != nil {
 		// The API sends credentials to the proxy only over TLS.

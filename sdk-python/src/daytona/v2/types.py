@@ -59,6 +59,9 @@ QueryParamValue = Union[QueryParamScalar, List[QueryParamScalar]]
 T = TypeVar("T")
 TransferProgressCallback = Callable[[int, Optional[int]], None]
 
+# The GiB sizing warnings are FutureWarning, not DeprecationWarning: Python's
+# default filters hide DeprecationWarning unless the warning points at
+# ``__main__``, so callers sizing sandboxes from their own modules never saw it.
 RESOURCES_GIB_DEPRECATION: Final[str] = (
     "Resources memory, memory_max, disk and disk_max are GiB and deprecated; "
     "use memory_mib, memory_max_mib, disk_mib and disk_max_mib (MiB). "
@@ -519,7 +522,7 @@ class Resources:
 
     def __post_init__(self) -> None:
         if any(value is not None for value in (self.memory, self.memory_max, self.disk, self.disk_max)):
-            warnings.warn(RESOURCES_GIB_DEPRECATION, DeprecationWarning, stacklevel=3)
+            warnings.warn(RESOURCES_GIB_DEPRECATION, FutureWarning, stacklevel=3)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -544,7 +547,7 @@ class MacosResources:
 
     def __post_init__(self) -> None:
         if self.memory is not None or self.disk is not None:
-            warnings.warn(MACOS_RESOURCES_GIB_DEPRECATION, DeprecationWarning, stacklevel=3)
+            warnings.warn(MACOS_RESOURCES_GIB_DEPRECATION, FutureWarning, stacklevel=3)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -593,6 +596,12 @@ class NetworkPolicyInput(TypedDict, total=False):
     allow_cidrs: Sequence[str]
     allow_domains: Optional[Sequence[str]]
     outbound_proxy: Optional[OutboundProxyInput]
+    #: Entries of ``allow_domains`` whose TCP 443 connections are relayed by
+    #: SNI without TLS termination: HTTP is not inspected there, and secrets
+    #: are never substituted on them. Omitted or empty terminates every allowed
+    #: domain. The API checks that each entry is in ``allow_domains`` and
+    #: overlaps no attached secret's allowed domains.
+    passthrough_domains: Sequence[str]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -615,6 +624,9 @@ class NetworkPolicy:
     allow_domains: Optional[tuple[str, ...]] = None
     # None when egress is not proxied.
     outbound_proxy: Optional[OutboundProxy] = None
+    #: Allowed domains relayed without TLS termination; empty when every
+    #: allowed domain is terminated.
+    passthrough_domains: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -701,6 +713,8 @@ class _SandboxInfo:
     lifecycle_policy: Optional[SandboxLifecycle] = None
     forked_from: Optional[str] = None
     reservation_id: Optional[str] = None
+    # macOS only; omitted by the API when empty.
+    ca_certificate_fingerprints: tuple[str, ...] = ()
     user: Optional[str] = None
     error: Optional[str] = None
     start_pending: Optional[bool] = None
@@ -932,6 +946,20 @@ class MacModel:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class MacTermPrice:
+    """What one reservation term of a Mac model costs, in its price's currency.
+
+    ``days`` is the term length (1 or 30); ``term_cents`` the price of one term
+    for one Mac, rounded up to a whole cent; ``cents_per_hour`` the term's
+    hourly rate (a term bills 24 hours per day).
+    """
+
+    days: int
+    cents_per_hour: float
+    term_cents: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MacPrice:
     """What one reservation of a Mac model costs: ``period_cents`` per ``period_seconds``."""
 
@@ -940,6 +968,9 @@ class MacPrice:
     period_seconds: int
     #: Lowercase ISO 4217 code.
     currency: str
+    #: The price of each term on sale for the model (``term_days`` on a
+    #: reservation create); ``None`` when no term is on sale.
+    term_prices: Optional[tuple[MacTermPrice, ...]] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1000,9 +1031,9 @@ class MacReservation:
     renewal_error: Optional[str] = None
     #: Whether automatic renewal also applies when no sandbox uses the Mac.
     auto_renew_when_empty: Optional[bool] = None
-    #: The length in days (1 or 30) of the term the reservation was bought
-    #: with; automatic renewal adds one term of this length. ``None`` when it
-    #: was bought with periods.
+    #: The term length in days (1 or 30) the reservation was bought with;
+    #: automatic renewal adds one term of this length. ``None`` for a
+    #: reservation bought with periods.
     term_days: Optional[int] = None
 
 
@@ -1988,6 +2019,7 @@ class CreateReservationRequest(TypedDict):
     auto_renew: NotRequired[Optional[bool]]
     auto_renew_when_empty: NotRequired[bool]
     periods: NotRequired[Optional[int]]
+    term_days: NotRequired[Literal[1, 30]]
 
 
 class CreateReservationsBulkRequest(TypedDict):
@@ -2000,6 +2032,7 @@ class CreateReservationsBulkRequest(TypedDict):
     auto_renew: NotRequired[Optional[bool]]
     auto_renew_when_empty: NotRequired[bool]
     periods: NotRequired[Optional[int]]
+    term_days: NotRequired[Literal[1, 30]]
 
 
 class CreateReservationRenewalRequest(TypedDict):

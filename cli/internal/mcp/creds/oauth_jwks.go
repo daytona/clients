@@ -72,7 +72,7 @@ func (j *oauthJWKS) key(ctx context.Context, kid string) (*rsa.PublicKey, error)
 }
 
 func (j *oauthJWKS) refresh(ctx context.Context, kid string) error {
-	_, err := j.flights.do(ctx, "jwks", func() (struct{}, error) {
+	_, err := j.flights.do(ctx, "jwks", func(ctx context.Context) (struct{}, error) {
 		j.mu.Lock()
 		now := j.auth.options.Now()
 		fresh := now.Before(j.until)

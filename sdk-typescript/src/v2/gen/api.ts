@@ -359,7 +359,7 @@ export interface paths {
         put?: never;
         /**
          * Create an image disk size
-         * @description Prepares a macOS image at another disk size, so that a sandbox created from the image at that size boots without changing its disk: a larger size skips the disk's growth in the image's region (the first boot in another region may still expand the disk), and a smaller size shrinks the image's disk on a Mac, failing with the smallest size that fits when the image's data does not fit with room to spare. The preparation boots the image once on a Mac reservation of the organization, with no additional reservation charge, and its result counts toward the image's storage. Repeating the request is safe: it returns a size in preparation or ready, prepares a failed size again, and the image's `disk_sizes` reports the progress.
+         * @description Prepares a macOS image at another disk size, so that a sandbox created from the image at that size boots without changing its disk: a larger size skips the disk's growth in the image's region (the first boot in another region may still expand the disk), and a smaller size shrinks the image's disk on a Mac, failing with the smallest size that fits when the image's data does not fit with room to spare, and may be unavailable to a sandbox created in a region other than the image's (the create returns 400). The preparation boots the image once on a Mac reservation of the organization, with no additional reservation charge, and its result counts toward the image's storage. Repeating the request is safe: it returns a size in preparation or ready, prepares a failed size again, and the image's `disk_sizes` reports the progress.
          */
         post: operations["create_image_disk_size"];
         delete?: never;
@@ -4852,7 +4852,7 @@ export interface components {
             create_timeout_seconds?: number | null;
             /**
              * Format: int32
-             * @description Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
+             * @description Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
              */
             disk_mib?: number | null;
             /** @description Sandbox-specific environment variables. Names must be valid environment variable names. */
@@ -5784,9 +5784,10 @@ export interface components {
             anonymous: boolean;
             /**
              * @description The base image reference of the final stage of the Dockerfile, as
-             *     written in its `FROM`. Null for an image that was not built from a
-             *     Dockerfile, for a Dockerfile image built before this field existed,
-             *     and for a base reference that the API does not store.
+             *     written in its `FROM`, with any global `ARG` default substituted. Null
+             *     for an image that was not built from a Dockerfile, for a Dockerfile
+             *     image built before this field existed, and for a base reference that
+             *     the API does not store.
              * @example python:3.12-slim
              */
             base_image?: string | null;
@@ -5842,7 +5843,8 @@ export interface components {
              *     the organization has image disk sizes and the Mac supports them, a
              *     create at a size that is `ready` boots without changing the disk; in a
              *     region other than the image's, the first boot at a larger size may
-             *     still expand the disk. An empty array for a macOS image with none; null
+             *     still expand the disk, and a smaller size may be unavailable (the
+             *     create returns 400). An empty array for a macOS image with none; null
              *     for other images, platform images included.
              */
             disk_sizes?: components["schemas"]["ImageDiskSize"][] | null;
@@ -6093,9 +6095,10 @@ export interface components {
             anonymous: boolean;
             /**
              * @description The base image reference of the final stage of the Dockerfile, as
-             *     written in its `FROM`. Null for an image that was not built from a
-             *     Dockerfile, for a Dockerfile image built before this field existed,
-             *     and for a base reference that the API does not store.
+             *     written in its `FROM`, with any global `ARG` default substituted. Null
+             *     for an image that was not built from a Dockerfile, for a Dockerfile
+             *     image built before this field existed, and for a base reference that
+             *     the API does not store.
              * @example python:3.12-slim
              */
             base_image?: string | null;
@@ -6153,7 +6156,8 @@ export interface components {
              *     the organization has image disk sizes and the Mac supports them, a
              *     create at a size that is `ready` boots without changing the disk; in a
              *     region other than the image's, the first boot at a larger size may
-             *     still expand the disk. An empty array for a macOS image with none; null
+             *     still expand the disk, and a smaller size may be unavailable (the
+             *     create returns 400). An empty array for a macOS image with none; null
              *     for other images, platform images included.
              */
             disk_sizes?: components["schemas"]["ImageDiskSize"][] | null;
@@ -11667,7 +11671,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
-            /** @description Build contexts are not available in the region or are at capacity, or a named source's image is not in the target region yet; retry (`SERVICE_UNAVAILABLE`) */
+            /** @description Build contexts are not available in the region or are at capacity, or a named source's image is not in the target region yet; retry. A named source's image was deleted or replaced during the request (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -23187,9 +23191,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, or does not support process exit actions yet (`CONFLICT`) */
+            /** @description The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, or does not support process exit actions yet (`CONFLICT`). The sandbox is still starting; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
             409: {
                 headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
                 };
@@ -23270,9 +23275,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support process exit actions, or the action (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, cannot take the action, already has a process exit action, or does not support process exit actions yet (`CONFLICT`) */
+            /** @description The sandbox class does not support process exit actions, or the action (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, cannot take the action, already has a process exit action, or does not support process exit actions yet (`CONFLICT`). The sandbox is still starting; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
             409: {
                 headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
                 };
@@ -23339,9 +23345,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The action has already fired, the sandbox is not running, or it does not support process exit actions yet (`CONFLICT`) */
+            /** @description The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The action has already fired, the sandbox is not running, or it does not support process exit actions yet (`CONFLICT`). The sandbox is still starting; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
             409: {
                 headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
                 };

@@ -4,7 +4,12 @@
 package cmd
 
 import (
+	"io"
 	"net/http"
+	"os"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/app"
@@ -63,6 +68,17 @@ func checkMacosCreate(req gen.CreateMacosSandboxRequest) error {
 	if req.AutoRenew != nil && (req.Reservation == nil || *req.Reservation != "new") {
 		return cerr.Usage("--auto-renew (auto_renew) applies only with --reservation new")
 	}
+	if req.Model != nil && (req.Reservation == nil || *req.Reservation != "new") {
+		return cerr.Usage("--model (model) applies only with --reservation new")
+	}
+	if req.Model != nil && strings.TrimFunc(*req.Model, isPythonSpace) == "" {
+		return cerr.Usage("--model (model) must not be blank: omit it to buy the cheapest model that fits")
+	}
+	if req.CaCertificates != nil {
+		if err := checkCACertificates(*req.CaCertificates); err != nil {
+			return err
+		}
+	}
 	if req.Volumes == nil {
 		return nil
 	}
@@ -81,6 +97,83 @@ func checkMacosCreate(req gen.CreateMacosSandboxRequest) error {
 	return nil
 }
 
+// isPythonSpace is Python's str.isspace set, which the SDKs' blank checks
+// use: Unicode white space plus U+001C..U+001F.
+func isPythonSpace(r rune) bool {
+	return (r >= 0x1C && r <= 0x1F) || unicode.IsSpace(r)
+}
+
+const caCertificateFlag = "ca-certificate"
+
+// The contract's bounds of ca_certificates: at most 4, each at most 16384
+// characters. The API parses and checks the PEM itself.
+const (
+	maxCACertificates      = 4
+	maxCACertificateRunes  = 16384
+	maxCACertificateBytes  = maxCACertificateRunes * utf8.UTFMax
+	caCertificateBoundHint = "at most 4 certificates of at most 16384 characters each"
+)
+
+// checkCACertificates holds the merged body's ca_certificates (flags or
+// --file) to the contract's bounds before the purchase confirmation.
+func checkCACertificates(certificates []string) error {
+	if len(certificates) > maxCACertificates {
+		return cerr.Usage("ca_certificates takes at most %d certificates, got %d", maxCACertificates, len(certificates))
+	}
+	for i, certificate := range certificates {
+		if !utf8.ValidString(certificate) {
+			return cerr.Usage("ca_certificates[%d] is not valid UTF-8", i)
+		}
+		if utf8.RuneCountInString(certificate) > maxCACertificateRunes {
+			return cerr.Usage("ca_certificates[%d] is longer than %d characters", i, maxCACertificateRunes)
+		}
+	}
+	return nil
+}
+
+// readCACertificates reads each --ca-certificate file as one PEM certificate.
+// A file is read only up to the most bytes its longest allowed text can take,
+// so a large file is refused without loading it; checkCACertificates then
+// holds the result to the contract's bounds.
+func readCACertificates(paths []string) ([]string, error) {
+	if len(paths) > maxCACertificates {
+		return nil, cerr.Usage("--ca-certificate takes %s, got %d files", caCertificateBoundHint, len(paths))
+	}
+	certificates := make([]string, 0, len(paths))
+	for _, path := range paths {
+		content, err := readBounded(path, maxCACertificateBytes)
+		if err != nil {
+			return nil, err
+		}
+		if len(content) > maxCACertificateBytes {
+			return nil, cerr.Usage("--ca-certificate %s is longer than %d characters", path, maxCACertificateRunes)
+		}
+		if !utf8.Valid(content) {
+			return nil, cerr.Usage("--ca-certificate %s is not valid UTF-8 text", path)
+		}
+		if utf8.RuneCount(content) > maxCACertificateRunes {
+			return nil, cerr.Usage("--ca-certificate %s is longer than %d characters", path, maxCACertificateRunes)
+		}
+		certificates = append(certificates, string(content))
+	}
+	return certificates, nil
+}
+
+// readBounded reads at most limit+1 bytes of path, so a caller can tell a file
+// longer than limit without reading the rest of it.
+func readBounded(path string, limit int64) ([]byte, error) {
+	file, err := os.Open(path) //nolint:gosec // The caller names the file to send.
+	if err != nil {
+		return nil, cerr.Wrap(cerr.ExitUsage, err, "--ca-certificate: read %s: %v", path, err)
+	}
+	defer func() { _ = file.Close() }()
+	content, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, cerr.Wrap(cerr.ExitUsage, err, "--ca-certificate: read %s: %v", path, err)
+	}
+	return content, nil
+}
+
 func macosCreateLifecycleFlags(f *pflag.FlagSet, flags *sandboxCreateFlags) {
 	f.StringVar(&flags.onLifecycleTTL, "on-lifecycle-timeout", "", "action when --lifecycle-timeout elapses: delete, or stop with --persistent")
 	f.StringVar(&flags.onIdleTimeout, "on-idle-timeout", "", "action when --idle-timeout elapses: delete, or stop with --persistent")
@@ -96,8 +189,15 @@ func macosCreateFlags(f *pflag.FlagSet, flags *sandboxCreateFlags) {
 	f.BoolVar(&flags.persistent, "persistent", false, "keep the disk and machine across stop/start on any Mac of the organization, and memory across pause/resume; delete erases the disk. A reservation end or a Mac failure stops a persistent sandbox that has started and never deletes it, though a Mac failure can lose its most recent writes; an ephemeral sandbox ends with its reservation or a failed Mac.")
 	f.StringVar(&flags.reservation, "reservation", "", "target an existing reservation by ID; new buys the cheapest fitting model; omitted may buy if none fits (confirmation required unless --yes)")
 	f.BoolVar(&flags.autoRenew, "auto-renew", false, autoRenewUsage+"; only with --reservation new")
+	f.StringArrayVar(&flags.caCertFiles, caCertificateFlag, nil, "PEM file of a CA certificate the sandbox's processes and egress proxy trust for TLS (repeatable, at most 4; apps that use the macOS system trust store do not trust it)")
+	f.StringVar(&flags.macModel, "model", "", "Mac model to buy, from mac-model list; only with --reservation new (default: the cheapest available model that fits)")
 	flagPlaceholder(f, "cores", "N")
 	flagPlaceholder(f, "memory", "MIB")
 	flagPlaceholder(f, "disk", "MIB")
 	flagPlaceholder(f, "reservation", "ID|new")
+	flagPlaceholder(f, "model", "MODEL")
+	flagPlaceholder(f, caCertificateFlag, "FILE")
+	// The placeholder hides the slice type from pflag, which would print an
+	// empty list as "(default [])".
+	f.Lookup(caCertificateFlag).DefValue = ""
 }

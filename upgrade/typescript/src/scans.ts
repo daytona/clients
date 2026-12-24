@@ -4,7 +4,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { gitEnvironment } from './safety.js';
+import { gitEnvironment, gitProgram } from './safety.js';
 import { existsSync } from 'node:fs';
 import { dirname, join, parse, resolve, win32 } from 'node:path';
 import type { Item } from './model.js';
@@ -111,7 +111,8 @@ export function scan(files: readonly string[], project: string | ReadContext, co
   const env = gitEnvironment();
   let directory = root;
   while (!existsSync(join(directory, '.git')) && dirname(directory) !== directory) directory = dirname(directory);
-  const repository = existsSync(join(directory, '.git')) ? spawnSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', env: { ...env, LC_ALL: 'C', LANG: 'C' } }) : undefined;
+  const git = existsSync(join(directory, '.git')) ? gitProgram(root) : undefined;
+  const repository = git ? spawnSync(git, ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', env: { ...env, LC_ALL: 'C', LANG: 'C' } }) : undefined;
   // When Git cannot answer the whole absolute path is classified: narrowing the scan root
   // must never hide a deployment file, and scanning one extra YAML file is the safe failure.
   const environmentRoot = repository?.status === 0 ? repository.stdout.trim() : parse(resolve(root)).root;

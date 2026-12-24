@@ -322,7 +322,7 @@ def api() -> Iterator[FakeApi]:
 async def test_a_wrong_argument_is_refused_before_any_request(api: FakeApi, name: str, call: Call) -> None:
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         legacy_resources = name.startswith(("memory", "disk", "create memory", "create disk_max"))
-        warning = pytest.warns(DeprecationWarning) if legacy_resources else contextlib.nullcontext()
+        warning = pytest.warns(FutureWarning) if legacy_resources else contextlib.nullcontext()
         with warning, pytest.raises(BadRequestError) as raised:
             await call(root.v2, api.url)
     assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")

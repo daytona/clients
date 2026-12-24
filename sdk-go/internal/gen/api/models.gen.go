@@ -3509,7 +3509,7 @@ type CreateMacosSandboxRequest struct {
 	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
-	// DiskMib Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
+	// DiskMib Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
 	DiskMib *int32 `json:"disk_mib,omitempty"`
 
 	// Env Sandbox-specific environment variables. Names must be valid environment variable names.
@@ -4383,9 +4383,10 @@ type Image struct {
 	Anonymous bool `json:"anonymous"`
 
 	// BaseImage The base image reference of the final stage of the Dockerfile, as
-	// written in its `FROM`. Null for an image that was not built from a
-	// Dockerfile, for a Dockerfile image built before this field existed,
-	// and for a base reference that the API does not store.
+	// written in its `FROM`, with any global `ARG` default substituted. Null
+	// for an image that was not built from a Dockerfile, for a Dockerfile
+	// image built before this field existed, and for a base reference that
+	// the API does not store.
 	BaseImage *string `json:"base_image,omitempty"`
 
 	// BilledBytes The storage size the image is billed at, in bytes: its own recorded
@@ -4430,7 +4431,8 @@ type Image struct {
 	// the organization has image disk sizes and the Mac supports them, a
 	// create at a size that is `ready` boots without changing the disk; in a
 	// region other than the image's, the first boot at a larger size may
-	// still expand the disk. An empty array for a macOS image with none; null
+	// still expand the disk, and a smaller size may be unavailable (the
+	// create returns 400). An empty array for a macOS image with none; null
 	// for other images, platform images included.
 	DiskSizes *[]ImageDiskSize `json:"disk_sizes,omitempty"`
 
@@ -4644,9 +4646,10 @@ type ImageListItem struct {
 	Anonymous bool `json:"anonymous"`
 
 	// BaseImage The base image reference of the final stage of the Dockerfile, as
-	// written in its `FROM`. Null for an image that was not built from a
-	// Dockerfile, for a Dockerfile image built before this field existed,
-	// and for a base reference that the API does not store.
+	// written in its `FROM`, with any global `ARG` default substituted. Null
+	// for an image that was not built from a Dockerfile, for a Dockerfile
+	// image built before this field existed, and for a base reference that
+	// the API does not store.
 	BaseImage *string `json:"base_image,omitempty"`
 
 	// BilledBytes The storage size the image is billed at, in bytes: its own recorded
@@ -4694,7 +4697,8 @@ type ImageListItem struct {
 	// the organization has image disk sizes and the Mac supports them, a
 	// create at a size that is `ready` boots without changing the disk; in a
 	// region other than the image's, the first boot at a larger size may
-	// still expand the disk. An empty array for a macOS image with none; null
+	// still expand the disk, and a smaller size may be unavailable (the
+	// create returns 400). An empty array for a macOS image with none; null
 	// for other images, platform images included.
 	DiskSizes *[]ImageDiskSize `json:"disk_sizes,omitempty"`
 

@@ -11,36 +11,42 @@ import (
 	"github.com/daytona/clients/cli/internal/regions"
 )
 
+// CatalogCache keeps the first region catalog a caller fetches. Only a
+// success is kept: callers that share a cache can hold different credentials,
+// so each failed fetch belongs to the caller that made it, and a caller that
+// finds no catalog fetches it with its own client. Fetches are serialized, so
+// callers arriving together make one request when it succeeds.
 type CatalogCache struct {
-	mu      sync.Mutex
-	fetched bool
-	cat     *regions.Catalog
-	err     error
+	init sync.Once
+	lock chan struct{}
+	cat  *regions.Catalog
 }
 
 func NewCatalogCache() *CatalogCache {
 	return &CatalogCache{}
 }
 
-// Fetch looks the region catalog up once; later calls get its first result,
-// error included.
 func (c *CatalogCache) Fetch(ctx context.Context, home *api.Client) (*regions.Catalog, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.fetched {
-		c.cat, c.err = regions.Fetch(ctx, home)
-		c.fetched = true
+	c.init.Do(func() { c.lock = make(chan struct{}, 1) })
+	select {
+	case c.lock <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	return c.cat, c.err
+	defer func() { <-c.lock }()
+	if c.cat != nil {
+		return c.cat, nil
+	}
+	cat, err := regions.Fetch(ctx, home)
+	if err != nil {
+		return nil, err
+	}
+	c.cat = cat
+	return cat, nil
 }
 
-// ForRetry is the cache a retried attempt uses: c, keeping a catalog it
-// fetched, or a fresh one when its lookup failed, so the retry looks again.
+// ForRetry is the cache a retried attempt uses. A failed lookup is never
+// kept, so c already looks again.
 func (c *CatalogCache) ForRetry() *CatalogCache {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.fetched && c.err != nil {
-		return NewCatalogCache()
-	}
 	return c
 }

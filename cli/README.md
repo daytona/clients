@@ -156,8 +156,8 @@ So, wherever the owner check applies, a process the socket tables list as
 another user's cannot complete your sign-in. Any local process (another
 user's where the owner check does not apply, any of your own) that reads the
 link and opens it before your browser gets the cookie and can follow the
-redirect; your browser opening the link afterwards stops the login before
-anything is saved. Other local processes can also make the login wait (the
+redirect; your browser opening the link afterwards stops the login, as
+long as it does so before the CLI saves the sign-in. Other local processes can also make the login wait (the
 port serves a few connections at a time) or fail; if it fails, run
 `daytona login` again. On a shared machine, prefer `daytona login --device`.
 
@@ -460,6 +460,21 @@ leaves the mode of local directories that already exist unchanged, at any
 depth. The copied directory itself keeps its mode, or gets the default mode
 when the copy creates it. Files it writes get their recorded bits. On Windows
 a mode only sets or clears the read-only attribute.
+A hard link entry is extracted only when its target is a file the same
+download wrote (checked by device and inode, on Windows by volume and file
+ID); one that names a file the destination already held fails the copy
+with `the target is not a file extracted from this archive`. A file system
+that reports no file identity for a file (a zero inode or file ID, or a
+Windows file ID marked as not unique) gives nothing to check, so a hard link
+entry whose target is such a file fails the copy.
+
+When a `sandbox cp` download (with or without `-r`) lands in a local
+directory under the sandbox file or directory name, that name must be one
+plain local file name: not `.` or `..`, and on Windows without `\` or `:`
+(which Windows reads as separators, drive or UNC forms, or file streams) or
+`* ? " < > |`, not only dots and spaces, and not a reserved device name
+(`CON`, `NUL`, `COM1`, ..., with or without an extension). Otherwise the copy is refused before anything is
+written; name the local file or directory in the destination instead.
 
 `daytona image logs <id-or-name>` accepts an image name or id. Without
 `--follow` it reads at most 64 MiB of logs; `--follow` streams larger ones. Image build/import
@@ -503,6 +518,19 @@ attach` ends normally when the sandbox closes it normally and then reports the
 process's exit; when the sandbox closes it for another reason (an expired
 replay position, a client too slow to keep up), the CLI fails with that reason
 (exit 1).
+
+When the log stream of `sandbox exec` or `session run` drops more than three
+times in a row without progress, the CLI waits for the process and writes the
+rest of its log a page at a time. Once the stream (or the create) has
+reported that the process ended, the CLI does not resume a dropped stream,
+and closes one still open 10 seconds later; either way it reads the rest by
+pages. That read ends at the log's end or at a position it has already read,
+and stops at 4,096 pages or 256 MiB of output (decoded bytes), far above what
+a sandbox keeps of one process's log: past either it fails (exit 1) naming
+the position it stopped at, and its hint gives the `sandbox process logs`
+command that reads on from there (with values quoted for a POSIX shell when
+they need quoting). `sandbox cp` applies the page limit, not the byte limit,
+to the archives it reads.
 
 `sandbox session create <id>` starts a shell session, one persistent shell
 whose commands run one at a time, in order; the working directory, exported
@@ -603,6 +631,14 @@ upgraded.
 organization's Mac reservation limit. `reservation create` and
 `reservation renew` send a fresh `Idempotency-Key` per invocation unless
 `--idempotency-key` is given; pass your own to retry safely.
+`reservation create --term-days 1` buys a 24-hour term per Mac, and
+`--term-days 30` a 30-day term, instead of `--periods` (the number of
+periods, each as long as the catalog's period, up to the region's
+`MAX_RESERVATION_PERIODS` in `mac-model list --region`). Any other term, or a
+`--file` body with both `periods` and `term_days`, is refused before the
+confirmation; `mac-model list --region` shows each model's
+term prices (`PRICE_PER_TERM`), automatic renewal adds one term of the same
+length, and `reservation get` shows a reservation's `term_days`.
 
 Every `sandbox create*` sends an `Idempotency-Key` too, as the SDKs do:
 `--idempotency-key` (or the `--file` body's `idempotency_key`), else one
@@ -614,9 +650,15 @@ A named create also stamps the name as the label `name`, which the SDKs'
 `find_by_name` matches; a `--label name=…` that disagrees with `--name` is a
 usage error, and so is a blank `--name` (omit it for a generated name).
 `sandbox create-macos` checks its sizes (`--cores` at least 4, `--memory` at
-least 4096, `--disk` at least 81920), `--auto-renew` (only with `--reservation
-new`) and its volumes (at most 8, read-write, not with `--persistent`) before
-asking to buy anything.
+least 4096, `--disk` at least 81920), `--auto-renew` and `--model` (only with
+`--reservation new`; `--model` buys that Mac model instead of the cheapest
+that fits) and its volumes (at most 8, read-write, not with `--persistent`)
+before asking to buy anything. `--ca-certificate FILE` (repeatable, at most 4,
+each at most 16384 characters of UTF-8) adds a PEM CA certificate. Processes
+the sandbox's daemon starts trust it through the CA bundle environment
+variables (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` and
+others), and so does the platform's egress proxy for the sandbox's upstream
+connections; apps that use the macOS system trust store do not.
 
 `sandbox create-macos` with no `--reservation`, or with `--reservation new`,
 may buy a 24-hour Mac reservation billed to your organization, and so may
@@ -666,8 +708,9 @@ daytona sandbox delete <id>
 
 `--gpu-type` names the GPU type, or several in order of preference
 (repeatable or comma-separated): `gb10` (a whole NVIDIA DGX Spark), `h100`,
-or any other type name, which is sent as given; shell completion offers
-`gb10` and `h100`. Without it the platform picks its default type.
+`rtx-pro-6000` (NVIDIA RTX PRO 6000), or any other type name, which is sent
+as given; shell completion offers `gb10`, `h100` and `rtx-pro-6000`. Without
+it the platform picks its default type.
 `--gpu-count` is the number of GPUs (default 1), each a whole card no other
 sandbox uses. The API validates the types and the count, and names the valid
 values when it refuses one (exit 2).
@@ -957,8 +1000,14 @@ command's help, `--yes` also tells `npx` not to ask before installing the
 tool, and `--dry` also prints each command on stderr. It needs `npx` or `uvx`
 on `PATH` (exit 2 when missing),
 reads no CLI configuration or credential and sends no request to the Daytona
-API. The CLI's global flags are refused (exit 2, naming the flag, never its
-value), except `-y` / `--yes`, which is also the tool's option.
+API. `npx` runs in the current directory, so the project there decides where
+the tool comes from: `npx` downloads it from the registry npm is configured to
+use, which includes a registry set in that project's `.npmrc`, or runs a
+matching `@daytona/upgrade` that is already in its `node_modules`; `uvx`
+downloads the tool from the package index uv is configured to use (PyPI by
+default). Run the command only in a project you trust. The CLI's global flags
+are refused (exit 2, naming the flag, never its value), except `-y` / `--yes`,
+which is also the tool's option.
 
 `daytona completion bash|zsh|fish|powershell` prints a completion script.
 Completion is local: it offers the values of flags and arguments with a
@@ -985,8 +1034,14 @@ listing, logs and killing; file read, write, edit and listing; preview,
 upload and download links; and API search and read. Add `?api_writes=1`
 (`--api-writes` for `daytona mcp`) to list `daytona_api_write`. The same
 setting lets `sandbox_create` attach a secret that permits any host, or
-keep one a snapshot restores, which it otherwise refuses. Ordinary sandbox
-writes, including execution and deletion, are available either way.
+keep one a snapshot restores. Without it, `sandbox_create` checks a
+restored sandbox's secrets and deletes the sandbox when it cannot admit
+them, also when the client cancels the call or the restore's answer is
+lost. If that check or the delete cannot be completed, the call fails with
+`SECRET_CLEANUP_FAILED` and its message names the sandbox (or the snapshot,
+when the restored sandbox could not be identified): find it with
+`sandbox_list` and delete it. Ordinary sandbox writes, including execution
+and deletion, are available either way.
 
 Add `?api=0` (`--no-api` for `daytona mcp`) to leave out `daytona_api_search`
 and `daytona_api_read`, and the paragraph of the server's instructions about
@@ -1193,8 +1248,12 @@ token in the URL. Tokens minted without a helper must explicitly name
   values or buy a Mac reservation, but a macOS sandbox that runs or is
   paused on a reservation with auto-renew on keeps that reservation
   renewing. `api_writes` is not an authorization boundary.
-- Both MCP servers replace the connection's own credential with
-  `[redacted]` in a tool result's text, structured content and error code.
+- Both MCP servers replace the connection's own credential, as written or
+  as JSON escapes it, with `[redacted]` in a tool result's text, structured
+  content and error code. An image (such as a file `sandbox_read_file`
+  returns as an image), audio or embedded binary content that holds it is
+  replaced by a note saying it was withheld. A credential stored in another
+  encoding, such as base64, is not recognized.
 - Do not put secrets in model-visible `env` values; use secret references.
   Execution can still print anything the sandbox's processes can read.
   A file-only token can write code a later process runs: it is not an
@@ -1210,6 +1269,15 @@ token in the URL. Tokens minted without a helper must explicitly name
   deletion stays), and the tool's result says so; a lifetime you set and
   the organization refuses is an error. A running process may not count as
   activity on every deployment; set lifetime and idle limits deliberately.
+- `sandbox_upload_url` and `sandbox_download_url` return a `curl` command
+  for a POSIX shell or PowerShell (run it there as `curl.exe`, Windows
+  PowerShell 5.1 included; it is not written for `cmd.exe`) only when the
+  sandbox file name is a plain local file name on every client made only of
+  ASCII letters, digits and `.`, `_`, `+`, `-` (not `.` or `..`, not ending
+  in `.`, not a Windows device name such as `CON`), and the link holds only
+  URL characters and `{` `}`. Otherwise `command` is an empty string, the `note` says
+  why, and you download `url` to a local file name of your choice, or upload
+  by sending your file to `url` as the multipart form field `file`.
 - Signed file links last 15 minutes by default, at most one hour for an
   upload and one day for a download. Signed preview links last one hour by
   default, at most one day. Treat links as credentials: a link remains
@@ -1414,6 +1482,10 @@ never prompts:
   `default`. Any other name is a usage error (exit 2): before any request on a
   create, after one read of the current name on a rename; a rename to the
   current name is sent and left to the API.
+- `project create <name> --region REGION` runs the new project in one of the
+  organization's own (BYOC) regions: the project then creates only there, no
+  other project can use that region, and it cannot change later. It needs
+  permission to manage the organization's regions as well.
 - Billing amounts are integer cents plus a currency. One-time top-ups use
   `--amount-cents`; automatic top-up and low-balance settings use
   `--threshold-cents` (and automatic top-up also uses `--target-cents`).
@@ -1597,6 +1669,18 @@ never prompts:
   `MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`, stop a persistent sandbox,
   read its current policy and ETag, then retry the removal. An ephemeral
   sandbox cannot stop; create a replacement without the proxy.
+- `sandbox create --allow-domain api.example.com --passthrough-domain api.example.com`
+  (also on `sandbox create-macos`, `sandbox create-gpu` and
+  `sandbox network-policy set`) relays the HTTPS connections on TCP port 443
+  of an allowed domain without TLS termination (HTTPS on any other port is
+  terminated). HTTP on those connections is not inspected,
+  and secrets are never substituted on them. Passthrough routes by the TLS
+  server name alone, so a destination that shares a TLS endpoint with other
+  hosts can be used for domain fronting. Each entry must also be in
+  `--allow-domain` (compared as the API normalizes them; the CLI refuses an entry that is not
+  there, also from a `--file` body), and the API refuses one that overlaps an attached
+  secret's `allowed_domains`. `network-policy get` shows them as
+  `passthrough_domains`.
 
 ### Durations
 
@@ -1836,14 +1920,14 @@ too. The bodies use the API's request fields:
 |---|---|
 | `sandbox create` | `image`, `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `cpu_arch`, `cpu_type`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `persistent`, `spot`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-from-snapshot` | `snapshot` (the positional argument wins), `name`, `labels`, `ports`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
-| `sandbox create-macos` | `image`, `name`, `cores`, `memory_mib`, `disk_mib`, `persistent`, `reservation`, `auto_renew`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
+| `sandbox create-macos` | `image`, `name`, `cores`, `memory_mib`, `disk_mib`, `persistent`, `reservation`, `auto_renew`, `model`, `ca_certificates`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-gpu` | `image` (the positional argument wins), `gpu` (default 1, not `null`; `--gpu-count` wins), `gpu_type` (a type name or an array of names; `null` is the platform's default type), `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox update` | `{"labels": {...}, "lifecycle_policy": {...}}` only: `labels` replaces the label set except the label `name`, which is kept unless the new set names it (then it must equal the sandbox name; `--clear-labels` keeps it too), `lifecycle_policy` takes `timeout_seconds`, `on_timeout`, `idle_expiry_seconds` (`-1` clears), `on_idle_timeout`, `wake_on_request` (boolean). The CLI sends them as two requests (labels first) |
 | `snapshot create` | `name` |
 | `image create` | `name` (the positional argument wins), `source` (`{"type": "registry", "ref": "..."}` or `{"type": "named", "name": "..."}`), `region_id`, `cpu_arch`, `idle_expiry_seconds`; a `dockerfile` field is refused (use `image build`) |
 | `image build` | the CLI's own descriptor, all strings: `name` (the positional argument wins), `context` (a local directory or tar file), `dockerfile` (a path inside the context), `region_id`, `cpu_arch`; `--dockerfile` and `--context` win even when given empty (then refused) |
 | `volume create` | `name` (the positional argument wins), `type`, `size_gib`, `bucket` (`name`, `origin`, `endpoint`, `region`, `prefix`, `path_style`, `credentials`) |
-| `reservation create` | `region_id`, `model`, `auto_renew`; with `--count` the bulk request, which adds `count` and `min_count`. `--count` selects the bulk request; a `count` field alone is rejected |
+| `reservation create` | `region_id`, `model`, `auto_renew`, `periods`, `term_days`; with `--count` the bulk request, which adds `count` and `min_count`. `--count` selects the bulk request; a `count` field alone is rejected |
 
 `lifecycle_policy` durations and `wait_seconds` / `create_timeout_seconds` are
 integer seconds, as the API stores them.

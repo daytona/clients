@@ -192,6 +192,9 @@ func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
 	take("region_id", func() { out.Region = fresh.Region })
 	take("forked_from", func() { out.ForkedFrom, out.jsonKnown.forkedFrom = fresh.ForkedFrom, true })
 	take("reservation_id", func() { out.ReservationID, out.jsonKnown.reservationID = fresh.ReservationID, true })
+	take("ca_certificate_fingerprints", func() {
+		out.CACertificateFingerprints = slices.Clone(fresh.CACertificateFingerprints)
+	})
 	take("image_build_id", func() { out.ImageBuildID, out.jsonKnown.imageBuildID = fresh.ImageBuildID, true })
 	take("mac_boot_mode", func() { out.MacBootMode = fresh.MacBootMode })
 	take("ssh_gateway_host", func() { out.SSHGatewayHost = fresh.SSHGatewayHost })

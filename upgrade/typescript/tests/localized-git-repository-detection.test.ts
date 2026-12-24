@@ -13,9 +13,10 @@ afterEach(() => vi.unstubAllEnvs());
 
 it('recognizes a non-repository when git inherits a non-English locale', () => {
   // Given: execute a real subprocess that models translated git stderr.
-  const root = temporaryProject({ git: '#!/bin/sh\nif [ "$LC_ALL" = C ] && [ "$LANG" = C ]; then\n echo "fatal: not a git repository" >&2\nelse\n echo "fatal: kein Git-Repository" >&2\nfi\nexit 128\n' });
-  chmodSync(join(root, 'git'), 0o755);
-  vi.stubEnv('PATH', root);
+  const root = temporaryProject();
+  const bin = temporaryProject({ git: '#!/bin/sh\nif [ "$LC_ALL" = C ] && [ "$LANG" = C ]; then\n echo "fatal: not a git repository" >&2\nelse\n echo "fatal: kein Git-Repository" >&2\nfi\nexit 128\n' });
+  chmodSync(join(bin, 'git'), 0o755);
+  vi.stubEnv('PATH', bin);
   vi.stubEnv('LC_ALL', 'de_DE.UTF-8');
   vi.stubEnv('LANG', 'de_DE.UTF-8');
   // When

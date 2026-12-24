@@ -39,7 +39,8 @@ const (
 // with 4 free Macs, m4pro-12c-24g unpriced with none.
 func macCatalogFixture() string {
 	return `{"regions":[{"id":"region-b","default_model":"m4-10c-16g","max_reservation_periods":30,"models":[` +
-		`{"model":` + m4Model + `,"available":4,"price":{"cents_per_hour":135.12,"period_cents":3243,"currency":"usd","period_seconds":86400}},` +
+		`{"model":` + m4Model + `,"available":4,"price":{"cents_per_hour":135.12,"period_cents":3243,"currency":"usd","period_seconds":86400,` +
+		`"term_prices":[{"days":1,"cents_per_hour":134.92,"term_cents":3239},{"days":30,"cents_per_hour":134.91,"term_cents":97136}]}},` +
 		`{"model":` + m4proModel + `,"available":0,"price":null}]}]}`
 }
 
@@ -90,9 +91,9 @@ func TestMacModelList_regionAddsAvailabilityAndPrices(t *testing.T) {
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
 	require.Len(t, lines, 3)
-	require.Equal(t, []string{"ID", "NAME", "CORES", "MEMORY_MIB", "DISK_MIB", "SANDBOX_DISK_MIB", "MAX_SANDBOXES", "DEFAULT_SIZE", "AVAILABLE", "PRICE_PER_HOUR", "PRICE_PER_PERIOD", "MAX_RESERVATION_PERIODS"}, strings.Fields(lines[0]))
-	require.True(t, strings.HasSuffix(squashSpaces(lines[1]), "81920 MiB disk 4 $1.3512 $32.43 30"), lines[1])
-	require.True(t, strings.HasSuffix(squashSpaces(lines[2]), "122880 MiB disk 0 - - 30"), lines[2])
+	require.Equal(t, []string{"ID", "NAME", "CORES", "MEMORY_MIB", "DISK_MIB", "SANDBOX_DISK_MIB", "MAX_SANDBOXES", "DEFAULT_SIZE", "AVAILABLE", "PRICE_PER_HOUR", "PRICE_PER_PERIOD", "MAX_RESERVATION_PERIODS", "PRICE_PER_TERM"}, strings.Fields(lines[0]))
+	require.True(t, strings.HasSuffix(squashSpaces(lines[1]), "81920 MiB disk 4 $1.3512 $32.43 30 1d:$32.39,30d:$971.36"), lines[1])
+	require.True(t, strings.HasSuffix(squashSpaces(lines[2]), "122880 MiB disk 0 - - 30 -"), lines[2])
 
 	stdout, _, err = runCLI(t, []string{"mac-model", "list", "--region", "region-b"}, []expectedRequest{routing, catalog})
 	require.NoError(t, err)
