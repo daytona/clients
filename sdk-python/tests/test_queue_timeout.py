@@ -12,9 +12,9 @@ in ``sandbox_wake_test.go``, ``sandbox_wake_events_test.go`` and
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import contextlib
 import copy
+import dataclasses
 import json
 import pickle
 from datetime import datetime, timezone
