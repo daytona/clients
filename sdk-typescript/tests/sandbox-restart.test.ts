@@ -626,9 +626,14 @@ describe('a restart in place', () => {
     }
   })
 
-  it('times out with the toolbox\'s answer when every read is older than the restart\'s', async () => {
+  it.each([
+    ['', []],
+    // An earlier transient failure is not the latest answer.
+    [' after a transient failure', [proxyError(503, 'SERVICE_UNAVAILABLE')]],
+  ] as const)('times out with the toolbox\'s answer when every read is older than the restart\'s%s', async (_kind, first) => {
     const api = await startFakeApi([
       { status: 202, body: { id: 'sbx', status: 'running', version: 4 } },
+      ...first,
       ...Array.from({ length: 10 }, () => [proxyError(409, 'SANDBOX_NOT_RUNNING'), { status: 200, body: { ...detail('booting'), version: 2 } }]).flat(),
     ])
     const sandbox = createSandbox({ ...detail('running'), version: 1 } as never, createHttpClient(api.url, 'key'), undefined, 'key', undefined, { toolboxUrl: `${api.url}/toolbox`, accessToken: 'tok' })

@@ -1513,14 +1513,15 @@ export class Sandbox {
     if (!this.toolboxTransport) await this.refreshDataWithin(undefined, undefined, deadline)
     const toolbox = this.requireToolbox()
     const retry = new ReadRetry(closedSignalOf(toolbox.http))
-    // The toolbox's last "not running" answer whose read was too old to decide.
-    let undecided: DaytonaError | undefined
+    // The toolbox's latest answer that decided nothing: a transient failure,
+    // or a "not running" whose read was too old to decide. A timeout carries it.
+    let last: DaytonaError | undefined
     for (;;) {
       const probeStarted = Date.now()
       // The probe ends by the deadline, so an answer never arrives after it;
       // less than a millisecond left sends none (axios reads 0 as no timeout).
       const timeout = deadline === undefined ? RESTART_PROBE_TIMEOUT_MS : Math.min(RESTART_PROBE_TIMEOUT_MS, Math.floor(deadline - probeStarted))
-      if (timeout < 1) throw waitTimedOut(retry.lastError ?? undecided)
+      if (timeout < 1) throw waitTimedOut(last)
       try {
         await toolbox.get('/version', { timeout })
         return
@@ -1532,7 +1533,7 @@ export class Sandbox {
           const fencedAt = Math.max(fence ?? 0, this.seenVersion)
           const old = await this.refreshDataWithin(undefined, undefined, deadline, false, fencedAt > 0 ? fencedAt : undefined)
           if (old !== undefined) {
-            undecided = error
+            last = error
             const next = probeStarted + RESTART_PROBE_INTERVAL_MS
             const wakeAt = deadline === undefined ? next : Math.min(next, deadline)
             await retry.sleepUntil(wakeAt)
@@ -1545,6 +1546,7 @@ export class Sandbox {
         }
         if (error instanceof ClientTimeoutError && deadline !== undefined && Date.now() >= deadline) throw waitTimedOut(error)
         if (!retry.note(error)) throw error
+        last = retry.lastError
       }
       await retry.pause(deadline, probeStarted + RESTART_PROBE_INTERVAL_MS)
     }
