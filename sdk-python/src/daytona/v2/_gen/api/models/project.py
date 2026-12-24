@@ -44,9 +44,10 @@ class Project(BaseModel):
     id: StrictStr = Field(description="The project ID.")
     name: StrictStr = Field(description="The project name.")
     org_id: StrictStr = Field(description="The organization ID.")
+    region_id: Optional[StrictStr] = Field(default=None, description="The region the project runs in, or `null` when it uses Daytona's regions.")
     updated_at: datetime = Field(description="When the project was last updated.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["created_at", "created_by", "created_by_service_account_id", "data_policy", "default", "id", "name", "org_id", "updated_at"]
+    __properties: ClassVar[List[str]] = ["created_at", "created_by", "created_by_service_account_id", "data_policy", "default", "id", "name", "org_id", "region_id", "updated_at"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -106,6 +107,11 @@ class Project(BaseModel):
         if self.created_by_service_account_id is None and "created_by_service_account_id" in self.model_fields_set:
             _dict['created_by_service_account_id'] = None
 
+        # set to None if region_id (nullable) is None
+        # and model_fields_set contains the field
+        if self.region_id is None and "region_id" in self.model_fields_set:
+            _dict['region_id'] = None
+
         return _dict
 
     @classmethod
@@ -126,6 +132,7 @@ class Project(BaseModel):
             "id": obj.get("id"),
             "name": obj.get("name"),
             "org_id": obj.get("org_id"),
+            **({"region_id": obj["region_id"]} if "region_id" in obj else {}),
             "updated_at": obj.get("updated_at")
         })
         # store additional fields in additional_properties

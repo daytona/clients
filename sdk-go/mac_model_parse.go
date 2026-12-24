@@ -94,7 +94,40 @@ func parseMacPrice(raw JSONValue) (*MacPrice, error) {
 	if err != nil {
 		return nil, err
 	}
+	price.TermPrices, err = parseMacTermPrices(object)
+	if err != nil {
+		return nil, err
+	}
 	return price, nil
+}
+
+func parseMacTermPrices(object jsonObject) ([]MacTermPrice, error) {
+	rows, err := field[[]JSONValue](object, "term_prices", false)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	terms := make([]MacTermPrice, 0, len(rows))
+	for _, row := range rows {
+		term, parseErr := parseObject(row, "Mac term price")
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		entry := MacTermPrice{}
+		if entry.Days, parseErr = integerField(term, "days", true); parseErr != nil {
+			return nil, parseErr
+		}
+		if entry.Days < math.MinInt32 || entry.Days > math.MaxInt32 {
+			return nil, badRequest("response field days must be a 32-bit integer")
+		}
+		if entry.CentsPerHour, parseErr = field[float64](term, "cents_per_hour", true); parseErr != nil {
+			return nil, parseErr
+		}
+		if entry.TermCents, parseErr = integerField(term, "term_cents", true); parseErr != nil {
+			return nil, parseErr
+		}
+		terms = append(terms, entry)
+	}
+	return terms, nil
 }
 
 func parseMacCatalog(raw JSONValue) (*MacCatalog, error) {

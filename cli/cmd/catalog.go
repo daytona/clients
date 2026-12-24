@@ -275,14 +275,28 @@ func macCatalogTable(region gen.MacCatalogRegion) output.Table {
 		maxPeriods = strconv.Itoa(int(*region.MaxReservationPeriods))
 	}
 	for _, entry := range region.Models {
-		perHour, perPeriod := "-", "-"
+		perHour, perPeriod, perTerm := "-", "-", "-"
 		if entry.Price != nil {
 			perHour = formatCentsPerHour(float64(entry.Price.CentsPerHour))
 			perPeriod = formatCents(entry.Price.PeriodCents)
+			perTerm = formatTermPrices(entry.Price.TermPrices)
 		}
-		rows = append(rows, append(macModelRow(entry.Model), strconv.FormatInt(int64(entry.Available), 10), perHour, perPeriod, maxPeriods))
+		rows = append(rows, append(macModelRow(entry.Model), strconv.FormatInt(int64(entry.Available), 10), perHour, perPeriod, maxPeriods, perTerm))
 	}
-	return output.Table{Headers: append(slices.Clone(macModelHeaders), "AVAILABLE", "PRICE_PER_HOUR", "PRICE_PER_PERIOD", "MAX_RESERVATION_PERIODS"), Rows: rows}
+	return output.Table{Headers: append(slices.Clone(macModelHeaders), "AVAILABLE", "PRICE_PER_HOUR", "PRICE_PER_PERIOD", "MAX_RESERVATION_PERIODS", "PRICE_PER_TERM"), Rows: rows}
+}
+
+// formatTermPrices prints the price of each term on sale as `<days>d:<price>`,
+// comma-separated (`1d:$32.39,30d:$971.43`); `-` when no term is on sale.
+func formatTermPrices(prices *[]gen.MacTermPrice) string {
+	if prices == nil || len(*prices) == 0 {
+		return "-"
+	}
+	cells := make([]string, 0, len(*prices))
+	for _, price := range *prices {
+		cells = append(cells, fmt.Sprintf("%dd:%s", price.Days, formatCents(price.TermCents)))
+	}
+	return strings.Join(cells, ",")
 }
 
 // fetchMacCatalog reads `GET /mac-catalog` from a regional API endpoint,

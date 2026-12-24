@@ -806,6 +806,17 @@ class Sandbox:
         return self._impl.access_token_expires_at
 
     @property
+    def ca_certificate_fingerprints(self) -> tuple[str, ...]:
+        """macOS only: the lowercase hex SHA-256 fingerprints of the CA
+        certificates the sandbox was created with (``create_macos(ca_certificates=...)``),
+        in request order without duplicates, as of the handle's last read;
+        empty when it has none or no read has reported them. Not part of
+        :meth:`to_json` (as the SSH gateway is not): :meth:`Daytona.get` reads
+        them again.
+        """
+        return self._impl.ca_certificate_fingerprints
+
+    @property
     def computer_use(self) -> ComputerUseService:
         return ComputerUseService(self._bridge.call_sync(lambda: self._impl.computer_use), self._bridge)
 

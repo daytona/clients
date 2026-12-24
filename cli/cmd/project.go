@@ -156,9 +156,12 @@ func newProjectCmd() *cobra.Command {
 			return nil
 		},
 	})
-	c.AddCommand(&cobra.Command{
+	create := &cobra.Command{
 		Use: "create <name>", Short: "Create a project in the selected organization",
-		Long: "Create a project in the selected organization. The name is 1 to 64 characters after trimming, with no\ncontrol characters; `default` is reserved.",
+		Long: "Create a project in the selected organization. The name is 1 to 64 characters after trimming, with no\ncontrol characters; `default` is reserved.\n" +
+			"--region runs the project in one of the organization's own (BYOC) regions: it then creates only there, no other\n" +
+			"project can use that region, and the region cannot change later. It also needs permission to manage the\n" +
+			"organization's regions. Without it the project uses Daytona's regions.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
@@ -174,13 +177,24 @@ func newProjectCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			body := gen.CreateProjectRequest{Name: args[0]}
+			if cmd.Flags().Changed("region") {
+				// Sent as given; only a blank one is refused.
+				region := a.Globals.Region
+				if strings.TrimSpace(region) == "" {
+					return cerr.Usage("--region must not be blank")
+				}
+				body.RegionId = &region
+			}
 			var p api.Raw[gen.Project]
-			if err := mc.Do(ctx, http.MethodPost, "/orgs/"+url.PathEscape(org)+"/projects", nil, gen.CreateProjectRequest{Name: args[0]}, &p); err != nil {
+			if err := mc.Do(ctx, http.MethodPost, "/orgs/"+url.PathEscape(org)+"/projects", nil, body, &p); err != nil {
 				return err
 			}
-			return a.Printer().Object(p, [][2]string{{"ID", p.V.Id.String()}, {"Name", p.V.Name}})
+			return a.Printer().Object(p, [][2]string{{"ID", p.V.Id.String()}, {"Name", p.V.Name}, {"Region", formatPtr(p.V.RegionId)}})
 		},
-	})
+	}
+	addRegionFlag(create, "an organization's own (BYOC) region the project runs in; fixed once set (default: Daytona's regions)")
+	c.AddCommand(create)
 	upd := &cobra.Command{
 		Use: "update <id|name> --name <new>", Short: "Rename a project",
 		Long: "Rename a project. The name is 1 to 64 characters after trimming, with no control characters, and\nnot `default`; a rename to the current name is sent and left to the API (the default project\ncannot be renamed).",

@@ -7,6 +7,7 @@ import axios from 'axios'
 import type * as api from '../src/v2/gen/api-types.js'
 import { ReservationsService } from '../src/v2/Reservations.js'
 import { INTERNAL } from '../src/v2/internal'
+import { BadRequestError } from '../src/v2/errors/DaytonaError.js'
 import type { MacReservation } from '../src/v2/macTypes.js'
 
 // Full API response fixture, including optional lifecycle and billing fields.
@@ -35,6 +36,7 @@ const wire = {
   end_reason: 'expired',
   renewal_pending: true,
   renewal_error: 'budget held',
+  term_days: 30,
 } satisfies Required<api.MacReservation>
 
 const listRow = { ...wire, cursor: 'row-cursor' } satisfies Required<api.MacReservationListItem>
@@ -50,6 +52,7 @@ const expected = {
   periodStartedAt: wire.period_started_at, periodEnd: wire.period_end,
   reissuedAt: wire.reissued_at, endedAt: wire.ended_at,
   endReason: 'expired', rawEndReason: 'expired', renewalPending: true, renewalError: 'budget held',
+  termDays: 30,
 } satisfies MacReservation
 
 const operations = [
@@ -178,7 +181,7 @@ describe('reservation wire-to-public fields', () => {
       data: JSON.stringify({ ...wire, auto_renew: true, auto_renew_when_empty: value, slots_used: 0,
         activated_at: value, capacity: value, model: value, end_reason: value,
         ended_at: value, pending_mac_started_at: value, period_end: value,
-        period_started_at: value, reissued_at: value, renewal_error: value }),
+        period_started_at: value, reissued_at: value, renewal_error: value, term_days: value }),
     }) })
     // When
     const result = await new ReservationsService(INTERNAL, http).get(wire.id)
@@ -186,7 +189,49 @@ describe('reservation wire-to-public fields', () => {
     expect(result).toEqual({ ...expected, autoRenew: true, autoRenewWhenEmpty: undefined, slotsUsed: 0,
       activatedAt: undefined, capacity: undefined, model: undefined, endReason: undefined, rawEndReason: undefined,
       endedAt: undefined, pendingMacStartedAt: undefined, periodEnd: undefined,
-      periodStartedAt: undefined, reissuedAt: undefined, renewalError: undefined })
+      periodStartedAt: undefined, reissuedAt: undefined, renewalError: undefined, termDays: undefined })
+  })
+
+  it('sends termDays on a purchase and a bulk purchase', async () => {
+    const bodies: unknown[] = []
+    const http = axios.create({ adapter: async (config) => {
+      bodies.push(JSON.parse(config.data))
+      const data = config.url === '/reservations/bulk' ? { requested: 2, reserved: 2, reservations: [wire, wire] } : wire
+      return { config, status: 200, statusText: 'OK', headers: {}, data }
+    } })
+    const service = new ReservationsService(INTERNAL, http)
+    const created = await service.create({ region: wire.region_id, termDays: 30, autoRenew: true })
+    const bulk = await service.createBulk({ region: wire.region_id, count: 2, termDays: 1 })
+    expect(bodies).toEqual([
+      { region_id: wire.region_id, auto_renew: true, term_days: 30 },
+      { region_id: wire.region_id, count: 2, term_days: 1 },
+    ])
+    expect(created.termDays).toBe(30)
+    expect(bulk.reservations.map((item) => item.termDays)).toEqual([30, 30])
+  })
+
+  // null is refused, as for periods (AGENTS.md "TypeScript null in options");
+  // Python's term_days=None omits the option.
+  it.each([0, -1, 2, 7, 31, 2 ** 31, 1.5, '30', true, null])('refuses termDays %j before any request', async (termDays) => {
+    const http = axios.create({ adapter: async () => { throw new Error('no request expected') } })
+    const service = new ReservationsService(INTERNAL, http)
+    // SAFETY: values outside the type reach the runtime check, as from untyped callers.
+    const invalid = termDays as unknown as 1 | 30
+    for (const call of [
+      () => service.create({ region: wire.region_id, termDays: invalid }),
+      () => service.createBulk({ region: wire.region_id, count: 2, termDays: invalid }),
+    ]) {
+      await expect(call()).rejects.toMatchObject({ name: 'BadRequestError', message: 'termDays must be 1 or 30', statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+    }
+  })
+
+  it.each([['not an integer', '30'], ['outside int32', 2 ** 31]])('refuses a term_days that is %s as a malformed response', async (_name, value) => {
+    const http = axios.create({ adapter: async (config) => ({
+      config, status: 200, statusText: 'OK', headers: {}, data: { ...wire, term_days: value },
+    }) })
+    const error = await new ReservationsService(INTERNAL, http).get(wire.id).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining('term_days') })
   })
 })
 

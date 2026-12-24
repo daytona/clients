@@ -588,6 +588,16 @@ one image's id and another image's name is ambiguous: `list_builds` and
   sandbox cannot stop; create a replacement without the proxy. Adding a proxy
   raises `BadRequestError` (400) when macOS proxy support is disabled, or
   `ServiceUnavailableError` (503) when the outbound proxy feature is disabled.
+  `passthrough_domains` lists entries of `allow_domains` whose HTTPS
+  connections on TCP port 443 are relayed without TLS termination: HTTP on them is not
+  inspected and secrets are never substituted on them. Passthrough routes by
+  the TLS server name alone, so a destination that shares a TLS endpoint with
+  other hosts can be used for domain fronting: treat an entry as an allowance
+  for that server name, not an HTTP host restriction. Omitted or empty
+  terminates every allowed domain. The API refuses an entry that is not in
+  `allow_domains` or that overlaps an attached secret's allowed domains, and
+  answers 503 where no capacity in the region supports it yet. The policy
+  reads them back as `passthrough_domains` (empty when none).
 - **Runtime-managed sandbox secrets** (supported Linux sandbox configurations)
   — `sandbox.get_secrets()` and `sandbox.replace_secrets(secrets=[...], if_match=...)`
   over `GET|PUT /sandboxes/{id}/secrets`.
@@ -1317,9 +1327,22 @@ with its reservation, or with its Mac when that Mac fails.
 organization in the region with room for its size, or, when none has room and
 your organization's auto-reserve setting is on, the server buys a reservation of the
 cheapest model that fits. `reservation="new"` always buys such a reservation for the
-sandbox (`auto_renew` is accepted only here). A reservation ID targets that
+sandbox (`auto_renew` and `model`, the Mac model to buy instead of the
+cheapest that fits, are accepted only here). `ca_certificates` (at most 4
+PEM strings) adds CA certificates that processes the sandbox's daemon starts
+trust through the CA bundle variables (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
+`NODE_EXTRA_CA_CERTS`, ...), as does the platform's egress proxy for the
+sandbox's upstream connections; apps that use the macOS system trust store do
+not trust them; `sandbox.ca_certificate_fingerprints` reads back their
+SHA-256 fingerprints. A reservation ID targets that
 reservation. Acceptance does not reserve room; the sandbox can wait for room
-or time out. Reservations are billed per 24-hour period; without `model`,
+or time out. Reservations are billed per period, whose length the catalog
+reports (`MacPrice.period_seconds`, and `MacReservation.period_seconds`);
+`periods` buys or renews several at once, up to the region's
+`max_reservation_periods` in the catalog. A reservation can be bought per term
+instead, with `term_days` (1 or 30 days, priced per model in the catalog's
+`MacPrice.term_prices`; automatic renewal adds one term of the same length,
+and `MacReservation.term_days` reports it); without `model`,
 `reservations.create()` reserves the region's default model and never upgrades
 an unavailable model to another one.
 
@@ -1406,8 +1429,8 @@ source, use `fork.wait(until="stopped")`.
 `d.v2.create_gpu(image, ...)` (`POST /sandboxes/gpu`) creates a sandbox with
 GPUs passed through, from a registered image name or `img_…` id. `gpu_type`
 picks the type: a `GpuType` (`from daytona.v2 import GpuType`;
-`GpuType.GB10`, `GpuType.H100`), any other type name as a string (sent
-unchanged), or a list of them in order of preference; omitted, the platform's
+`GpuType.GB10`, `GpuType.H100`, `GpuType.RTX_PRO_6000`), any other type name
+as a string (sent unchanged), or a list of them in order of preference; omitted, the platform's
 default type is used. `gpu_count` is the number of GPUs (default 1). The API
 checks types and counts and answers `BadRequestError` naming the valid
 values. `resources`, `env`, `labels`, `ports`, `volumes`, `secrets`, `user`,

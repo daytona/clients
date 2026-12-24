@@ -280,6 +280,7 @@ class AsyncSandbox:
             "lifecycle_policy",
             "forked_from",
             "reservation_id",
+            "ca_certificate_fingerprints",
             "user",
             "error",
             "ssh_gateway_host",
@@ -675,6 +676,16 @@ class AsyncSandbox:
         which omit it: ``refresh_data()`` reads it.
         """
         return self._info.reservation_id
+
+    @property
+    def ca_certificate_fingerprints(self) -> tuple[str, ...]:
+        """macOS only: the lowercase hex SHA-256 fingerprints of the CA
+        certificates the sandbox was created with (``create_macos(ca_certificates=...)``),
+        in request order without duplicates, as of the handle's last read;
+        empty when it has none or no read has reported them. Not part of
+        :meth:`to_json` (as the SSH gateway is not): :meth:`Daytona.get` reads
+        them again."""
+        return self._info.ca_certificate_fingerprints
 
     @property
     def user(self) -> Optional[str]:
@@ -2870,10 +2881,18 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "lifecycle_policy": ("lifecycle_policy",),
     "forked_from": ("forked_from",),
     "reservation_id": ("reservation_id",),
+    "ca_certificate_fingerprints": ("ca_certificate_fingerprints",),
     "user": ("user",),
     "ssh_gateway_host": ("ssh_gateway_host",),
     "ssh_gateway_port": ("ssh_gateway_port",),
 }
+
+
+def _fingerprints(value: JsonValue) -> tuple[str, ...]:
+    # The detail is validated against the contract first; omitted means none.
+    if not isinstance(value, list):
+        return ()
+    return tuple(item for item in value if isinstance(item, str))
 
 
 def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
@@ -2921,6 +2940,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         lifecycle_policy=parse_lifecycle(lifecycle) if isinstance(lifecycle, dict) else None,
         forked_from=_wire_text(data.get("forked_from")),
         reservation_id=_wire_text(data.get("reservation_id")),
+        ca_certificate_fingerprints=_fingerprints(data.get("ca_certificate_fingerprints")),
         user=_wire_text(data.get("user")),
         error=_wire_text(data.get("error")),
         # A blank host is no host, as an absent one; port 0 is no port, as the

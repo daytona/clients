@@ -23,6 +23,7 @@ func reservationFixture() map[string]any {
 		"period_started_at": "2026-10-22T00:02:00Z", "period_end": "2026-10-23T00:02:00Z",
 		"reissued_at": "2026-10-21T00:00:00Z", "ended_at": "2026-10-23T00:02:01Z",
 		"end_reason": "expired", "renewal_pending": true, "renewal_error": "budget held",
+		"term_days":    30,
 		"future_field": true,
 	}
 }
@@ -47,6 +48,7 @@ func expectedReservation() MacReservation {
 		Status: MacReservationStatusReleased, RawStatus: "released",
 		Origin: MacReservationOriginAuto, RawOrigin: "auto",
 		EndReason: MacReservationEndReasonExpired, RawEndReason: "expired",
+		TermDays: 30,
 	}
 }
 
@@ -209,8 +211,18 @@ func TestReservationsSendsPeriodCountsAndOnlySelectedSettings(t *testing.T) {
 	require.NoError(t, err)
 	_, err = service.UpdateWithOptions(ctx, "reservation", UpdateReservationOptions{AutoRenew: &enabled, AutoRenewWhenEmpty: &disabled})
 	require.NoError(t, err)
+	_, err = service.Create(ctx, "region-a", &CreateReservationOptions{TermDays: 30, IdempotencyKey: "term"})
+	require.NoError(t, err)
+	_, err = service.CreateBulk(ctx, "region-a", 2, &CreateReservationsBulkOptions{TermDays: 1, IdempotencyKey: "bulk-term"})
+	require.NoError(t, err)
 	_, err = service.Renew(ctx, "reservation", &RenewReservationOptions{Periods: 31})
 	require.ErrorIs(t, err, ErrBadRequest)
+	_, err = service.Create(ctx, "region-a", &CreateReservationOptions{TermDays: -1})
+	require.ErrorIs(t, err, ErrBadRequest)
+	for _, term := range []int{-30, 2, 7, 31} {
+		_, err = service.CreateBulk(ctx, "region-a", 2, &CreateReservationsBulkOptions{TermDays: term})
+		require.ErrorIs(t, err, ErrBadRequest, term)
+	}
 	_, err = service.UpdateWithOptions(ctx, "reservation", UpdateReservationOptions{})
 	require.ErrorIs(t, err, ErrBadRequest)
 	requests := fake.requests()
@@ -221,6 +233,8 @@ func TestReservationsSendsPeriodCountsAndOnlySelectedSettings(t *testing.T) {
 		{`{"periods":2}`, "renew"},
 		{`{"auto_renew_when_empty":false}`, ""},
 		{`{"auto_renew":true,"auto_renew_when_empty":false}`, ""},
+		{`{"region_id":"region-a","term_days":30}`, "term"},
+		{`{"region_id":"region-a","count":2,"term_days":1}`, "bulk-term"},
 	}
 	require.Len(t, requests, len(want))
 	for i, expected := range want {

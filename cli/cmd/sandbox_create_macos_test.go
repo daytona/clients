@@ -5,6 +5,9 @@ package cmd
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/daytona/clients/cli/internal/cerr"
@@ -29,14 +32,88 @@ func TestSandboxCreateMacos_sizesReservationAndPersistence(t *testing.T) {
 	require.NotContains(t, stderr, "mac-create-secret")
 
 	// Unsized: every axis stays absent; --auto-renew rides with --reservation new.
-	_, _, err = runCLI(t, []string{"sandbox", "create-macos", "--yes", "--image", "base-macos", "--reservation", "new", "--auto-renew", "--on-lifecycle-timeout", "delete", "--lifecycle-timeout", "1h", "--no-wait"}, []expectedRequest{{
+	_, _, err = runCLI(t, []string{"sandbox", "create-macos", "--yes", "--image", "base-macos", "--reservation", "new", "--auto-renew", "--model", "m4pro-12c-24g", "--on-lifecycle-timeout", "delete", "--lifecycle-timeout", "1h", "--no-wait"}, []expectedRequest{{
 		method:   http.MethodPost,
 		path:     "/sandboxes/macos",
 		status:   202,
-		bodyJSON: `{"image":"base-macos","reservation":"new","auto_renew":true,"lifecycle_policy":{"timeout_seconds":3600,"on_timeout":"delete"}}`,
+		bodyJSON: `{"image":"base-macos","reservation":"new","auto_renew":true,"model":"m4pro-12c-24g","lifecycle_policy":{"timeout_seconds":3600,"on_timeout":"delete"}}`,
 		response: created,
 	}, {method: http.MethodGet, path: "/sandboxes/33333333-3333-3333-3333-333333333333", status: 200, response: sandboxDetailFixture("33333333-3333-3333-3333-333333333333", "macos", "pending")}})
 	require.NoError(t, err)
+}
+
+func TestSandboxCreateMacos_modelNeedsReservationNew(t *testing.T) {
+	for _, args := range [][]string{{"--model", "m4-10c-16g"}, {"--model", "m4-10c-16g", "--reservation", "region-a:res-1"}} {
+		_, _, err := runCLI(t, append([]string{"sandbox", "create-macos", "--yes", "--image", "base-macos", "--no-wait"}, args...), nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", args)
+		require.Equal(t, "error: --model (model) applies only with --reservation new\n", stderrOf(err), "%v", args)
+	}
+	for _, model := range []string{"", " ", "\x1c\x1f", "\u00a0"} {
+		_, _, err := runCLI(t, []string{"sandbox", "create-macos", "--yes", "--image", "base-macos", "--no-wait", "--reservation", "new", "--model", model}, nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%q", model)
+		require.Equal(t, "error: --model (model) must not be blank: omit it to buy the cheapest model that fits\n", stderrOf(err), "%q", model)
+	}
+}
+
+func TestSandboxCreateMacos_caCertificateFiles(t *testing.T) {
+	dir := t.TempDir()
+	pem := "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"
+	first, second := filepath.Join(dir, "a.pem"), filepath.Join(dir, "b.pem")
+	require.NoError(t, os.WriteFile(first, []byte(pem), 0o600))
+	require.NoError(t, os.WriteFile(second, []byte(pem), 0o600))
+	_, _, err := runCLI(t, []string{"sandbox", "create-macos", "--image", "base-macos", "--reservation", "region-a:res-1", "--no-wait",
+		"--ca-certificate", first, "--ca-certificate", second}, []expectedRequest{{
+		method: http.MethodPost, path: "/sandboxes/macos", status: 202,
+		bodyJSON: `{"image":"base-macos","reservation":"region-a:res-1","ca_certificates":["` + strings.ReplaceAll(pem, "\n", `\n`) + `","` + strings.ReplaceAll(pem, "\n", `\n`) + `"]}`,
+		response: proxyCreateResponse,
+	}, {
+		method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200,
+		response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "macos", "pending"),
+	}})
+	require.NoError(t, err)
+
+	long := filepath.Join(dir, "long.pem")
+	require.NoError(t, os.WriteFile(long, []byte(strings.Repeat("x", 16385)), 0o600))
+	// Far past the bound: refused after reading only the bound's bytes.
+	huge := filepath.Join(dir, "huge.pem")
+	require.NoError(t, os.WriteFile(huge, []byte(strings.Repeat("é", 70000)), 0o600))
+	binary := filepath.Join(dir, "binary.der")
+	require.NoError(t, os.WriteFile(binary, []byte{0x30, 0x82, 0xff, 0xfe}, 0o600))
+	// 16384 two-byte characters are within the bound.
+	wide := filepath.Join(dir, "wide.pem")
+	require.NoError(t, os.WriteFile(wide, []byte(strings.Repeat("é", 16384)), 0o600))
+	_, err = readCACertificates([]string{wide})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		args    []string
+		message string
+	}{
+		{[]string{"--ca-certificate", filepath.Join(dir, "missing.pem")}, "--ca-certificate: read"},
+		{[]string{"--ca-certificate", long}, "is longer than 16384 characters"},
+		{[]string{"--ca-certificate", huge}, "is longer than 16384 characters"},
+		{[]string{"--ca-certificate", binary}, "is not valid UTF-8 text"},
+		{[]string{"--ca-certificate", first, "--ca-certificate", first, "--ca-certificate", first, "--ca-certificate", first, "--ca-certificate", first}, "takes at most 4 certificates"},
+	} {
+		_, _, err = runCLI(t, append([]string{"sandbox", "create-macos", "--image", "base-macos", "--reservation", "region-a:res-1", "--no-wait"}, tc.args...), nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", tc.args)
+		require.ErrorContains(t, err, tc.message)
+	}
+}
+
+// A --file body's ca_certificates is held to the same bounds before the
+// purchase confirmation and any request.
+func TestSandboxCreateMacos_checksFileCACertificates(t *testing.T) {
+	dir := t.TempDir()
+	for body, message := range map[string]string{
+		`{"image":"base-macos","ca_certificates":["a","b","c","d","e"]}`:                  "ca_certificates takes at most 4 certificates, got 5",
+		`{"image":"base-macos","ca_certificates":["` + strings.Repeat("x", 16385) + `"]}`: "ca_certificates[0] is longer than 16384 characters",
+	} {
+		path := filepath.Join(dir, "create.json")
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+		_, _, err := runCLI(t, []string{"sandbox", "create-macos", "--file", path, "--no-wait"}, nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+		require.Equal(t, "error: "+message+"\n", stderrOf(err))
+	}
 }
 
 // macOS registers only the flags its request type has.
@@ -72,6 +149,7 @@ func TestSandboxCreateMacos_helpIsPublicAndComplete(t *testing.T) {
 		"--memory MIB memory in MiB, minimum 4096 (default: the Mac model's default size)",
 		"--reservation ID|new",
 		"--auto-renew renew while a sandbox is active; only with --reservation new",
+		"--model MODEL Mac model to buy, from mac-model list; only with --reservation new (default: the cheapest available model that fits)",
 		"--persistent keep the disk and machine across stop/start on any Mac of the organization, and memory across pause/resume; delete erases the disk. A reservation end or a Mac failure stops a persistent sandbox that has started and never deletes it, though a Mac failure can lose its most recent writes; an ephemeral sandbox ends with its reservation or a failed Mac.",
 		"Each omitted size uses the Mac model's default size (DEFAULT_SIZE in mac-model list); a create from a captured image without --disk gets the image's disk size.",
 		"--on-lifecycle-timeout ACTION action when --lifecycle-timeout elapses: delete, or stop with --persistent",
@@ -91,6 +169,10 @@ func TestSandboxCreateMacos_helpIsPublicAndComplete(t *testing.T) {
 	require.Contains(t, squashSpaces(help), "--model MODEL Mac model slug from mac-model list (default: the region's default model; no upgrade)")
 	require.Contains(t, squashSpaces(help), "--auto-renew renew while a sandbox is active")
 	require.NotContains(t, help, "--reservation new")
+	help, _, err = runCLI(t, []string{"sandbox", "create-macos", "--help"}, nil)
+	require.NoError(t, err)
+	require.Contains(t, squashSpaces(help), "--ca-certificate FILE PEM file")
+	require.NotContains(t, help, "(default [])")
 }
 
 func TestSandboxCreateMacos_diskFullIsAConflict(t *testing.T) {

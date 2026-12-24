@@ -44,6 +44,7 @@ class SandboxListItem(BaseModel):
     """
     One sandbox in a paginated response.
     """ # noqa: E501
+    ca_certificate_fingerprints: Optional[List[StrictStr]] = Field(default=None, description="Lowercase hex SHA-256 fingerprints of this macOS sandbox's CA certificates, in request order without duplicates. Omitted when empty.")
     var_class: SandboxClass = Field(alias="class")
     cores_max: Union[StrictFloat, StrictInt] = Field(description="Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots at, a multiple of 0.5.")
     cpu: Union[StrictFloat, StrictInt] = Field(description="Reserved CPU, in cores (1 core = 2 vCPUs).")
@@ -89,7 +90,7 @@ class SandboxListItem(BaseModel):
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
     cursor: StrictStr = Field(description="Opaque token that resumes immediately after this sandbox.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "start_pending", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "cursor"]
+    __properties: ClassVar[List[str]] = ["ca_certificate_fingerprints", "class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "start_pending", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "cursor"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -313,6 +314,7 @@ class SandboxListItem(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
+            **({"ca_certificate_fingerprints": obj["ca_certificate_fingerprints"]} if "ca_certificate_fingerprints" in obj else {}),
             "class": obj.get("class"),
             "cores_max": obj.get("cores_max"),
             "cpu": obj.get("cpu"),

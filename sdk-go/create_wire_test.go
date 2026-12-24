@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,9 +107,10 @@ func TestCreateMacOS_whenOptionsAreGiven(t *testing.T) {
 	// When
 	sandbox, err := client.CreateMacOS(t.Context(), " base-macos ", &CreateMacOSOptions{
 		Name: "mac", Region: "region-c", Wait: NoWait, CreateTimeout: &provision,
-		Persistent: &persistent, Reservation: "new", AutoRenew: &renew,
-		Resources: &MacOSResources{CPU: 6, MemoryMiB: 8704, DiskMiB: 82432},
-		Env:       map[string]string{}, Secrets: []string{}, Volumes: []VolumeMount{},
+		Persistent: &persistent, Reservation: "new", AutoRenew: &renew, Model: "m4pro-12c-24g",
+		CACertificates: []string{"-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"},
+		Resources:      &MacOSResources{CPU: 6, MemoryMiB: 8704, DiskMiB: 82432},
+		Env:            map[string]string{}, Secrets: []string{}, Volumes: []VolumeMount{},
 		Ports: []PortMapping{{Port: 5900}}, ClearNetworkPolicy: true,
 		LifecyclePolicy: &LifecyclePolicyOptions{Timeout: time.Hour, OnTimeout: LifecycleActionStop},
 	})
@@ -119,7 +121,8 @@ func TestCreateMacOS_whenOptionsAreGiven(t *testing.T) {
 	require.Equal(t, "res", sandbox.Info().ReservationID)
 	require.JSONEq(t, `{"name":"mac","image":"base-macos","labels":{"name":"mac"},"region_id":"region-c",
 		"wait_seconds":0,"create_timeout_seconds":0,
-		"persistent":true,"reservation":"new","auto_renew":false,"cores":6,"memory_mib":8704,"disk_mib":82432,
+		"persistent":true,"reservation":"new","auto_renew":false,"model":"m4pro-12c-24g",
+		"ca_certificates":["-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"],"cores":6,"memory_mib":8704,"disk_mib":82432,
 		"env":{},"secrets":[],"volumes":[],"ports":[{"port":5900,"proto":"tcp"}],"network_policy":null,
 		"lifecycle_policy":{"timeout_seconds":3600,"on_timeout":"stop"}}`, string(fake.requests()[0].Body))
 }
@@ -238,4 +241,42 @@ func TestSecretAttachmentsRejectInvalidCreateInputsBeforeRequest(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestCreateMacOS_modelNeedsReservationNew(t *testing.T) {
+	// Given
+	fake := newFakeServer(t, map[string]http.HandlerFunc{})
+	client := newTestClient(t, fake.Server)
+	for _, options := range []*CreateMacOSOptions{
+		{Model: "m4-10c-16g"},
+		{Model: "m4-10c-16g", Reservation: "region-a:res-1"},
+		{Model: "\xff", Reservation: "new"},
+		{Model: " ", Reservation: "new"},
+		{CACertificates: []string{"a", "b", "c", "d", "e"}},
+		{CACertificates: []string{strings.Repeat("x", 16385)}},
+		{CACertificates: []string{"\xff"}},
+	} {
+		// When
+		_, err := client.CreateMacOS(t.Context(), "base-macos", options)
+		// Then
+		require.ErrorIs(t, err, ErrBadRequest)
+	}
+	require.Empty(t, fake.requests())
+}
+
+func TestCreateMacOS_sendsAnEmptyCACertificateList(t *testing.T) {
+	// Given
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/macos": jsonHandler(t, map[string]any{"id": "mac", "status": "running", "class": "macos"}),
+	})
+	client := newTestClient(t, fake.Server)
+	// When
+	_, err := client.CreateMacOS(t.Context(), "base-macos", &CreateMacOSOptions{Wait: NoWait, CACertificates: []string{}})
+	require.NoError(t, err)
+	_, err = client.CreateMacOS(t.Context(), "base-macos", &CreateMacOSOptions{Wait: NoWait})
+	require.NoError(t, err)
+	// Then
+	requests := fake.requests()
+	require.JSONEq(t, `[]`, string(requestField(t, requests[0].Body, "ca_certificates")))
+	require.NotContains(t, string(requests[1].Body), "ca_certificates")
 }

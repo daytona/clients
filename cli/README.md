@@ -568,6 +568,14 @@ upgraded.
 organization's Mac reservation limit. `reservation create` and
 `reservation renew` send a fresh `Idempotency-Key` per invocation unless
 `--idempotency-key` is given; pass your own to retry safely.
+`reservation create --term-days 1` buys a 24-hour term per Mac, and
+`--term-days 30` a 30-day term, instead of `--periods` (the number of
+periods, each as long as the catalog's period, up to the region's
+`MAX_RESERVATION_PERIODS` in `mac-model list --region`). Any other term, or a
+`--file` body with both `periods` and `term_days`, is refused before the
+confirmation; `mac-model list --region` shows each model's
+term prices (`PRICE_PER_TERM`), automatic renewal adds one term of the same
+length, and `reservation get` shows a reservation's `term_days`.
 
 Every `sandbox create*` sends an `Idempotency-Key` too, as the SDKs do:
 `--idempotency-key` (or the `--file` body's `idempotency_key`), else one
@@ -579,9 +587,15 @@ A named create also stamps the name as the label `name`, which the SDKs'
 `find_by_name` matches; a `--label name=…` that disagrees with `--name` is a
 usage error, and so is a blank `--name` (omit it for a generated name).
 `sandbox create-macos` checks its sizes (`--cores` at least 4, `--memory` at
-least 4096, `--disk` at least 81920), `--auto-renew` (only with `--reservation
-new`) and its volumes (at most 8, read-write, not with `--persistent`) before
-asking to buy anything.
+least 4096, `--disk` at least 81920), `--auto-renew` and `--model` (only with
+`--reservation new`; `--model` buys that Mac model instead of the cheapest
+that fits) and its volumes (at most 8, read-write, not with `--persistent`)
+before asking to buy anything. `--ca-certificate FILE` (repeatable, at most 4,
+each at most 16384 characters of UTF-8) adds a PEM CA certificate. Processes
+the sandbox's daemon starts trust it through the CA bundle environment
+variables (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` and
+others), and so does the platform's egress proxy for the sandbox's upstream
+connections; apps that use the macOS system trust store do not.
 
 `sandbox create-macos` with no `--reservation`, or with `--reservation new`,
 may buy a 24-hour Mac reservation billed to your organization, and so may
@@ -631,8 +645,9 @@ daytona sandbox delete <id>
 
 `--gpu-type` names the GPU type, or several in order of preference
 (repeatable or comma-separated): `gb10` (a whole NVIDIA DGX Spark), `h100`,
-or any other type name, which is sent as given; shell completion offers
-`gb10` and `h100`. Without it the platform picks its default type.
+`rtx-pro-6000` (NVIDIA RTX PRO 6000), or any other type name, which is sent
+as given; shell completion offers `gb10`, `h100` and `rtx-pro-6000`. Without
+it the platform picks its default type.
 `--gpu-count` is the number of GPUs (default 1), each a whole card no other
 sandbox uses. The API validates the types and the count, and names the valid
 values when it refuses one (exit 2).
@@ -1379,6 +1394,10 @@ never prompts:
   `default`. Any other name is a usage error (exit 2): before any request on a
   create, after one read of the current name on a rename; a rename to the
   current name is sent and left to the API.
+- `project create <name> --region REGION` runs the new project in one of the
+  organization's own (BYOC) regions: the project then creates only there, no
+  other project can use that region, and it cannot change later. It needs
+  permission to manage the organization's regions as well.
 - Billing amounts are integer cents plus a currency. One-time top-ups use
   `--amount-cents`; automatic top-up and low-balance settings use
   `--threshold-cents` (and automatic top-up also uses `--target-cents`).
@@ -1532,6 +1551,18 @@ never prompts:
   `MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`, stop a persistent sandbox,
   read its current policy and ETag, then retry the removal. An ephemeral
   sandbox cannot stop; create a replacement without the proxy.
+- `sandbox create --allow-domain api.example.com --passthrough-domain api.example.com`
+  (also on `sandbox create-macos`, `sandbox create-gpu` and
+  `sandbox network-policy set`) relays the HTTPS connections on TCP port 443
+  of an allowed domain without TLS termination (HTTPS on any other port is
+  terminated). HTTP on those connections is not inspected,
+  and secrets are never substituted on them. Passthrough routes by the TLS
+  server name alone, so a destination that shares a TLS endpoint with other
+  hosts can be used for domain fronting. Each entry must also be in
+  `--allow-domain` (compared as the API normalizes them; the CLI refuses an entry that is not
+  there, also from a `--file` body), and the API refuses one that overlaps an attached
+  secret's `allowed_domains`. `network-policy get` shows them as
+  `passthrough_domains`.
 
 ### Durations
 
@@ -1769,14 +1800,14 @@ too. The bodies use the API's request fields:
 |---|---|
 | `sandbox create` | `image`, `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `cpu_arch`, `cpu_type`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `persistent`, `spot`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-from-snapshot` | `snapshot` (the positional argument wins), `name`, `labels`, `ports`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
-| `sandbox create-macos` | `image`, `name`, `cores`, `memory_mib`, `disk_mib`, `persistent`, `reservation`, `auto_renew`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
+| `sandbox create-macos` | `image`, `name`, `cores`, `memory_mib`, `disk_mib`, `persistent`, `reservation`, `auto_renew`, `model`, `ca_certificates`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-gpu` | `image` (the positional argument wins), `gpu` (default 1, not `null`; `--gpu-count` wins), `gpu_type` (a type name or an array of names; `null` is the platform's default type), `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox update` | `{"labels": {...}, "lifecycle_policy": {...}}` only: `labels` replaces the label set except the label `name`, which is kept unless the new set names it (then it must equal the sandbox name; `--clear-labels` keeps it too), `lifecycle_policy` takes `timeout_seconds`, `on_timeout`, `idle_expiry_seconds` (`-1` clears), `on_idle_timeout`, `wake_on_request` (boolean). The CLI sends them as two requests (labels first) |
 | `snapshot create` | `name` |
 | `image create` | `name` (the positional argument wins), `source` (`{"type": "registry", "ref": "..."}` or `{"type": "named", "name": "..."}`), `region_id`, `cpu_arch`, `idle_expiry_seconds`; a `dockerfile` field is refused (use `image build`) |
 | `image build` | the CLI's own descriptor, all strings: `name` (the positional argument wins), `context` (a local directory or tar file), `dockerfile` (a path inside the context), `region_id`, `cpu_arch`; `--dockerfile` and `--context` win even when given empty (then refused) |
 | `volume create` | `name` (the positional argument wins), `type`, `size_gib`, `bucket` (`name`, `origin`, `endpoint`, `region`, `prefix`, `path_style`, `credentials`) |
-| `reservation create` | `region_id`, `model`, `auto_renew`; with `--count` the bulk request, which adds `count` and `min_count`. `--count` selects the bulk request; a `count` field alone is rejected |
+| `reservation create` | `region_id`, `model`, `auto_renew`, `periods`, `term_days`; with `--count` the bulk request, which adds `count` and `min_count`. `--count` selects the bulk request; a `count` field alone is rejected |
 
 `lifecycle_policy` durations and `wait_seconds` / `create_timeout_seconds` are
 integer seconds, as the API stores them.

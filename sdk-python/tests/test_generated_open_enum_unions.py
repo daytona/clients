@@ -6,9 +6,11 @@ its string member, bounds kept: the union accepts the same strings."""
 
 from __future__ import annotations
 
+import json
 from typing import Any, Dict
 
 import pytest
+from _repo import _repo_file
 from open_enum_unions import normalize_spec
 from pydantic import ValidationError
 
@@ -99,10 +101,11 @@ def test_a_sandbox_gpu_type_that_is_not_a_string_is_refused() -> None:
 
 
 def test_the_gpu_type_enum_keeps_the_contract_values() -> None:
-    assert [member.value for member in GpuType if member.name != "UNKNOWN_DEFAULT_OPEN_API"] == [
-        "gb10",
-        "h100",
-    ]
+    # The contract's values, in any order: declaration order is not part of
+    # this open enum.
+    spec = json.loads(_repo_file("contract/api-openapi.json").read_text())
+    expected = set(spec["components"]["schemas"]["GpuType"]["enum"])
+    assert {member.value for member in GpuType if member.name != "UNKNOWN_DEFAULT_OPEN_API"} == expected
 
 
 @pytest.mark.parametrize("value", ["gb10", "future-gpu", ["h100", "future-gpu"]])

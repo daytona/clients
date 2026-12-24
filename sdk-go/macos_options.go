@@ -65,6 +65,24 @@ type CreateMacOSOptions struct {
 	Reservation string
 	// AutoRenew applies only when Reservation is "new"; nil uses the account default.
 	AutoRenew *bool
+	// Model is the ID of the Mac model to buy (MacModels().List; case and
+	// surrounding spaces are ignored), only when Reservation is "new". Empty
+	// omits it, which buys the cheapest available model that fits (Go's zero
+	// value; Python and TypeScript refuse a blank model, which the API refuses
+	// as not a model ID). A non-empty blank one is ErrBadRequest. The API
+	// returns
+	// ErrBadRequest when the sandbox cannot fit it and ErrNoMacAvailable when
+	// it is unavailable.
+	Model string
+	// CACertificates lists CA certificates to trust for TLS in the sandbox,
+	// each one PEM-encoded X.509 certificate, at most 4. Processes the
+	// sandbox's daemon starts trust them through the usual CA bundle
+	// environment variables (SSL_CERT_FILE, REQUESTS_CA_BUNDLE,
+	// NODE_EXTRA_CA_CERTS and others), and the platform's egress proxy trusts
+	// them for this sandbox's upstream connections; apps that use the macOS
+	// system trust store do not. Nil omits it and an empty slice sends [].
+	// The API validates the certificates.
+	CACertificates []string
 	// NetworkPolicy configures egress policy; nil leaves the policy unspecified.
 	NetworkPolicy *NetworkPolicySpec
 	// ClearNetworkPolicy sends explicit null. It cannot accompany NetworkPolicy.

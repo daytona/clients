@@ -680,6 +680,19 @@ replacement without the proxy. Adding a proxy returns `ErrBadRequest`
 when macOS proxy support is disabled, or `ErrServiceUnavailable` when the
 outbound proxy feature is disabled.
 
+**TLS passthrough.** `NetworkPolicySpec.PassthroughDomains` lists entries of
+`AllowDomains` whose HTTPS connections on TCP port 443 are relayed without TLS
+termination (HTTPS on any other port is terminated):
+HTTP on them is not inspected and secrets are never substituted on them.
+Passthrough routes by the TLS server name alone, so a destination that shares
+a TLS endpoint with other hosts can be used for domain fronting: treat an
+entry as an allowance for that server name, not an HTTP host restriction. Nil
+or empty terminates every allowed domain. The API refuses an
+entry that is not in `AllowDomains` or that overlaps an attached secret's
+allowed domains, and returns `ErrServiceUnavailable` where no capacity in the
+region supports it yet. `GetNetworkPolicy` reports them as
+`NetworkPolicy.PassthroughDomains`.
+
 ```go
 domains := []string{"pypi.org"} // the rules to keep: an update replaces them all
 info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
@@ -695,8 +708,8 @@ info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
 `client.CreateGPU(ctx, image, opts)` (`POST /sandboxes/gpu`) creates a sandbox
 with GPUs passed through, from a registered image name or `img_` ID.
 `CreateGPUOptions.GPUType` lists the types in order of preference
-(`GPUTypeGB10`, `GPUTypeH100`, or any other name as a `GPUType`, sent
-unchanged); nil uses the platform's default type. `GPUCount` is the number of
+(`GPUTypeGB10`, `GPUTypeH100`, `GPUTypeRTXPro6000`, or any other name as a
+`GPUType`, sent unchanged); nil uses the platform's default type. `GPUCount` is the number of
 GPUs (zero sends the default 1). The API checks types and counts and returns
 `ErrBadRequest` naming the valid values. The other options work as on
 `Create`.

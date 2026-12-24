@@ -59,6 +59,7 @@ from daytona.v2._gen.api.models.cpu_type import CpuType as CpuType
 from daytona.v2._gen.api.models.create_build_context_upload_request import CreateBuildContextUploadRequest as CreateBuildContextUploadRequest
 from daytona.v2._gen.api.models.create_gpu_sandbox_request import CreateGpuSandboxRequest as CreateGpuSandboxRequest
 from daytona.v2._gen.api.models.create_image_copy_request import CreateImageCopyRequest as CreateImageCopyRequest
+from daytona.v2._gen.api.models.create_image_disk_size_request import CreateImageDiskSizeRequest as CreateImageDiskSizeRequest
 from daytona.v2._gen.api.models.create_image_request import CreateImageRequest as CreateImageRequest
 from daytona.v2._gen.api.models.create_invitation_request import CreateInvitationRequest as CreateInvitationRequest
 from daytona.v2._gen.api.models.create_macos_sandbox_request import CreateMacosSandboxRequest as CreateMacosSandboxRequest
@@ -103,6 +104,10 @@ from daytona.v2._gen.api.models.exchange_token_request import ExchangeTokenReque
 from daytona.v2._gen.api.models.external_bucket_origin import ExternalBucketOrigin as ExternalBucketOrigin
 from daytona.v2._gen.api.models.fork_sandbox_operation import ForkSandboxOperation as ForkSandboxOperation
 from daytona.v2._gen.api.models.fork_sandbox_request import ForkSandboxRequest as ForkSandboxRequest
+from daytona.v2._gen.api.models.gpu_catalog import GpuCatalog as GpuCatalog
+from daytona.v2._gen.api.models.gpu_catalog_region import GpuCatalogRegion as GpuCatalogRegion
+from daytona.v2._gen.api.models.gpu_catalog_status import GpuCatalogStatus as GpuCatalogStatus
+from daytona.v2._gen.api.models.gpu_catalog_type import GpuCatalogType as GpuCatalogType
 from daytona.v2._gen.api.models.gpu_limits import GpuLimits as GpuLimits
 from daytona.v2._gen.api.models.gpu_type import GpuType as GpuType
 from daytona.v2._gen.api.models.gpu_type_selector import GpuTypeSelector as GpuTypeSelector
@@ -117,6 +122,9 @@ from daytona.v2._gen.api.models.image_build_page import ImageBuildPage as ImageB
 from daytona.v2._gen.api.models.image_build_status import ImageBuildStatus as ImageBuildStatus
 from daytona.v2._gen.api.models.image_conversion import ImageConversion as ImageConversion
 from daytona.v2._gen.api.models.image_copy import ImageCopy as ImageCopy
+from daytona.v2._gen.api.models.image_disk_size import ImageDiskSize as ImageDiskSize
+from daytona.v2._gen.api.models.image_disk_size_operation import ImageDiskSizeOperation as ImageDiskSizeOperation
+from daytona.v2._gen.api.models.image_disk_size_status import ImageDiskSizeStatus as ImageDiskSizeStatus
 from daytona.v2._gen.api.models.image_list_item import ImageListItem as ImageListItem
 from daytona.v2._gen.api.models.image_origin import ImageOrigin as ImageOrigin
 from daytona.v2._gen.api.models.image_page import ImagePage as ImagePage
@@ -159,6 +167,7 @@ from daytona.v2._gen.api.models.mac_reservation_list_item import MacReservationL
 from daytona.v2._gen.api.models.mac_reservation_origin import MacReservationOrigin as MacReservationOrigin
 from daytona.v2._gen.api.models.mac_reservation_status import MacReservationStatus as MacReservationStatus
 from daytona.v2._gen.api.models.mac_resources import MacResources as MacResources
+from daytona.v2._gen.api.models.mac_term_price import MacTermPrice as MacTermPrice
 from daytona.v2._gen.api.models.macos_settings import MacosSettings as MacosSettings
 from daytona.v2._gen.api.models.member_limits import MemberLimits as MemberLimits
 from daytona.v2._gen.api.models.member_removal_preview import MemberRemovalPreview as MemberRemovalPreview
@@ -236,6 +245,7 @@ from daytona.v2._gen.api.models.project_image_build_limits import ProjectImageBu
 from daytona.v2._gen.api.models.project_lifecycle_defaults import ProjectLifecycleDefaults as ProjectLifecycleDefaults
 from daytona.v2._gen.api.models.project_lifecycle_policy import ProjectLifecyclePolicy as ProjectLifecyclePolicy
 from daytona.v2._gen.api.models.project_limits import ProjectLimits as ProjectLimits
+from daytona.v2._gen.api.models.project_mac_reservation_limits import ProjectMacReservationLimits as ProjectMacReservationLimits
 from daytona.v2._gen.api.models.project_member import ProjectMember as ProjectMember
 from daytona.v2._gen.api.models.project_member_list import ProjectMemberList as ProjectMemberList
 from daytona.v2._gen.api.models.project_member_page import ProjectMemberPage as ProjectMemberPage
@@ -266,11 +276,13 @@ from daytona.v2._gen.api.models.registry import Registry as Registry
 from daytona.v2._gen.api.models.registry_kind import RegistryKind as RegistryKind
 from daytona.v2._gen.api.models.registry_page import RegistryPage as RegistryPage
 from daytona.v2._gen.api.models.reservation_page import ReservationPage as ReservationPage
+from daytona.v2._gen.api.models.resize_sandbox_request import ResizeSandboxRequest as ResizeSandboxRequest
 from daytona.v2._gen.api.models.role import Role as Role
 from daytona.v2._gen.api.models.role_change_impact import RoleChangeImpact as RoleChangeImpact
 from daytona.v2._gen.api.models.role_list import RoleList as RoleList
 from daytona.v2._gen.api.models.rotate_region_proxy_token_request import RotateRegionProxyTokenRequest as RotateRegionProxyTokenRequest
 from daytona.v2._gen.api.models.sandbox import Sandbox as Sandbox
+from daytona.v2._gen.api.models.sandbox_access_operation import SandboxAccessOperation as SandboxAccessOperation
 from daytona.v2._gen.api.models.sandbox_access_token import SandboxAccessToken as SandboxAccessToken
 from daytona.v2._gen.api.models.sandbox_class import SandboxClass as SandboxClass
 from daytona.v2._gen.api.models.sandbox_create_operation import SandboxCreateOperation as SandboxCreateOperation
@@ -319,9 +331,11 @@ from daytona.v2._gen.api.models.set_sandbox_network_policy_request import SetSan
 from daytona.v2._gen.api.models.set_sandbox_port_request import SetSandboxPortRequest as SetSandboxPortRequest
 from daytona.v2._gen.api.models.set_sandbox_secrets_request import SetSandboxSecretsRequest as SetSandboxSecretsRequest
 from daytona.v2._gen.api.models.set_secret_request import SetSecretRequest as SetSecretRequest
+from daytona.v2._gen.api.models.sign_sandbox_access_url_request import SignSandboxAccessUrlRequest as SignSandboxAccessUrlRequest
 from daytona.v2._gen.api.models.sign_sandbox_file_url_request import SignSandboxFileUrlRequest as SignSandboxFileUrlRequest
 from daytona.v2._gen.api.models.signed_file_url import SignedFileUrl as SignedFileUrl
 from daytona.v2._gen.api.models.signed_preview_url import SignedPreviewUrl as SignedPreviewUrl
+from daytona.v2._gen.api.models.signed_sandbox_access_url import SignedSandboxAccessUrl as SignedSandboxAccessUrl
 from daytona.v2._gen.api.models.snapshot import Snapshot as Snapshot
 from daytona.v2._gen.api.models.snapshot_class import SnapshotClass as SnapshotClass
 from daytona.v2._gen.api.models.snapshot_kind import SnapshotKind as SnapshotKind

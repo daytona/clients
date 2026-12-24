@@ -10516,6 +10516,8 @@ describe('macOS sandboxes and reservations', () => {
       persistent: true,
       reservation: 'new',
       autoRenew: false,
+      model: 'm4pro-12c-24g',
+      caCertificates: ['-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n'],
       ports: [{ port: 8080 }],
       env: { A: 'B' },
       labels: { team: 'sdk' },
@@ -10536,6 +10538,8 @@ describe('macOS sandboxes and reservations', () => {
       region_id: 'mac-region',
       reservation: 'new',
       auto_renew: false,
+      model: 'm4pro-12c-24g',
+      ca_certificates: ['-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n'],
       wait_seconds: 60,
       create_timeout_seconds: 600,
     })
@@ -10596,6 +10600,16 @@ describe('macOS sandboxes and reservations', () => {
     const post = jest.spyOn(clientInstance(client), 'post')
     await expect(client.createMacos('base-macos', { autoRenew: true })).rejects.toThrow('macos create takes autoRenew only with reservation: "new"')
     await expect(client.createMacos('base-macos', { reservation: 'mac-region:res-1', autoRenew: true })).rejects.toThrow('macos create takes autoRenew only with reservation: "new"')
+    await expect(client.createMacos('base-macos', { model: 'm4-10c-16g' })).rejects.toThrow('macos create takes model only with reservation: "new"')
+    for (const model of ['', ' ']) await expect(client.createMacos('base-macos', { reservation: 'new', model })).rejects.toThrow('model must not be blank')
+    // @ts-expect-error a model that is not a string reaches the runtime check too
+    await expect(client.createMacos('base-macos', { reservation: 'new', model: 7 })).rejects.toThrow('model must be a string')
+    // @ts-expect-error a single PEM string reaches the runtime check too
+    await expect(client.createMacos('base-macos', { caCertificates: '-----BEGIN CERTIFICATE-----' })).rejects.toThrow('caCertificates must be an array of PEM strings')
+    await expect(client.createMacos('base-macos', { caCertificates: Array(5).fill('pem') })).rejects.toThrow('caCertificates takes at most 4 certificates')
+    // A hole in a sparse array is no certificate.
+    await expect(client.createMacos('base-macos', { caCertificates: new Array<string>(2).fill('pem', 1) })).rejects.toThrow('caCertificates must be an array of PEM strings')
+    await expect(client.createMacos('base-macos', { caCertificates: ['x'.repeat(16385)] })).rejects.toThrow('each of caCertificates must be at most 16384 characters')
     expect(post).not.toHaveBeenCalled()
   })
 

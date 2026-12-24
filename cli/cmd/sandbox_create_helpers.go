@@ -55,6 +55,14 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	workload.SetIfChanged(body, cmd.Flags(), "create-ttl", "create_timeout_seconds", flags.createTTL.seconds)
 	workload.SetIfChanged(body, cmd.Flags(), "reservation", "reservation", flags.reservation)
 	workload.SetIfChanged(body, cmd.Flags(), "auto-renew", "auto_renew", flags.autoRenew)
+	workload.SetIfChanged(body, cmd.Flags(), "model", "model", flags.macModel)
+	if cmd.Flags().Changed(caCertificateFlag) {
+		certificates, err := readCACertificates(flags.caCertFiles)
+		if err != nil {
+			return nil, err
+		}
+		body.Set("ca_certificates", certificates)
+	}
 	if err := workload.SetKVMapIfChanged(body, cmd.Flags(), "env", "env", "--env", flags.env); err != nil {
 		return nil, err
 	}
@@ -91,6 +99,15 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	}
 	if err := setNetworkPolicy(cmd, body, flags); err != nil {
 		return nil, err
+	}
+	if policy, ok := body["network_policy"].(input.Body); ok {
+		if err := checkPassthroughDomains(policy["passthrough_domains"], policy["allow_domains"]); err != nil {
+			return nil, err
+		}
+	} else if policy, ok := body["network_policy"].(map[string]any); ok {
+		if err := checkPassthroughDomains(policy["passthrough_domains"], policy["allow_domains"]); err != nil {
+			return nil, err
+		}
 	}
 	if cmd.Flags().Changed("lifecycle-timeout") {
 		workload.NestedBody(body, "lifecycle_policy").Set("timeout_seconds", flags.lifecycleTTL.seconds)
@@ -188,6 +205,14 @@ func bootSourceSet(value any) bool {
 	return true
 }
 
+const passthroughDomainFlag = "passthrough-domain"
+
+const passthroughNeedsAllowDomain = "--passthrough-domain needs --allow-domain: each passthrough entry must also be an allowed domain"
+
+func passthroughDomainUsage(prefix string) string {
+	return prefix + "an --allow-domain entry whose HTTPS (TCP 443) connections are relayed without TLS termination: no HTTP inspection and no secret substitution on them (repeatable)"
+}
+
 // setNetworkPolicy maps the network-policy flags onto `network_policy`
 // on Linux and macOS creates. A domain list implies default-deny: an
 // omitted --block-all is left for the API to normalize to true, and an
@@ -196,7 +221,7 @@ func bootSourceSet(value any) bool {
 func setNetworkPolicy(cmd *cobra.Command, body input.Body, flags sandboxCreateFlags) error {
 	changed := cmd.Flags().Changed
 	proxyChanged := changed(outboundProxyFlag) || changed(outboundProxySecretFlag)
-	if !changed("allow-domain") && !changed("allow-cidr") && !changed("block-all") && !proxyChanged {
+	if !changed("allow-domain") && !changed("allow-cidr") && !changed("block-all") && !proxyChanged && !changed(passthroughDomainFlag) {
 		return nil
 	}
 	if changed("allow-domain") && changed("block-all") && !flags.blockAll {
@@ -214,6 +239,9 @@ func setNetworkPolicy(cmd *cobra.Command, body input.Body, flags sandboxCreateFl
 	if changed("allow-cidr") {
 		policy.Set("allow_cidrs", flags.allowCIDRs)
 	}
+	if changed(passthroughDomainFlag) {
+		policy.Set("passthrough_domains", flags.passthrough)
+	}
 	if changed("block-all") {
 		policy.Set("block_all", flags.blockAll)
 	}
@@ -225,6 +253,61 @@ func setNetworkPolicy(cmd *cobra.Command, body input.Body, flags sandboxCreateFl
 		return cerr.Usage("--allow-cidr restricts egress only with --block-all or --allow-domain; without them the policy is open")
 	}
 	return nil
+}
+
+// checkPassthroughDomains refuses, before any request, a passthrough entry
+// that is not in the policy's allow_domains (flags or --file, merged), as the
+// API does: an entry must appear there, compared the way the API normalizes
+// both lists (lowercased, one trailing dot removed). A `*.` entry matches
+// only the same `*.` entry: it covers subdomains in both lists alike.
+func checkPassthroughDomains(passthroughRaw, allowRaw any) error {
+	passthrough, err := domainList(passthroughRaw, "passthrough_domains")
+	if err != nil || len(passthrough) == 0 {
+		return err
+	}
+	if allowRaw == nil {
+		return cerr.Usage(passthroughNeedsAllowDomain)
+	}
+	allowList, err := domainList(allowRaw, "allow_domains")
+	if err != nil {
+		return err
+	}
+	allowed := map[string]bool{}
+	for _, domain := range allowList {
+		allowed[normalizeDomain(domain)] = true
+	}
+	for _, domain := range passthrough {
+		if !allowed[normalizeDomain(domain)] {
+			return cerr.Usage("--passthrough-domain %q is not an --allow-domain entry: each passthrough entry must also be an allowed domain", domain)
+		}
+	}
+	return nil
+}
+
+// domainList reads a domain list from flags or a --file body. An item that is
+// not a string (a null included) is refused rather than dropped, so it cannot
+// slip past the membership check; a value that is not a list is left to the
+// request decoding, which refuses it.
+func domainList(raw any, field string) ([]string, error) {
+	switch value := raw.(type) {
+	case []string:
+		return value, nil
+	case []any:
+		out := make([]string, 0, len(value))
+		for i, item := range value {
+			text, ok := item.(string)
+			if !ok {
+				return nil, cerr.Usage("network_policy.%s[%d] must be a string", field, i)
+			}
+			out = append(out, text)
+		}
+		return out, nil
+	}
+	return nil, nil
+}
+
+func normalizeDomain(domain string) string {
+	return strings.ToLower(strings.TrimSuffix(domain, "."))
 }
 
 // checkCPUMax refuses a CPU limit that is not a positive multiple of 0.5

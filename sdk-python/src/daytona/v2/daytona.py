@@ -637,6 +637,8 @@ class AsyncDaytona:
         wait_seconds: int = 60,
         create_timeout_seconds: Optional[int] = None,
         network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
+        model: Optional[str] = None,
+        ca_certificates: Optional[Sequence[str]] = None,
     ) -> AsyncSandbox:
         """Create a macOS sandbox on a reserved Mac from a macOS image name.
 
@@ -659,7 +661,13 @@ class AsyncDaytona:
         lets the organization's auto-reserve buy one), ``"new"`` buys a reservation of
         the cheapest model that fits.
         A reservation ID uses only that reservation. An accepted create can wait for space on a Mac until ``create_timeout_seconds``.
-        ``auto_renew`` is allowed only with ``reservation="new"``. With no reservation
+        ``auto_renew`` is allowed only with ``reservation="new"``, and so is
+        ``model``: the ID of the Mac model to buy (``mac_models.list()``; case
+        and surrounding spaces are ignored), where omitted buys the cheapest
+        available model that fits; a blank one is refused before the request
+        (it names no model). The API answers ``400`` when the sandbox
+        cannot fit that model and :class:`ConflictError` ``NO_MAC_AVAILABLE``
+        when it is unavailable. With no reservation
         to use it raises :class:`ConflictError` (``NO_ACTIVE_RESERVATION``,
         ``NO_FREE_SLOT``, ``MAC_DISK_FULL``, ``AUTO_RESERVE_LIMIT_REACHED``,
         ``NO_MAC_AVAILABLE``). ``name``, ``idempotency_key``, ``wait_seconds``
@@ -687,6 +695,14 @@ class AsyncDaytona:
         cannot be enforced, the API answers ``503``. Change it later with
         :meth:`AsyncSandbox.update_network_policy`.
 
+        ``ca_certificates`` lists CA certificates to trust for TLS in the
+        sandbox, each one PEM-encoded X.509 certificate, at most 4. Processes
+        the sandbox's daemon starts trust them through the usual CA bundle
+        environment variables (``SSL_CERT_FILE``, ``REQUESTS_CA_BUNDLE``,
+        ``NODE_EXTRA_CA_CERTS`` and others), and the platform's egress proxy
+        trusts them for this sandbox's upstream connections; apps that use the
+        macOS system trust store do not. The API validates the certificates.
+
         Find regions and their regional API endpoints with ``daytona region list`` (the CLI);
         discover Mac models and prices with ``mac_models.catalog(region="<region>")``.
         To select a regional API endpoint, set ``DAYTONA_V2_API_URL`` before
@@ -698,6 +714,15 @@ class AsyncDaytona:
             raise create_error(
                 'macos create takes auto_renew only with reservation="new"', 400, "BAD_REQUEST", "SDK"
             )
+        if model is not None and reservation != "new":
+            raise create_error(
+                'macos create takes model only with reservation="new"', 400, "BAD_REQUEST", "SDK"
+            )
+        if isinstance(model, str) and not model.strip():
+            # Refused before the request, as the API refuses a blank model as
+            # not a Mac model ID: callers omit ``model`` to buy the cheapest
+            # model that fits.
+            raise create_error("model must not be blank", 400, "BAD_REQUEST", "SDK")
         if resources is not None and not isinstance(resources, MacosResources):
             raise create_error("create_macos takes resources=MacosResources(...)", 400, "BAD_REQUEST", "SDK")
         _validate_wait(wait_seconds)  # None is refused, not the default
@@ -737,6 +762,8 @@ class AsyncDaytona:
             lifecycle_policy=lifecycle_policy,
             reservation=reservation,
             auto_renew=auto_renew,
+            model=model,
+            ca_certificates=_ca_certificates(ca_certificates),
             target=region if region is not None else self._target,
             wait_seconds=wait_seconds,
             create_timeout_seconds=create_timeout_seconds,
@@ -2355,6 +2382,7 @@ def _create_body(config: CreateConfig) -> CreateBody:
         ("cpu_type", str, "a string"),
         ("reservation", str, "a string"),
         ("auto_renew", bool, "a boolean"),
+        ("model", str, "a string"),
     ):
         _optional_typed(config, key, kind, description)
     assert_lifecycle_class_support(
@@ -2470,6 +2498,12 @@ def _create_body(config: CreateConfig) -> CreateBody:
         auto_renew = config.get("auto_renew")
         if isinstance(auto_renew, bool):
             body["auto_renew"] = auto_renew
+        model = config.get("model")
+        if isinstance(model, str):
+            body["model"] = model
+        certificates = config.get("ca_certificates")
+        if isinstance(certificates, list):
+            body["ca_certificates"] = certificates
         for axis in ("cores", "memory_mib", "disk_mib"):
             amount = config.get(axis)
             if isinstance(amount, int) and not isinstance(amount, bool):
@@ -2708,6 +2742,23 @@ def _volume_mounts(value: CreateConfigValue | None) -> Sequence[VolumeMount] | N
 def _port_requests(value: CreateConfigValue | None) -> Sequence[PortMapping] | None:
     items = _list_items(value, _is_port_mapping, "ports must be a list of PortMapping(port=...)")
     return None if items is None else [item for item in items if isinstance(item, PortMapping)]
+
+
+def _ca_certificates(value: object) -> Optional[list[str]]:
+    # The contract bounds the list (at most 4) and each certificate (at most
+    # 16384 characters); the API parses and checks the PEM itself.
+    if value is None:
+        return None
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
+        raise _bad_create_value("ca_certificates must be a list of PEM strings")
+    certificates = list(value)
+    if not all(isinstance(item, str) for item in certificates):
+        raise _bad_create_value("ca_certificates must be a list of PEM strings")
+    if len(certificates) > 4:
+        raise _bad_create_value("ca_certificates takes at most 4 certificates")
+    if any(len(item) > 16384 for item in certificates):
+        raise _bad_create_value("each of ca_certificates must be at most 16384 characters")
+    return certificates
 
 
 def _optional_typed(config: CreateConfig, key: str, kind: type, description: str) -> None:

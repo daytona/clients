@@ -179,6 +179,7 @@ from daytona.v2.types import (
     MacCatalog,
     MacosResources,
     MacReservationBatch,
+    MacTermPrice,
     PortMapping,
     PreviewLink,
     ProcessReason,
@@ -13365,9 +13366,23 @@ async def test_mac_models_catalog_reads_free_macs_and_prices():
                             "period_cents": 3243,
                             "currency": "usd",
                             "period_seconds": 86400,
+                            "term_prices": [
+                                {"days": 1, "cents_per_hour": 135.12, "term_cents": 3243},
+                                {"days": 30, "cents_per_hour": 130, "term_cents": 93600},
+                            ],
                         },
                     },
                     {"model": _MAC_MODELS[1], "available": 0, "price": None},
+                    {
+                        "model": _MAC_MODELS[2],
+                        "available": 1,
+                        "price": {
+                            "cents_per_hour": 50,
+                            "period_cents": 1200,
+                            "currency": "usd",
+                            "period_seconds": 86400,
+                        },
+                    },
                 ],
             }
         ]
@@ -13384,7 +13399,7 @@ async def test_mac_models_catalog_reads_free_macs_and_prices():
     region = read.regions[0]
     assert (region.id, region.default_model) == ("mac-region", "m4-10c-16g")
     assert region.max_reservation_periods == 30
-    priced, unpriced = region.models
+    priced, unpriced, untermed = region.models
     assert (priced.model.id, priced.available) == ("m4-10c-16g", 3)
     assert priced.price is not None
     assert (priced.price.cents_per_hour, priced.price.period_cents, priced.price.period_seconds) == (
@@ -13392,7 +13407,28 @@ async def test_mac_models_catalog_reads_free_macs_and_prices():
         3243,
         86400,
     )
+    assert priced.price.term_prices == (
+        MacTermPrice(days=1, cents_per_hour=135.12, term_cents=3243),
+        MacTermPrice(days=30, cents_per_hour=130.0, term_cents=93600),
+    )
+    assert type(priced.price.term_prices[1].cents_per_hour) is float
     assert (unpriced.available, unpriced.price) == (0, None)
+    # A price with no term on sale has no term prices.
+    assert untermed.price is not None and untermed.price.term_prices is None
+
+
+@pytest.mark.anyio
+async def test_a_term_price_days_outside_int32_is_a_malformed_catalog_response():
+    price = {
+        "cents_per_hour": 1,
+        "period_cents": 24,
+        "currency": "usd",
+        "period_seconds": 86400,
+        "term_prices": [{"days": 2**31, "cents_per_hour": 1, "term_cents": 24}],
+    }
+    catalog = {"regions": [{"id": "r", "default_model": "m", "models": [{"model": _MAC_MODELS[0], "available": 1, "price": price}]}]}
+    with pytest.raises(BadRequestError, match="term_prices.days must be a signed 32-bit integer"):
+        await AsyncMacModelsService(RecordingTransport([catalog])).catalog()
 
 
 @pytest.mark.anyio
@@ -13497,6 +13533,52 @@ async def test_reservations_update_patches_auto_renew_and_parses_the_reservation
     assert changed.auto_renew_when_empty is True
 
 
+@pytest.mark.anyio
+async def test_reservation_purchases_send_term_days_and_read_it_back():
+    bought = _mac_reservation_payload(term_days=30)
+    batch = {"requested": 2, "reserved": 2, "reservations": [bought, bought]}
+    api = RecordingTransport([bought, batch])
+    service = AsyncReservationsService(api)
+    created = await service.create(region="mac-region", term_days=30, auto_renew=True)
+    bulk = await service.create_bulk(region="mac-region", count=2, term_days=1)
+    assert [spec.json_body for spec in api.specs] == [
+        {"region_id": "mac-region", "auto_renew": True, "term_days": 30},
+        {"region_id": "mac-region", "count": 2, "term_days": 1},
+    ]
+    assert created.term_days == 30
+    assert [item.term_days for item in bulk.reservations] == [30, 30]
+    # A reservation bought with periods reports no term.
+    assert (await AsyncReservationsService(RecordingTransport([_mac_reservation_payload()])).get("r")).term_days is None
+
+
+@pytest.mark.parametrize("term_days", [0, -1, 2, 7, 31, 2**31, True, 1.5, 30.0, "30"])
+@pytest.mark.anyio
+async def test_reservation_term_days_is_validated_before_purchase(term_days):
+    api = RecordingTransport([])
+    service = AsyncReservationsService(api)
+    with pytest.raises(BadRequestError, match="term_days must be 1 or 30"):
+        await service.create(region="mac-region", term_days=term_days)
+    with pytest.raises(BadRequestError, match="term_days must be 1 or 30"):
+        await service.create_bulk(region="mac-region", count=2, term_days=term_days)
+    assert api.specs == []
+
+
+@pytest.mark.anyio
+async def test_reservation_term_days_none_is_omitted_as_typescript_refuses_null():
+    # Python's None omits the option; TypeScript refuses termDays: null, as it
+    # refuses periods: null (AGENTS.md, "TypeScript null in options").
+    api = RecordingTransport([_mac_reservation_payload()])
+    await AsyncReservationsService(api).create(region="mac-region", term_days=None)
+    assert api.specs[0].json_body == {"region_id": "mac-region"}
+
+
+@pytest.mark.anyio
+async def test_a_term_days_outside_int32_is_a_malformed_reservation_response():
+    service = AsyncReservationsService(RecordingTransport([_mac_reservation_payload(term_days=2**31)]))
+    with pytest.raises(BadRequestError, match="term_days must be a signed 32-bit integer"):
+        await service.get("r")
+
+
 @pytest.mark.parametrize("periods", [0, -1, 31, True, 1.5])
 @pytest.mark.anyio
 async def test_reservation_periods_are_validated_before_purchase_or_renewal(periods):
@@ -13536,6 +13618,8 @@ async def test_create_macos_posts_the_create_macos_sandbox_request_body():
         persistent=True,
         reservation="new",
         auto_renew=False,
+        model="m4pro-12c-24g",
+        ca_certificates=("-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n",),
         ports=[PortMapping(port=8080)],
         env={"A": "B"},
         labels={"team": "sdk"},
@@ -13554,6 +13638,8 @@ async def test_create_macos_posts_the_create_macos_sandbox_request_body():
         "secrets": ["API_KEY"],
         "reservation": "new",
         "auto_renew": False,
+        "model": "m4pro-12c-24g",
+        "ca_certificates": ["-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"],
         "wait_seconds": 60,
         "create_timeout_seconds": 600,
     }
@@ -13720,6 +13806,32 @@ async def test_create_macos_refuses_an_invalid_size_before_posting(size: dict[st
 
 
 @pytest.mark.anyio
+async def test_ca_certificate_fingerprints_are_read_and_a_batch_item_without_them_keeps_them():
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    fingerprints = ["ab" * 32, "cd" * 32]
+    detail = {**_sandbox_detail_payload("mac", "running", sandbox_class="macos"), "ca_certificate_fingerprints": fingerprints}
+    plain = _sandbox_detail_payload("mac", "running", sandbox_class="macos")
+    client._api = RecordingTransport([detail, plain])  # type: ignore[attr-defined]
+    sandbox = lazy_sandbox(client, "mac")
+    assert sandbox.ca_certificate_fingerprints == ()
+    await sandbox.refresh_data()
+    assert sandbox.ca_certificate_fingerprints == tuple(fingerprints)
+    # Not part of the handle JSON, as the SSH gateway is not: get() reads them again.
+    assert "caCertificateFingerprints" not in sandbox.to_json()
+    # A batch-wait item does not carry them: the handle keeps what it read.
+    sandbox._adopt_batch_item({"id": "mac", "status": "stopped", "class": "macos"})
+    assert sandbox.ca_certificate_fingerprints == tuple(fingerprints)
+    # A full read that omits them reports none (the API omits an empty list).
+    await sandbox.refresh_data()
+    assert sandbox.ca_certificate_fingerprints == ()
+    # Daytona.get() reads them too (the restore path, since to_json() omits them).
+    client._api = RecordingTransport([detail])  # type: ignore[attr-defined]
+    fetched = await client.get("mac")
+    assert fetched.ca_certificate_fingerprints == tuple(fingerprints)
+    assert [(spec.method, spec.path) for spec in client._api.specs] == [("GET", "/sandboxes/mac")]  # type: ignore[attr-defined]
+
+
+@pytest.mark.anyio
 async def test_sizes_read_exact_gib_and_keep_the_reservation_id_through_refresh_and_serialization():
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     unclaimed = {
@@ -13770,6 +13882,38 @@ async def test_create_macos_rejects_invalid_requests_before_posting():
         (
             lambda: client.create_macos("base-macos", reservation="mac-region:res-1", auto_renew=True),
             'macos create takes auto_renew only with reservation="new"',
+        ),
+        (
+            lambda: client.create_macos("base-macos", model="m4-10c-16g"),
+            'macos create takes model only with reservation="new"',
+        ),
+        (
+            lambda: client.create_macos("base-macos", reservation="new", model=7),  # type: ignore[arg-type]
+            "model must be a string",
+        ),
+        (
+            lambda: client.create_macos("base-macos", reservation="new", model=" "),
+            "model must not be blank",
+        ),
+        (
+            lambda: client.create_macos("base-macos", reservation="new", model=""),
+            "model must not be blank",
+        ),
+        (
+            lambda: client.create_macos("base-macos", ca_certificates="-----BEGIN CERTIFICATE-----"),
+            "ca_certificates must be a list of PEM strings",
+        ),
+        (
+            lambda: client.create_macos("base-macos", ca_certificates=[b"pem"]),  # type: ignore[list-item]
+            "ca_certificates must be a list of PEM strings",
+        ),
+        (
+            lambda: client.create_macos("base-macos", ca_certificates=["pem"] * 5),
+            "ca_certificates takes at most 4 certificates",
+        ),
+        (
+            lambda: client.create_macos("base-macos", ca_certificates=["x" * 16385]),
+            "each of ca_certificates must be at most 16384 characters",
         ),
         # Unknown lifecycle fields and unsupported actions are rejected.
         (

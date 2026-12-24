@@ -170,11 +170,12 @@ func TestCreateGPU_returnsTheTypedAPIErrors(t *testing.T) {
 func TestGPUType_isAnOpenString(t *testing.T) {
 	require.Equal(t, "gb10", string(GPUTypeGB10))
 	require.Equal(t, "h100", string(GPUTypeH100))
+	require.Equal(t, "rtx-pro-6000", string(GPUTypeRTXPro6000))
 }
 
 func TestGPUType_namesEveryContractValue(t *testing.T) {
 	// The named constants are the contract's GpuType values, no more, no fewer.
-	named := []GPUType{GPUTypeGB10, GPUTypeH100}
+	named := []GPUType{GPUTypeGB10, GPUTypeH100, GPUTypeRTXPro6000}
 	for _, value := range named {
 		require.True(t, wire.GpuType(value).Valid(), value)
 	}

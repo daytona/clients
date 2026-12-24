@@ -5,6 +5,8 @@ package daytona
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -30,8 +32,8 @@ func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacO
 	if opts != nil {
 		options = *opts
 	}
-	if options.AutoRenew != nil && options.Reservation != "new" {
-		return nil, badRequest("AutoRenew requires Reservation new")
+	if err := checkMacOSPurchase(options); err != nil {
+		return nil, err
 	}
 	prepared, err := prepareCreateCommon(CreateFromSnapshotOptions{
 		Name: options.Name, Labels: options.Labels, Ports: options.Ports,
@@ -62,5 +64,46 @@ func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacO
 	prepared.body.Persistent = clonePointer(options.Persistent)
 	prepared.body.AutoRenew = clonePointer(options.AutoRenew)
 	prepared.body.Reservation = options.Reservation
+	prepared.body.Model = options.Model
+	if options.CACertificates != nil {
+		certificates := slices.Clone(options.CACertificates)
+		prepared.body.CACertificates = &certificates
+	}
 	return c.submitCreate(ctx, prepared)
+}
+
+// checkMacOSPurchase refuses the purchase options a macOS create takes only
+// with Reservation "new", and CA certificates outside the contract's bounds.
+func checkMacOSPurchase(options CreateMacOSOptions) error {
+	if options.AutoRenew != nil && options.Reservation != "new" {
+		return badRequest("AutoRenew requires Reservation new")
+	}
+	if options.Model != "" && options.Reservation != "new" {
+		return badRequest("Model requires Reservation new")
+	}
+	if !utf8.ValidString(options.Model) {
+		return badRequest("Model must be valid UTF-8")
+	}
+	// Empty is omitted (the zero value); a blank one names no model.
+	if options.Model != "" && strings.TrimFunc(options.Model, isPythonSpace) == "" {
+		return badRequest("Model must not be blank")
+	}
+	return checkCACertificates(options.CACertificates)
+}
+
+// checkCACertificates holds the list to the contract's bounds (at most 4
+// certificates of at most 16384 characters); the API parses the PEM itself.
+func checkCACertificates(certificates []string) error {
+	if len(certificates) > 4 {
+		return badRequest("CACertificates takes at most 4 certificates")
+	}
+	for _, certificate := range certificates {
+		if !utf8.ValidString(certificate) {
+			return badRequest("CACertificates must be valid UTF-8")
+		}
+		if utf8.RuneCountInString(certificate) > 16384 {
+			return badRequest("each of CACertificates must be at most 16384 characters")
+		}
+	}
+	return nil
 }

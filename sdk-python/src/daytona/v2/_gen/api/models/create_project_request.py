@@ -17,8 +17,8 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field
-from typing import Any, ClassVar, Dict, List
+from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from typing import Optional, Set
 from typing_extensions import Self
@@ -36,8 +36,9 @@ class CreateProjectRequest(BaseModel):
     CreateProjectRequest
     """ # noqa: E501
     name: Annotated[str, Field(min_length=1, strict=True, max_length=64)] = Field(description="The project name: at most 64 characters after trimming, with no control characters. `default` is reserved.")
+    region_id: Optional[StrictStr] = Field(default=None, description="The region the project runs in: one of the organization's BYOC (Bring Your Own Cloud) regions. The project then creates only in that region, no other project can use it, and it cannot change later. Absent means the project uses Daytona's regions. Setting it also requires permission to manage the organization's regions.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["name"]
+    __properties: ClassVar[List[str]] = ["name", "region_id"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -87,6 +88,11 @@ class CreateProjectRequest(BaseModel):
             for _key, _value in self.additional_properties.items():
                 _dict[_key] = _value
 
+        # set to None if region_id (nullable) is None
+        # and model_fields_set contains the field
+        if self.region_id is None and "region_id" in self.model_fields_set:
+            _dict['region_id'] = None
+
         return _dict
 
     @classmethod
@@ -99,7 +105,8 @@ class CreateProjectRequest(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
-            "name": obj.get("name")
+            "name": obj.get("name"),
+            **({"region_id": obj["region_id"]} if "region_id" in obj else {})
         })
         # store additional fields in additional_properties
         for _key in obj.keys():

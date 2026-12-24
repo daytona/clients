@@ -62,7 +62,7 @@ class CreateGpuSandboxRequest(BaseModel):
     name: Optional[StrictStr] = Field(default=None, description="Sandbox name. A name is generated when omitted.")
     network_policy: Optional[SetSandboxNetworkPolicyRequest] = Field(default=None, description="Outbound network rules applied to the sandbox.")
     ports: Optional[List[PortMapping]] = Field(default=None, description="Ports exposed when the sandbox starts.")
-    region_id: Optional[StrictStr] = Field(default=None, description="The region to create the sandbox in. Any listed region, including `earth` (anywhere). When omitted: the project's default region, then the organization's, then `earth`.")
+    region_id: Optional[StrictStr] = Field(default=None, description="The region to create the sandbox in. Any listed region, including `earth` (anywhere). When omitted: the project's own region if it has one, else `earth`. Where region-less GPU creates are not placed across regions, an omitted region is the project's default region, then the organization's, then `earth`.")
     secrets: Optional[List[SandboxSecretAttachment]] = Field(default=None, description="Project secrets to attach. Each is a secret name, injected under an environment variable of the same name, or an object that names the variable: `{\"name\": \"tenant-a-openai\", \"env\": \"OPENAI_API_KEY\"}`.")
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
     volumes: Optional[List[VolumeMount]] = Field(default=None, description="Bucket volumes to mount before the sandbox's entrypoint starts. A disk volume is a 400.")

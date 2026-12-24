@@ -177,6 +177,8 @@ class GpuType(str, Enum):
     """NVIDIA DGX Spark (GB10): a whole Spark, one GPU."""
     H100 = "h100"
     """NVIDIA H100."""
+    RTX_PRO_6000 = "rtx-pro-6000"
+    """NVIDIA RTX PRO 6000."""
 
     def __str__(self) -> str:
         return self.value
@@ -588,6 +590,12 @@ class NetworkPolicyInput(TypedDict, total=False):
     allow_cidrs: Sequence[str]
     allow_domains: Optional[Sequence[str]]
     outbound_proxy: Optional[OutboundProxyInput]
+    #: Entries of ``allow_domains`` whose TCP 443 connections are relayed by
+    #: SNI without TLS termination: HTTP is not inspected there, and secrets
+    #: are never substituted on them. Omitted or empty terminates every allowed
+    #: domain. The API checks that each entry is in ``allow_domains`` and
+    #: overlaps no attached secret's allowed domains.
+    passthrough_domains: Sequence[str]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -610,6 +618,9 @@ class NetworkPolicy:
     allow_domains: Optional[tuple[str, ...]] = None
     # None when egress is not proxied.
     outbound_proxy: Optional[OutboundProxy] = None
+    #: Allowed domains relayed without TLS termination; empty when every
+    #: allowed domain is terminated.
+    passthrough_domains: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -696,6 +707,8 @@ class _SandboxInfo:
     lifecycle_policy: Optional[SandboxLifecycle] = None
     forked_from: Optional[str] = None
     reservation_id: Optional[str] = None
+    # macOS only; omitted by the API when empty.
+    ca_certificate_fingerprints: tuple[str, ...] = ()
     user: Optional[str] = None
     error: Optional[str] = None
     ssh_gateway_host: Optional[str] = None
@@ -922,6 +935,20 @@ class MacModel:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class MacTermPrice:
+    """What one reservation term of a Mac model costs, in its price's currency.
+
+    ``days`` is the term length (1 or 30); ``term_cents`` the price of one term
+    for one Mac, rounded up to a whole cent; ``cents_per_hour`` the term's
+    hourly rate (a term bills 24 hours per day).
+    """
+
+    days: int
+    cents_per_hour: float
+    term_cents: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MacPrice:
     """What one reservation of a Mac model costs: ``period_cents`` per ``period_seconds``."""
 
@@ -930,6 +957,9 @@ class MacPrice:
     period_seconds: int
     #: Lowercase ISO 4217 code.
     currency: str
+    #: The price of each term on sale for the model (``term_days`` on a
+    #: reservation create); ``None`` when no term is on sale.
+    term_prices: Optional[tuple[MacTermPrice, ...]] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -990,6 +1020,10 @@ class MacReservation:
     renewal_error: Optional[str] = None
     #: Whether automatic renewal also applies when no sandbox uses the Mac.
     auto_renew_when_empty: Optional[bool] = None
+    #: The term length in days (1 or 30) the reservation was bought with;
+    #: automatic renewal adds one term of this length. ``None`` for a
+    #: reservation bought with periods.
+    term_days: Optional[int] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1961,6 +1995,7 @@ class CreateReservationRequest(TypedDict):
     auto_renew: NotRequired[Optional[bool]]
     auto_renew_when_empty: NotRequired[bool]
     periods: NotRequired[Optional[int]]
+    term_days: NotRequired[Literal[1, 30]]
 
 
 class CreateReservationsBulkRequest(TypedDict):
@@ -1973,6 +2008,7 @@ class CreateReservationsBulkRequest(TypedDict):
     auto_renew: NotRequired[Optional[bool]]
     auto_renew_when_empty: NotRequired[bool]
     periods: NotRequired[Optional[int]]
+    term_days: NotRequired[Literal[1, 30]]
 
 
 class CreateReservationRenewalRequest(TypedDict):

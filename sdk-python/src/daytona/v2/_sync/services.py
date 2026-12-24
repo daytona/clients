@@ -734,13 +734,18 @@ class ReservationsService:
         auto_renew: Optional[bool] = None,
         periods: Optional[int] = None,
         auto_renew_when_empty: Optional[bool] = None,
+        term_days: Optional[Literal[1, 30]] = None,
     ) -> MacReservation:
         """Reserve a Mac of ``model`` in ``region``.
 
         ``model``: Mac model slug from GET /mac-models. Omitted uses the region's default model. An unavailable model is never upgraded.
         ``periods`` buys 1 to 30 periods (default 1), up to the region's limit
-        in the Mac catalog. With ``auto_renew`` on, ``auto_renew_when_empty``
-        also renews when no sandbox is using the Mac (default false).
+        in the Mac catalog. ``term_days`` buys one term instead: 1 (24 hours)
+        or 30 (30 days), the terms the catalog prices (``MacPrice.term_prices``);
+        automatic renewal then adds one term of the same length. Leave
+        ``periods`` out with ``term_days``; the API refuses both. With
+        ``auto_renew`` on, ``auto_renew_when_empty`` also renews when no
+        sandbox is using the Mac (default false).
 
         The request always carries an ``Idempotency-Key``: ``idempotency_key``
         when given, otherwise a random UUID the SDK generates for this call.
@@ -760,6 +765,7 @@ class ReservationsService:
                 auto_renew=auto_renew,
                 periods=periods,
                 auto_renew_when_empty=auto_renew_when_empty,
+                term_days=term_days,
             )
         )
 
@@ -774,13 +780,14 @@ class ReservationsService:
         idempotency_key: Optional[str] = None,
         periods: Optional[int] = None,
         auto_renew_when_empty: Optional[bool] = None,
+        term_days: Optional[Literal[1, 30]] = None,
     ) -> MacReservationBatch:
         """Reserve count Macs of one model in region in one request.
 
         min_count (default count) is the fewest to accept: with fewer Macs free or fewer left under the organization's Mac reservation limit, the request reserves as many as are free and fit, or none, failing with LimitExceededError (a RateLimitError) limit == "max_mac_reservations" when fewer than min_count fit under the limit (checked first), or with ConflictError code == "NO_MAC_AVAILABLE" when fewer than min_count are free. The request always carries an Idempotency-Key: idempotency_key when given, otherwise a random key the SDK generates for this call. Pass your own key if you may retry, so a retry after a lost response returns the same reservations instead of reserving more Macs.
 
-        ``periods`` and ``auto_renew_when_empty`` apply to every Mac, as in
-        :meth:`create`.
+        ``periods``, ``term_days`` and ``auto_renew_when_empty`` apply to every
+        Mac, as in :meth:`create`.
         """
         return self._bridge.call(
             lambda: self._impl.create_bulk(
@@ -792,6 +799,7 @@ class ReservationsService:
                 idempotency_key=idempotency_key,
                 periods=periods,
                 auto_renew_when_empty=auto_renew_when_empty,
+                term_days=term_days,
             )
         )
 

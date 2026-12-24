@@ -106,6 +106,31 @@ func TestMacModelsRejectMalformedPriceFields(t *testing.T) {
 	}
 }
 
+func TestMacModelsRejectMalformedTermPrices(t *testing.T) {
+	for name, terms := range map[string]any{
+		"term_prices":    "nope",
+		"term_cents":     []any{map[string]any{"days": 30, "cents_per_hour": 10}},
+		"days":           []any{map[string]any{"days": "30", "cents_per_hour": 10, "term_cents": 7200}},
+		"cents_per_hour": []any{map[string]any{"days": 30, "cents_per_hour": nil, "term_cents": 7200}},
+		"Mac term price": []any{"nope"},
+		"32-bit":         []any{map[string]any{"days": int64(1) << 31, "cents_per_hour": 10, "term_cents": 7200}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			price := macPriceFixture()
+			price["term_prices"] = terms
+			fixture := macCatalogWithEntry(map[string]any{"model": macModelFixture(), "available": 1, "price": price})
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /mac-catalog": jsonHandler(t, fixture)})
+			service := newTestClient(t, fake.Server).MacModels()
+			// When
+			_, err := service.Catalog(t.Context(), nil)
+			// Then
+			require.ErrorIs(t, err, ErrBadRequest)
+			require.ErrorContains(t, err, name)
+		})
+	}
+}
+
 func TestMacModelsRejectMalformedListEnvelopes(t *testing.T) {
 	for _, fixture := range []any{
 		nil,

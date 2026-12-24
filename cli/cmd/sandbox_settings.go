@@ -417,7 +417,7 @@ func newSandboxNetworkPolicyGetCommand() *cobra.Command {
 }
 
 func newSandboxNetworkPolicySetCommand() *cobra.Command {
-	var allowDomains, allowCIDRs []string
+	var allowDomains, allowCIDRs, passthrough []string
 	var blockAll bool
 	var ifMatch, proxyURL, proxySecret string
 	cmd := &cobra.Command{
@@ -431,6 +431,7 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 			"for open egress through the proxy). `reset` returns the sandbox to open network access. Requires write:sandboxes.\n" +
 			"Examples:\n  daytona sandbox network-policy set <sandbox> --allow-domain pypi.org --allow-domain '*.github.com'\n" +
 			"  daytona sandbox network-policy set <sandbox> --block-all --allow-cidr 10.0.0.0/8\n" +
+			"  daytona sandbox network-policy set <sandbox> --allow-domain pypi.org --allow-domain api.example.com --passthrough-domain api.example.com\n" +
 			"  daytona sandbox network-policy set <sandbox> --allow-domain pypi.org --outbound-proxy https://proxy.example.com:8443 --outbound-proxy-credentials-secret PROXY_CREDENTIALS",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -456,6 +457,13 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 			if changed("allow-cidr") && !blockAll && !changed("allow-domain") {
 				return cerr.Usage("--allow-cidr restricts egress only with --block-all or --allow-domain; without them the policy is open")
 			}
+			var allowed any
+			if changed("allow-domain") {
+				allowed = allowDomains
+			}
+			if err := checkPassthroughDomains(passthrough, allowed); err != nil {
+				return err
+			}
 			proxy, err := outboundProxySettings(cmd, proxyURL, proxySecret)
 			if err != nil {
 				return err
@@ -466,6 +474,9 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 			}
 			if changed("allow-cidr") {
 				body.AllowCidrs = &allowCIDRs
+			}
+			if changed(passthroughDomainFlag) {
+				body.PassthroughDomains = &passthrough
 			}
 			if changed("block-all") {
 				body.BlockAll = &blockAll
@@ -488,6 +499,7 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 	}
 	cmd.Flags().StringArrayVar(&allowDomains, "allow-domain", nil, "allowed hostname or *.wildcard (repeatable; implies --block-all)")
 	cmd.Flags().StringArrayVar(&allowCIDRs, "allow-cidr", nil, "allowed IPv4 address or CIDR, any port (repeatable; needs --block-all or --allow-domain)")
+	cmd.Flags().StringArrayVar(&passthrough, passthroughDomainFlag, nil, passthroughDomainUsage(""))
 	cmd.Flags().BoolVar(&blockAll, "block-all", false, "deny all egress not explicitly allowed")
 	addOutboundProxyFlags(cmd.Flags(), &proxyURL, &proxySecret, "")
 	addIfMatchFlag(cmd, &ifMatch, "policy")

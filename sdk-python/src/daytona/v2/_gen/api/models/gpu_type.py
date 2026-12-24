@@ -20,7 +20,7 @@ from typing_extensions import Self
 
 class GpuType(str, Enum):
     """
-    A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
+    A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
     """
 
     """
@@ -28,6 +28,7 @@ class GpuType(str, Enum):
     """
     GB10 = 'gb10'
     H100 = 'h100'
+    RTX_MINUS_PRO_MINUS_6000 = 'rtx-pro-6000'
     UNKNOWN_DEFAULT_OPEN_API = 'unknown_default_open_api'
 
     @classmethod
