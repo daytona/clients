@@ -1505,6 +1505,42 @@ func (e MacReservationEndReason) Valid() bool {
 	}
 }
 
+// Defines values for MacReservationFeature.
+const (
+	MacReservationFeatureCaCertificates           MacReservationFeature = "ca_certificates"
+	MacReservationFeatureIdentityFetch            MacReservationFeature = "identity_fetch"
+	MacReservationFeatureIdentityTokens           MacReservationFeature = "identity_tokens"
+	MacReservationFeatureNetworkPolicy            MacReservationFeature = "network_policy"
+	MacReservationFeatureOutboundProxy            MacReservationFeature = "outbound_proxy"
+	MacReservationFeatureOutboundProxyCredentials MacReservationFeature = "outbound_proxy_credentials"
+	MacReservationFeatureOutboundProxyIdentity    MacReservationFeature = "outbound_proxy_identity"
+	MacReservationFeaturePassthroughDomains       MacReservationFeature = "passthrough_domains"
+)
+
+// Valid indicates whether the value is a known member of the MacReservationFeature enum.
+func (e MacReservationFeature) Valid() bool {
+	switch e {
+	case MacReservationFeatureCaCertificates:
+		return true
+	case MacReservationFeatureIdentityFetch:
+		return true
+	case MacReservationFeatureIdentityTokens:
+		return true
+	case MacReservationFeatureNetworkPolicy:
+		return true
+	case MacReservationFeatureOutboundProxy:
+		return true
+	case MacReservationFeatureOutboundProxyCredentials:
+		return true
+	case MacReservationFeatureOutboundProxyIdentity:
+		return true
+	case MacReservationFeaturePassthroughDomains:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MacReservationOrigin.
 const (
 	Auto     MacReservationOrigin = "auto"
@@ -5220,6 +5256,9 @@ type MacReservation struct {
 	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).
 	SlotsUsed int64 `json:"slots_used"`
 
+	// Software The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.
+	Software *MacReservationSoftware `json:"software,omitempty"`
+
 	// Status The reservation status.
 	Status MacReservationStatus `json:"status"`
 
@@ -5241,6 +5280,18 @@ type MacReservationBatch struct {
 
 // MacReservationEndReason defines model for MacReservationEndReason.
 type MacReservationEndReason string
+
+// MacReservationFeature A create option that needs support from the Mac.
+//
+// - `network_policy`: limit the sandbox's outbound network access with `network_policy`.
+// - `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`.
+// - `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`.
+// - `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`.
+// - `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them.
+// - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.
+// - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.
+// - `ca_certificates`: trust your own certificate authorities with `ca_certificates`.
+type MacReservationFeature string
 
 // MacReservationListItem A Mac reservation with its pagination cursor.
 type MacReservationListItem struct {
@@ -5325,6 +5376,9 @@ type MacReservationListItem struct {
 	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).
 	SlotsUsed int64 `json:"slots_used"`
 
+	// Software The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.
+	Software *MacReservationSoftware `json:"software,omitempty"`
+
 	// Status The reservation status.
 	Status MacReservationStatus `json:"status"`
 
@@ -5334,6 +5388,21 @@ type MacReservationListItem struct {
 
 // MacReservationOrigin defines model for MacReservationOrigin.
 type MacReservationOrigin string
+
+// MacReservationSoftware The software on a reservation's Mac, as the Mac last reported it.
+type MacReservationSoftware struct {
+	// BuildSha The build identifier of the Mac's software. Null when the Mac did not report one.
+	BuildSha *string `json:"build_sha,omitempty"`
+
+	// BuiltAt When the Mac's software was built. Null when unknown.
+	BuiltAt *time.Time `json:"built_at,omitempty"`
+
+	// Features The create options this Mac supports. A create that names this reservation and uses one that is not listed is refused. A listed option does not mean that the Mac can take another sandbox now.
+	Features []MacReservationFeature `json:"features"`
+
+	// Version The Daytona release the Mac's software belongs to. Builds between two releases report the same version; `build_sha` tells them apart. Null when the Mac did not report one.
+	Version *string `json:"version,omitempty"`
+}
 
 // MacReservationStatus defines model for MacReservationStatus.
 type MacReservationStatus string
@@ -7557,6 +7626,25 @@ type SandboxIdentity struct {
 	Status *string `json:"status,omitempty"`
 }
 
+// SandboxIdentityAwsSessionTags AWS STS session tags in the `https://aws.amazon.com/tags` claim, which
+// `AssumeRoleWithWebIdentity` turns into the session's principal tags. Each
+// label of the token's `labels` claim is a tag when its value is letters,
+// numbers and spaces of any script and `_ . : / = + - @` (STS's tag value
+// pattern) and does not start with `aws:`; other labels are left out of
+// the tags. Every key in `claim_labels` must be a session tag key: 1 to 128
+// ASCII letters, digits, spaces and `_ . : / = + - @`, not starting with
+// `aws:`, and no two keys differing only in case. The role's trust policy
+// must allow `sts:TagSession`, or STS refuses every token that carries
+// tags. Applies to ES256 tokens; AWS STS does not verify ML-DSA-65.
+type SandboxIdentityAwsSessionTags struct {
+	// TransitiveTagKeys Keys from `claim_labels` whose tags pass on when the session assumes
+	// another role (`transitive_tag_keys`). No token is issued while one of
+	// these labels is missing or is not a tag value: in a role chain AWS
+	// lets the caller set any tag key not passed on, so the sandbox's
+	// source answers an error instead.
+	TransitiveTagKeys *[]string `json:"transitive_tag_keys,omitempty"`
+}
+
 // SandboxIdentityBinding An identity token binding as the sandbox holds it.
 type SandboxIdentityBinding struct {
 	// Alg The token's signing algorithm.
@@ -7567,6 +7655,9 @@ type SandboxIdentityBinding struct {
 
 	// Audience The token's audience (`aud`).
 	Audience string `json:"audience"`
+
+	// AwsSessionTags The AWS session tags the token carries, or null for none.
+	AwsSessionTags *SandboxIdentityAwsSessionTags `json:"aws_session_tags,omitempty"`
 
 	// ClaimLabels The sandbox label keys the token carries in its `labels` claim.
 	ClaimLabels []string `json:"claim_labels"`
@@ -7582,6 +7673,9 @@ type SandboxIdentityBinding struct {
 
 	// Prefix The text sent before the token in `header`, or null.
 	Prefix *string `json:"prefix,omitempty"`
+
+	// SubTemplate The template of the token's `sub`, or null for the default `sub`.
+	SubTemplate *string `json:"sub_template,omitempty"`
 }
 
 // SandboxIdentityFetch The identity token fetch endpoint: the sandbox fetches a short-lived
@@ -7593,6 +7687,10 @@ type SandboxIdentityFetch struct {
 	// Audiences The audiences the sandbox may fetch a token for: 1 to 5, each listed
 	// once.
 	Audiences []SandboxIdentityFetchAudience `json:"audiences"`
+
+	// AwsSessionTags AWS session tags from the ES256 tokens' `labels` claim. Omit it for
+	// none. Refused when no audience is ES256.
+	AwsSessionTags *SandboxIdentityAwsSessionTags `json:"aws_session_tags,omitempty"`
 
 	// ClaimLabels Up to 5 sandbox label keys whose current values the tokens carry in
 	// their `labels` claim.
@@ -7608,6 +7706,21 @@ type SandboxIdentityFetch struct {
 	// userspace process in the sandbox proxies (rootless Docker, Podman) is
 	// not stopped.
 	HopLimit *int64 `json:"hop_limit,omitempty"`
+
+	// SubTemplate A template for the tokens' `sub`, which is otherwise
+	// `org:<org_id>:project:<project_id>:sandbox:<sandbox_id>`. At most 256
+	// bytes, starting with `org:{org_id}:project:{project_id}:`, printable
+	// ASCII outside its placeholders `{org_id}`, `{project_id}`,
+	// `{sandbox_id}` and `{labels.<key>}` (a key in `claim_labels`), each
+	// used at most once. `sandbox:` may follow the start only as
+	// `sandbox:{sandbox_id}`, and no label may follow it where its value could
+	// spell `sandbox:`. A label the `labels` claim leaves out, or whose value
+	// has control characters, is empty. Refused when its text and the two
+	// ids alone render more than 255 characters, the longest `sub` AWS STS
+	// documents; `{sandbox_id}` and label values can still take a `sub`
+	// past 255, which STS may refuse. Applies to ES256 tokens; an ML-DSA-65
+	// token keeps the default `sub`. Refused when no audience is ES256.
+	SubTemplate *string `json:"sub_template,omitempty"`
 }
 
 // SandboxIdentityFetchAudience One audience of the fetch endpoint and the algorithm its tokens are
@@ -7643,6 +7756,10 @@ type SandboxIdentityToken struct {
 	// not starting with `daytona:`.
 	Audience string `json:"audience"`
 
+	// AwsSessionTags AWS session tags from the token's `labels` claim. Omit it for none.
+	// Refused on an ML-DSA-65 binding.
+	AwsSessionTags *SandboxIdentityAwsSessionTags `json:"aws_session_tags,omitempty"`
+
 	// ClaimLabels Up to 5 sandbox label keys whose current values the token carries in
 	// its `labels` claim.
 	ClaimLabels *[]string `json:"claim_labels,omitempty"`
@@ -7664,6 +7781,20 @@ type SandboxIdentityToken struct {
 	// Prefix Printable ASCII sent before the token in `header`, such as `Bearer `.
 	// Requires `header`.
 	Prefix *string `json:"prefix,omitempty"`
+
+	// SubTemplate A template for the token's `sub`, which is otherwise
+	// `org:<org_id>:project:<project_id>:sandbox:<sandbox_id>`. At most 256
+	// bytes, starting with `org:{org_id}:project:{project_id}:`, printable
+	// ASCII outside its placeholders `{org_id}`, `{project_id}`,
+	// `{sandbox_id}` and `{labels.<key>}` (a key in `claim_labels`), each
+	// used at most once. `sandbox:` may follow the start only as
+	// `sandbox:{sandbox_id}`, and no label may follow it where its value could
+	// spell `sandbox:`. A label the `labels` claim leaves out, or whose value
+	// has control characters, is empty. Refused when its text and the two
+	// ids alone render more than 255 characters, the longest `sub` AWS STS
+	// documents; `{sandbox_id}` and label values can still take a `sub`
+	// past 255, which STS may refuse. Refused on an ML-DSA-65 binding.
+	SubTemplate *string `json:"sub_template,omitempty"`
 }
 
 // SandboxLabels Response for `PUT /sandboxes/{id}/labels`.

@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from daytona.v2._gen.api.models.identity_token_algorithm import IdentityTokenAlgorithm
+from daytona.v2._gen.api.models.sandbox_identity_aws_session_tags import SandboxIdentityAwsSessionTags
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -39,12 +40,14 @@ class SandboxIdentityToken(BaseModel):
     alg: Optional[IdentityTokenAlgorithm] = None
     allowed_domains: Annotated[List[StrictStr], Field(min_length=1, max_length=50)] = Field(description="The hosts the token may be sent to: 1 to 50 hostnames or `*.` wildcards below a public suffix. `*` is not accepted.")
     audience: Annotated[str, Field(min_length=1, strict=True, max_length=512)] = Field(description="The token's audience (`aud`): 1 to 512 bytes, no control characters, not starting with `daytona:`.")
+    aws_session_tags: Optional[SandboxIdentityAwsSessionTags] = Field(default=None, description="AWS session tags from the token's `labels` claim. Omit it for none. Refused on an ML-DSA-65 binding.")
     claim_labels: Optional[Annotated[List[StrictStr], Field(max_length=5)]] = Field(default=None, description="Up to 5 sandbox label keys whose current values the token carries in its `labels` claim.")
     expiration_seconds: Optional[Annotated[int, Field(le=3600, strict=True, ge=300)]] = Field(default=600, description="The token's lifetime in seconds, 300 to 3600.")
     header: Optional[Annotated[str, Field(min_length=1, strict=True, max_length=64)]] = Field(default=None, description="A request header the token is also sent in, replacing the header the sandbox sent.")
     name: Annotated[str, Field(min_length=1, strict=True, max_length=256)] = Field(description="The guest environment variable that holds the placeholder: a letter or underscore, then letters, digits and underscores, at most 256 characters, not starting with a platform-reserved prefix such as `DAYTONA_`. Unique within the sandbox, and not one of its secret or `env` variables.")
     prefix: Optional[Annotated[str, Field(strict=True, max_length=64)]] = Field(default=None, description="Printable ASCII sent before the token in `header`, such as `Bearer `. Requires `header`.")
-    __properties: ClassVar[List[str]] = ["alg", "allowed_domains", "audience", "claim_labels", "expiration_seconds", "header", "name", "prefix"]
+    sub_template: Optional[Annotated[str, Field(min_length=1, strict=True, max_length=256)]] = Field(default=None, description="A template for the token's `sub`, which is otherwise `org:<org_id>:project:<project_id>:sandbox:<sandbox_id>`. At most 256 bytes, starting with `org:{org_id}:project:{project_id}:`, printable ASCII outside its placeholders `{org_id}`, `{project_id}`, `{sandbox_id}` and `{labels.<key>}` (a key in `claim_labels`), each used at most once. `sandbox:` may follow the start only as `sandbox:{sandbox_id}`, and no label may follow it where its value could spell `sandbox:`. A label the `labels` claim leaves out, or whose value has control characters, is empty. Refused when its text and the two ids alone render more than 255 characters, the longest `sub` AWS STS documents; `{sandbox_id}` and label values can still take a `sub` past 255, which STS may refuse. Refused on an ML-DSA-65 binding.")
+    __properties: ClassVar[List[str]] = ["alg", "allowed_domains", "audience", "aws_session_tags", "claim_labels", "expiration_seconds", "header", "name", "prefix", "sub_template"]
 
     @field_validator('header')
     def header_validate_regular_expression(cls, value):
@@ -114,6 +117,14 @@ class SandboxIdentityToken(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of aws_session_tags
+        if self.aws_session_tags:
+            _dict['aws_session_tags'] = self.aws_session_tags.to_dict()
+        # set to None if aws_session_tags (nullable) is None
+        # and model_fields_set contains the field
+        if self.aws_session_tags is None and "aws_session_tags" in self.model_fields_set:
+            _dict['aws_session_tags'] = None
+
         # set to None if header (nullable) is None
         # and model_fields_set contains the field
         if self.header is None and "header" in self.model_fields_set:
@@ -123,6 +134,11 @@ class SandboxIdentityToken(BaseModel):
         # and model_fields_set contains the field
         if self.prefix is None and "prefix" in self.model_fields_set:
             _dict['prefix'] = None
+
+        # set to None if sub_template (nullable) is None
+        # and model_fields_set contains the field
+        if self.sub_template is None and "sub_template" in self.model_fields_set:
+            _dict['sub_template'] = None
 
         return _dict
 
@@ -139,11 +155,13 @@ class SandboxIdentityToken(BaseModel):
             **({"alg": obj["alg"]} if "alg" in obj else {}),
             "allowed_domains": obj.get("allowed_domains"),
             "audience": obj.get("audience"),
+            **({"aws_session_tags": SandboxIdentityAwsSessionTags.from_dict(obj["aws_session_tags"]) if obj["aws_session_tags"] is not None else None} if "aws_session_tags" in obj else {}),
             **({"claim_labels": obj["claim_labels"]} if "claim_labels" in obj else {}),
             "expiration_seconds": obj.get("expiration_seconds") if obj.get("expiration_seconds") is not None else 600,
             **({"header": obj["header"]} if "header" in obj else {}),
             "name": obj.get("name"),
-            **({"prefix": obj["prefix"]} if "prefix" in obj else {})
+            **({"prefix": obj["prefix"]} if "prefix" in obj else {}),
+            **({"sub_template": obj["sub_template"]} if "sub_template" in obj else {})
         })
         return _obj
 

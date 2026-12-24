@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 from typing import Any, ClassVar, Dict, List, Optional
 from daytona.v2._gen.api.models.mac_reservation_end_reason import MacReservationEndReason
 from daytona.v2._gen.api.models.mac_reservation_origin import MacReservationOrigin
+from daytona.v2._gen.api.models.mac_reservation_software import MacReservationSoftware
 from daytona.v2._gen.api.models.mac_reservation_status import MacReservationStatus
 from daytona.v2._gen.api.models.mac_resources import MacResources
 from typing import Optional, Set
@@ -62,11 +63,12 @@ class MacReservationListItem(BaseModel):
     renewal_pending: StrictBool = Field(description="A renewal charge is still waiting for billing's answer.")
     resources_used: MacResources
     slots_used: StrictInt = Field(description="macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).")
+    software: Optional[MacReservationSoftware] = Field(default=None, description="The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.")
     status: MacReservationStatus
     term_days: Optional[StrictInt] = Field(default=None, description="The length of the term the reservation was bought with, in days: 1 or 30. Automatic renewal adds one term of this length. Manual renewals add 24-hour periods. Not set for reservations bought with `periods`.")
     cursor: StrictStr = Field(description="Opaque token that resumes immediately after this reservation.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["activated_at", "auto_renew", "auto_renew_when_empty", "capacity", "created_at", "end_reason", "ended_at", "id", "model", "org_id", "origin", "pending_mac_started_at", "period_end", "period_n", "period_seconds", "period_started_at", "project_id", "region_id", "reissued_at", "renewal_error", "renewal_pending", "resources_used", "slots_used", "status", "term_days", "cursor"]
+    __properties: ClassVar[List[str]] = ["activated_at", "auto_renew", "auto_renew_when_empty", "capacity", "created_at", "end_reason", "ended_at", "id", "model", "org_id", "origin", "pending_mac_started_at", "period_end", "period_n", "period_seconds", "period_started_at", "project_id", "region_id", "reissued_at", "renewal_error", "renewal_pending", "resources_used", "slots_used", "software", "status", "term_days", "cursor"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -117,6 +119,9 @@ class MacReservationListItem(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of resources_used
         if self.resources_used:
             _dict['resources_used'] = self.resources_used.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of software
+        if self.software:
+            _dict['software'] = self.software.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -172,6 +177,11 @@ class MacReservationListItem(BaseModel):
         if self.renewal_error is None and "renewal_error" in self.model_fields_set:
             _dict['renewal_error'] = None
 
+        # set to None if software (nullable) is None
+        # and model_fields_set contains the field
+        if self.software is None and "software" in self.model_fields_set:
+            _dict['software'] = None
+
         # set to None if term_days (nullable) is None
         # and model_fields_set contains the field
         if self.term_days is None and "term_days" in self.model_fields_set:
@@ -212,6 +222,7 @@ class MacReservationListItem(BaseModel):
             "renewal_pending": obj.get("renewal_pending"),
             "resources_used": MacResources.from_dict(obj["resources_used"]) if obj.get("resources_used") is not None else None,
             "slots_used": obj.get("slots_used"),
+            **({"software": MacReservationSoftware.from_dict(obj["software"]) if obj["software"] is not None else None} if "software" in obj else {}),
             "status": obj.get("status"),
             **({"term_days": obj["term_days"]} if "term_days" in obj else {}),
             "cursor": obj.get("cursor")

@@ -32,6 +32,7 @@ export const InvoiceStatus = ["draft","finalized","voided"] as const
 export const InvoiceType = ["usage","scheduled","subscription","one_off"] as const
 export const LifecycleAction = ["stop","pause","delete"] as const
 export const MacReservationEndReason = ["expired","released","charge_failed","not_accepted","reissued","operator"] as const
+export const MacReservationFeature = ["network_policy","outbound_proxy","outbound_proxy_credentials","outbound_proxy_identity","passthrough_domains","identity_tokens","identity_fetch","ca_certificates"] as const
 export const MacReservationOrigin = ["explicit","auto"] as const
 export const MacReservationStatus = ["pending_charge","pending_mac","active","ending","released","failed"] as const
 export const MsaCommitType = ["prepaid","postpaid"] as const
