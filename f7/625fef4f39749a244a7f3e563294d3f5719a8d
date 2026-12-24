@@ -1,0 +1,21 @@
+sdk-typescript/src/Daytona.ts
+  s_150767ef237687::t_0c354e9e47c742 442-443
+sdk-typescript/src/__tests__/Runtime.test.ts
+  s_150767ef237687::t_b42b4591528624 428-432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f7625fef4f39749a244a7f3e563294d3f5719a8d",
+  "prompts": {},
+  "sessions": {
+    "s_150767ef237687": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d58d2c92bffet0hInWMnBY1Atk",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
