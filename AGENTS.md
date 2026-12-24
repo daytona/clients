@@ -1208,7 +1208,7 @@ TypeScript tool).
   `resources` entry (`Resources`, `MacosResources`) in MiB (`memory_mib`,
   `memory_max_mib`, `disk_mib`, `disk_max_mib`, the API's unit); the GiB
   fields (`memory`, `memory_max`, `disk`, `disk_max`) are deprecated in 2.x
-  (Python `DeprecationWarning`, TS `@deprecated` + one process warning, Go
+  (Python `FutureWarning`, shown by default, TS `@deprecated` + one process warning, Go
   `// Deprecated:`), must convert to whole MiB, and are removed in 3.0. A GiB
   field and its MiB field set together must agree. Reads carry both. A
   create that sets a GiB field without its MiB twin sends

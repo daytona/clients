@@ -5013,9 +5013,9 @@ async def test_create_uses_split_routes():
 
 
 def test_create_body_maps_burst_caps():
-    with pytest.warns(DeprecationWarning):
+    with pytest.warns(FutureWarning):
         legacy = Resources(cpu=0.5, memory=1, cpu_max=4, memory_max=0.25, disk_max=20)
-    with pytest.warns(DeprecationWarning):
+    with pytest.warns(FutureWarning):
         legacy_fractional = Resources(disk_max=0.5)
     body = _create_body(
         {
@@ -13790,7 +13790,7 @@ async def test_create_macos_refuses_an_invalid_size_before_posting(size: dict[st
     api = RecordingTransport([])
     client._api = api  # type: ignore[attr-defined]
     if "memory" in size or "disk" in size:
-        with pytest.warns(DeprecationWarning):
+        with pytest.warns(FutureWarning):
             resources = dataclasses.replace(MacosResources(), **size)
     else:
         resources = dataclasses.replace(MacosResources(), **size)
