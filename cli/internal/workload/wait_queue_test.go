@@ -424,3 +424,60 @@ func TestWaitForSandbox_fencedRestart_keepsWaitingOnRunningUntilItLeftRunning(t 
 	require.Equal(t, int64(7), *detail.V.Version)
 	require.Equal(t, int32(3), reads.Load())
 }
+
+// unavailableTransport answers every read with 503.
+type unavailableTransport struct{}
+
+func (unavailableTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	response := httptest.NewRecorder()
+	response.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = response.WriteString(`{"code":"SERVICE_UNAVAILABLE","message":"try again"}`)
+	return response.Result(), nil
+}
+
+func TestWaitForSandbox_fencedStartWhoseReadsAllFailReportsTheReadFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a fenced start whose every read is refused with 503.
+		client := api.New("http://api.example", "fixture", "test")
+		client.HTTP.Transport = unavailableTransport{}
+		// When the budget runs out.
+		_, err := WaitForSandbox(t.Context(), client, SandboxWaitOptions{ID: "sbx", Target: "running", Timeout: 10 * time.Second,
+			Wake: &Wake{Operation: "start", Fence: 5}})
+		// Then the timeout carries the failed read, and does not claim the
+		// start is waiting in the queue.
+		require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+		var refusal *api.APIError
+		require.ErrorAs(t, err, &refusal)
+		require.Equal(t, http.StatusServiceUnavailable, refusal.Status)
+		require.NotContains(t, err.Error(), "still waiting to start")
+		require.ErrorContains(t, err, "the last read failed")
+	})
+}
+
+// slowDownTransport answers every read with 429 and a one-hour Retry-After.
+type slowDownTransport struct{}
+
+func (slowDownTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	response := httptest.NewRecorder()
+	response.Header().Set("Retry-After", "3600")
+	response.WriteHeader(http.StatusTooManyRequests)
+	_, _ = response.WriteString(`{"code":"RATE_LIMITED","message":"slow down"}`)
+	return response.Result(), nil
+}
+
+func TestWaitForSandbox_aRetryHintLongerThanTheTimeLeftReturnsTheRefusal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a read rate limited for an hour, and ten minutes to wait.
+		client := api.New("http://api.example", "fixture", "test")
+		client.HTTP.Transport = slowDownTransport{}
+		started := time.Now()
+		// When
+		_, err := WaitForSandbox(t.Context(), client, SandboxWaitOptions{ID: "sbx", Target: "running", Timeout: 10 * time.Minute})
+		// Then the refusal itself ends the wait at once, not a timeout.
+		var refusal *api.APIError
+		require.ErrorAs(t, err, &refusal)
+		require.Equal(t, http.StatusTooManyRequests, refusal.Status)
+		require.NotEqual(t, cerr.ExitTimeout, cerr.ExitCode(err))
+		require.Zero(t, time.Since(started))
+	})
+}

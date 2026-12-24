@@ -93,6 +93,18 @@ func TransientRead(err error, fallback time.Duration) (delay time.Duration, tran
 	return 0, false
 }
 
+// RetryHint is the retry hint (body, then Retry-After) of a 503 or of a 429
+// other than LIMIT_EXCEEDED, when the server gave one.
+func RetryHint(err error) (time.Duration, bool) {
+	var refusal *APIError
+	if !errors.As(err, &refusal) || (refusal.Status != http.StatusServiceUnavailable &&
+		(refusal.Status != http.StatusTooManyRequests || refusal.Code == CodeLimitExceeded)) {
+		return 0, false
+	}
+	hint := capacityRetryDelay(refusal, -1)
+	return hint, hint >= 0
+}
+
 func capacityRetryDelay(refusal *APIError, fallback time.Duration) time.Duration {
 	if milliseconds, ok := refusal.Body["retryAfterMs"].(float64); ok {
 		if delay, valid := capacityRetrySeconds(milliseconds / 1000); valid {

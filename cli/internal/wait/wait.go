@@ -43,6 +43,10 @@ type Pacing[T any] struct {
 	// timeout, and the pause before it; failures counts the failed reads in
 	// a row (from 1). Nil: every failed read ends the wait.
 	Transient func(err error, failures int) (time.Duration, bool)
+	// Hint is the server's retry hint in a transient failure, when it gave
+	// one: a hint longer than the time left returns the failure itself.
+	// Nil: none is known.
+	Hint func(err error) (time.Duration, bool)
 }
 
 // UntilPaced is Until with the pause after each read chosen by pacing, and
@@ -74,8 +78,15 @@ func UntilPaced[T any](ctx context.Context, timeout time.Duration, pacing Pacing
 				return zero, err
 			}
 			remaining = time.Until(deadline)
+			if pacing.Hint != nil {
+				if hint, ok := pacing.Hint(err); ok && hint >= remaining {
+					// The server asks for more time than is left: its
+					// refusal is the answer, not a timeout.
+					return zero, err
+				}
+			}
 			if remaining <= 0 || retry >= remaining {
-				return zero, timeoutError(timeout)
+				return zero, readTimeoutError(timeout, err)
 			}
 			sleep = retry
 		} else {
@@ -112,6 +123,17 @@ func UntilPaced[T any](ctx context.Context, timeout time.Duration, pacing Pacing
 		case <-timer.C:
 		}
 	}
+}
+
+// readTimeoutError is the timeout of a wait whose last read failed and
+// would have been sent again: it carries that failure, and its hint.
+func readTimeoutError(timeout time.Duration, failure error) error {
+	hint := cerr.DetailsOf(failure).Hint
+	if hint == "" {
+		hint = "the server keeps working; check on it with the resource's `get` command, or wait longer with a larger --timeout"
+	}
+	return cerr.Wrap(cerr.ExitTimeout, failure, "timed out after %s waiting for the operation to finish; the last read failed: %v", timeout, failure).
+		WithHint("%s", hint)
 }
 
 func timeoutError(timeout time.Duration) error {

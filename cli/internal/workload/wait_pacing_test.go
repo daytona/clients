@@ -104,17 +104,19 @@ func TestWaitForSandbox_whenAReadFailsTransiently_readsAgainWithinTheTimeout(t *
 	}
 }
 
-func TestWaitForSandbox_whenReadsKeepFailingTransiently_timesOutStillWaiting(t *testing.T) {
-	// Given reads that are rate limited until the timeout.
+func TestWaitForSandbox_whenReadsKeepFailingTransiently_timesOutWithTheLastFailure(t *testing.T) {
+	// Given reads that are refused until the timeout.
 	client, _ := answerReads(t, func(_ int32, w http.ResponseWriter) {
 		w.Header().Set("Retry-After", "0")
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 	// When
 	_, err := WaitForSandbox(t.Context(), client, fencedStart(300*time.Millisecond))
-	// Then the wait ran out its timeout, the start still queued.
+	// Then the wait ran out its timeout with the failed read, and no read
+	// said the start is queued.
 	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
-	require.ErrorContains(t, err, "is still waiting to start")
+	require.ErrorContains(t, err, "the last read failed")
+	require.NotContains(t, err.Error(), "is still waiting to start")
 }
 
 func TestWaitForSandbox_whenReadsFailWithRetryAfterZero_readsNoFasterThanTheBackoff(t *testing.T) {

@@ -350,6 +350,7 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 		Transient: func(err error, failures int) (time.Duration, bool) {
 			return api.TransientRead(err, transientReadBackoff(failures))
 		},
+		Hint: api.RetryHint,
 	}
 	var requestErr error
 	final, err := wait.UntilPaced(ctx, options.Timeout, pacing,

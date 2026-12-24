@@ -5,6 +5,7 @@ package wait
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -104,5 +105,47 @@ func TestUntilBackoff_timesOutWhenGetterReturnsAfterBudget(t *testing.T) {
 	}, nil)
 	if cerr.ExitCode(err) != cerr.ExitTimeout {
 		t.Fatal(err)
+	}
+}
+
+func TestUntilPaced_timeoutAfterTransientFailuresCarriesTheLastOne(t *testing.T) {
+	// Given reads that keep failing with a transient error that has a hint.
+	failure := cerr.New(cerr.ExitFailure, "GET /sandboxes/sbx: 503 unavailable").WithHint("the API is having trouble")
+	pacing := Pacing[string]{
+		Next:      func(string, int) time.Duration { return time.Millisecond },
+		Transient: func(error, int) (time.Duration, bool) { return 10 * time.Millisecond, true },
+	}
+	// When the budget runs out.
+	_, err := UntilPaced(context.Background(), 35*time.Millisecond, pacing,
+		func(context.Context, time.Duration) (string, error) { return "", failure },
+		func(string) (bool, error) { return false, nil }, nil)
+	// Then the timeout wraps the failure and keeps its hint.
+	if cerr.ExitCode(err) != cerr.ExitTimeout || !errors.Is(err, failure) {
+		t.Fatalf("want a timeout wrapping the failure, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "the last read failed: GET /sandboxes/sbx: 503 unavailable") {
+		t.Fatal(err)
+	}
+	if hint := cerr.DetailsOf(err).Hint; hint != "the API is having trouble" {
+		t.Fatal(hint)
+	}
+}
+
+func TestUntilPaced_aRetryHintLongerThanTheTimeLeftReturnsTheFailure(t *testing.T) {
+	// Given a read refused with a retry hint longer than the time left.
+	failure := cerr.New(cerr.ExitFailure, "GET /sandboxes/sbx: 429 slow down")
+	pacing := Pacing[string]{
+		Next:      func(string, int) time.Duration { return time.Millisecond },
+		Transient: func(error, int) (time.Duration, bool) { return time.Hour, true },
+		Hint:      func(error) (time.Duration, bool) { return time.Hour, true },
+	}
+	started := time.Now()
+	// When
+	_, err := UntilPaced(context.Background(), 10*time.Minute, pacing,
+		func(context.Context, time.Duration) (string, error) { return "", failure },
+		func(string) (bool, error) { return false, nil }, nil)
+	// Then the refusal itself is returned, at once.
+	if err != failure || time.Since(started) > time.Second {
+		t.Fatalf("want the refusal at once, got %v after %s", err, time.Since(started))
 	}
 }
