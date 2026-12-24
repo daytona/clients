@@ -62,7 +62,7 @@ func (o *oauthAuthority) exchange(ctx context.Context, credential *OAuth) (*oaut
 	if hit {
 		return cached, nil
 	}
-	return o.exFlights.do(ctx, hex.EncodeToString(hash[:]), func() (*oauthExchange, error) {
+	return o.exFlights.do(ctx, hex.EncodeToString(hash[:]), func(ctx context.Context) (*oauthExchange, error) {
 		if cached, ok := o.exchanges.Get(hash); ok {
 			return cached, nil
 		}

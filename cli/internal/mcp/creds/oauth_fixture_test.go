@@ -46,6 +46,10 @@ type oauthRig struct {
 	jwksStatus      atomic.Int32
 	jwksKeyID       atomic.Value
 	projectLifetime time.Duration
+	// projectGate and sandboxGate, when set, hold those answers until closed.
+	projectGate   chan struct{}
+	sandboxGate   chan struct{}
+	sandboxStatus atomic.Int32
 }
 
 func newOAuthRig(t *testing.T) *oauthRig {
@@ -138,11 +142,15 @@ func (r *oauthRig) apiHandler(w http.ResponseWriter, req *http.Request) {
 	switch req.URL.Path {
 	case "/auth/token":
 		count := r.projectCalls.Add(1)
+		if r.projectGate != nil {
+			<-r.projectGate
+		}
 		if status := r.projectStatus.Load(); status != 0 {
 			w.WriteHeader(int(status))
 			body := `{"code":"NOT_FOUND","message":"Project not found","source":"API"}`
 			if custom, ok := r.projectBody.Load().(string); ok {
-				body = custom
+				// {authorization} repeats the request's own bearer.
+				body = strings.ReplaceAll(custom, "{authorization}", req.Header.Get("Authorization"))
 			}
 			_, _ = io.WriteString(w, body)
 			return
@@ -165,6 +173,15 @@ func (r *oauthRig) apiHandler(w http.ResponseWriter, req *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","issued_token_type":%q,"expires_in":%d}`,
 			token, accessType, int64(r.projectLifetime/time.Second))
 	case "/sandboxes/s1":
+		if r.sandboxGate != nil {
+			<-r.sandboxGate
+		}
+		if status := r.sandboxStatus.Load(); status != 0 {
+			w.WriteHeader(int(status))
+			_, _ = fmt.Fprintf(w, `{"code":"FORBIDDEN","message":%q,"source":"API","trace_id":%q}`,
+				"saw "+req.Header.Get("Authorization"), req.Header.Get("Authorization"))
+			return
+		}
 		_, _ = io.WriteString(w, `{"id":"s1","class":"linux","status":"running","toolbox_proxy_url":"https://proxy.example.test"}`)
 	case "/sandboxes/s1/access-token":
 		var body struct {

@@ -4,6 +4,7 @@
 package creds
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"slices"
@@ -70,6 +71,26 @@ func RedactTokens(ctx context.Context, text string) string {
 		pairs = append(pairs, form, "[redacted]")
 	}
 	return strings.NewReplacer(pairs...).Replace(text)
+}
+
+// HoldsToken reports whether bytes that cannot be scrubbed, such as an image,
+// contain a credential of this request in any form RedactTokens replaces.
+func HoldsToken(ctx context.Context, data []byte) bool {
+	state, ok := ctx.Value(redactionKey{}).(*tokenRedaction)
+	if !ok || len(data) == 0 {
+		return false
+	}
+	state.mu.Lock()
+	tokens := slices.Clone(state.tokens)
+	state.mu.Unlock()
+	for _, token := range tokens {
+		for _, form := range tokenForms(token) {
+			if bytes.Contains(data, []byte(form)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // tokenForms returns a credential as written and as JSON string content

@@ -51,7 +51,7 @@ func (o *oauthAuthority) projectToken(ctx context.Context, credential *OAuth) (*
 	if err != nil {
 		return nil, authUnavailable()
 	}
-	return o.prFlights.do(ctx, string(encoded), func() (*oauthProjectToken, error) {
+	return o.prFlights.do(ctx, string(encoded), func(ctx context.Context) (*oauthProjectToken, error) {
 		if key.project == "" {
 			key.project, _ = o.defaults.Get(key.identity)
 		}

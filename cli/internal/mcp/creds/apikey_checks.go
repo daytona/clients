@@ -88,7 +88,7 @@ func (k *apiKeyChecks) check(ctx context.Context, token string, caller netip.Add
 		}
 		return entry.key, nil
 	}
-	return k.flights.do(ctx, hex.EncodeToString(hash[:]), func() (checkedKey, error) {
+	return k.flights.do(ctx, hex.EncodeToString(hash[:]), func(ctx context.Context) (checkedKey, error) {
 		if cached, ok := k.checks.Get(hash); ok {
 			if cached.rejected {
 				return checkedKey{}, invalidBearer()
