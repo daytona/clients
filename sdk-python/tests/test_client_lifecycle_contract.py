@@ -244,7 +244,7 @@ async def test_create_refuses_a_size_that_is_not_a_whole_number_of_mib(field: st
     api = _Api([])
     client._api = api  # type: ignore[assignment]
     with (
-        pytest.warns(DeprecationWarning),
+        pytest.warns(FutureWarning),
         pytest.raises(BadRequestError, match=f"resources.{field} must be a GiB value"),
     ):
         await client.create("python:3.12", resources=dataclasses.replace(Resources(), **{field: 1.0001}))

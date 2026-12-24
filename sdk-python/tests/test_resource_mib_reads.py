@@ -4,6 +4,9 @@
 """MiB metadata stays exact without duplicating state; warnings are input-only."""
 
 import inspect
+import os
+import subprocess
+import sys
 import warnings
 from dataclasses import replace
 from pathlib import Path
@@ -24,7 +27,7 @@ from daytona.v2.types import (
 @pytest.mark.parametrize("field", ["memory", "memory_max", "disk", "disk_max"])
 def test_one_warning_when_gib_is_set(field: str) -> None:
     # Given one legacy field set (zero still counts as set).
-    with pytest.warns(DeprecationWarning) as captured:
+    with pytest.warns(FutureWarning) as captured:
         replace(Resources(), **{field: 0})
     # Then exactly one deprecation warning is emitted.
     assert len(captured) == 1
@@ -37,7 +40,7 @@ def test_warning_points_to_direct_constructor_when_all_gib_fields_are_set() -> N
     frame = inspect.currentframe()
     assert frame is not None
     line = frame.f_lineno + 2
-    with pytest.warns(DeprecationWarning) as captured:
+    with pytest.warns(FutureWarning) as captured:
         Resources(memory=1, memory_max=2, disk=3, disk_max=4)
     # Then one warning targets exactly that constructor line.
     assert len(captured) == 1
@@ -45,10 +48,40 @@ def test_warning_points_to_direct_constructor_when_all_gib_fields_are_set() -> N
     assert str(captured[0].message) == RESOURCES_GIB_DEPRECATION
 
 
+@pytest.mark.parametrize(
+    ("construct", "message"),
+    [
+        ("Resources(memory=2)", RESOURCES_GIB_DEPRECATION),
+        ("MacosResources(disk=80)", MACOS_RESOURCES_GIB_DEPRECATION),
+    ],
+)
+def test_gib_warning_is_shown_by_default_from_a_library_module(
+    construct: str, message: str, tmp_path: Path
+) -> None:
+    # Given application code in an imported module (not __main__), where Python's
+    # default filters hide DeprecationWarning.
+    (tmp_path / "sizing.py").write_text(
+        f"from daytona.v2 import MacosResources, Resources\nresources = {construct}\n"
+    )
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONWARNINGS"}
+    env["PYTHONPATH"] = str(tmp_path)
+    # When a fresh interpreter with the default warning filters imports it.
+    result = subprocess.run(
+        [sys.executable, "-c", "import sizing"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    # Then the warning reaches stderr, pointing at the caller's line.
+    assert f"sizing.py:2: FutureWarning: {message}" in result.stderr
+
+
 @pytest.mark.parametrize("field", ["memory", "disk"])
 def test_macos_warns_once_when_gib_is_set(field: str) -> None:
     # Given legacy macOS sizing.
-    with pytest.warns(DeprecationWarning) as captured:
+    with pytest.warns(FutureWarning) as captured:
         replace(MacosResources(), **{field: 100})
     # Then it uses the shared spec's macOS warning text.
     assert len(captured) == 1
@@ -60,7 +93,7 @@ def test_macos_warning_points_to_direct_constructor() -> None:
     frame = inspect.currentframe()
     assert frame is not None
     line = frame.f_lineno + 2
-    with pytest.warns(DeprecationWarning) as captured:
+    with pytest.warns(FutureWarning) as captured:
         MacosResources(memory=8, disk=100)
     # Then one warning targets the caller's constructor.
     assert len(captured) == 1

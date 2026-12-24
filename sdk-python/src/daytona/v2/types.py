@@ -56,6 +56,9 @@ QueryParamValue = Union[QueryParamScalar, List[QueryParamScalar]]
 T = TypeVar("T")
 TransferProgressCallback = Callable[[int, Optional[int]], None]
 
+# The GiB sizing warnings are FutureWarning, not DeprecationWarning: Python's
+# default filters hide DeprecationWarning unless the warning points at
+# ``__main__``, so callers sizing sandboxes from their own modules never saw it.
 RESOURCES_GIB_DEPRECATION: Final[str] = (
     "Resources memory, memory_max, disk and disk_max are GiB and deprecated; "
     "use memory_mib, memory_max_mib, disk_mib and disk_max_mib (MiB). "
@@ -514,7 +517,7 @@ class Resources:
 
     def __post_init__(self) -> None:
         if any(value is not None for value in (self.memory, self.memory_max, self.disk, self.disk_max)):
-            warnings.warn(RESOURCES_GIB_DEPRECATION, DeprecationWarning, stacklevel=3)
+            warnings.warn(RESOURCES_GIB_DEPRECATION, FutureWarning, stacklevel=3)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -539,7 +542,7 @@ class MacosResources:
 
     def __post_init__(self) -> None:
         if self.memory is not None or self.disk is not None:
-            warnings.warn(MACOS_RESOURCES_GIB_DEPRECATION, DeprecationWarning, stacklevel=3)
+            warnings.warn(MACOS_RESOURCES_GIB_DEPRECATION, FutureWarning, stacklevel=3)
 
 
 @dataclass(frozen=True, kw_only=True)

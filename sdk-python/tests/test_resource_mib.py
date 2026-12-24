@@ -140,7 +140,7 @@ async def test_both_units_must_agree_for_each_axis(
     field: str, agree: bool, respx_mock: respx.MockRouter
 ) -> None:
     # Given legacy GiB and new MiB for one axis.
-    with pytest.warns(DeprecationWarning):
+    with pytest.warns(FutureWarning):
         resources = replace(Resources(), **{field: 1.5, f"{field}_mib": 1536 if agree else 1537})
     posted = respx_mock.post(f"{BASE}/sandboxes").respond(200, json={"id": "sbx", "status": "running"})
     # When creating with both units.
@@ -163,7 +163,7 @@ async def test_both_units_must_agree_for_each_axis(
 @pytest.mark.parametrize("agree", [True, False])
 async def test_macos_units_must_agree(field: str, agree: bool, respx_mock: respx.MockRouter) -> None:
     # Given a valid GiB size plus its MiB equivalent, or a conflicting size.
-    with pytest.warns(DeprecationWarning):
+    with pytest.warns(FutureWarning):
         resources = replace(MacosResources(), **{field: 100.5, f"{field}_mib": 102912 if agree else 102913})
     posted = respx_mock.post(f"{BASE}/sandboxes/macos").respond(200, json={"id": "mac", "status": "running"})
     # When creating with both units.
@@ -192,7 +192,7 @@ def test_each_axis_accepts_inclusive_int32_bounds(field: str, value: int) -> Non
 
 def test_axes_can_mix_units_independently() -> None:
     # Given MiB memory and legacy GiB disk.
-    with pytest.warns(DeprecationWarning):
+    with pytest.warns(FutureWarning):
         resources = Resources(memory_mib=1537, disk=2.5)
     # When serializing a create.
     body = _create_body({"route": "linux", "source_kind": "image", "resources": resources})
@@ -203,7 +203,7 @@ def test_axes_can_mix_units_independently() -> None:
 @pytest.mark.parametrize("field", ["memory", "memory_max", "disk", "disk_max"])
 def test_legacy_validation_runs_when_both_units_are_supplied(field: str) -> None:
     # Given invalid legacy GiB alongside valid MiB.
-    with pytest.warns(DeprecationWarning):
+    with pytest.warns(FutureWarning):
         resources = replace(Resources(), **{field: 1.0001, f"{field}_mib": 1024})
     # When serializing, legacy validation must run before unit agreement.
     with pytest.raises(BadRequestError, match=f"resources.{field} must be a GiB value"):
@@ -241,7 +241,7 @@ async def test_gib_only_size_is_reported_as_deprecated(
     )
     path = {"create": "/sandboxes", "build": "/sandboxes", "gpu": "/sandboxes/gpu"}[route]
     posted = respx_mock.post(f"{BASE}{path}").respond(200, json={"id": "sbx", "status": "running"})
-    with pytest.warns(DeprecationWarning):
+    with pytest.warns(FutureWarning):
         resources = replace(Resources(), **{field: 2})
 
     # When creating.
@@ -267,7 +267,7 @@ async def test_macos_gib_only_size_is_reported_as_deprecated(
     # Given a macOS size in MiB, in GiB alone, or in both units.
     posted = respx_mock.post(f"{BASE}/sandboxes/macos").respond(200, json={"id": "mac", "status": "running"})
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
+        warnings.simplefilter("ignore", FutureWarning)
         resources = MacosResources(**kwargs)
 
     # When creating.
