@@ -498,10 +498,13 @@ def _evaluate(predicate: _Predicate, outcome: Union[WaitOutcome, SandboxState], 
 
 
 def _queue_timed_out(predicate: _Predicate, outcome: WaitOutcome) -> bool:
-    """Whether a fenced wake ended because no runner took it in time."""
+    """Whether a fenced wake ended because no runner took it in time: only an
+    observation that says its start is no longer pending (``start_pending``
+    false) settles the wake that way."""
     return (
         predicate.wake_version is not None
         and outcome.raw_state in _WAKE_RESTING
+        and outcome.start_pending is False
         and (outcome.last_error == "QUEUE_TIMEOUT" or outcome.cause == "start_timed_out")
     )
 

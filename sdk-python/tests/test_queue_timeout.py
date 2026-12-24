@@ -12,6 +12,7 @@ in ``sandbox_wake_test.go``, ``sandbox_wake_events_test.go`` and
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import contextlib
 import copy
 import json
@@ -1175,6 +1176,40 @@ async def test_a_failed_or_omitting_batch_wait_is_followed_by_a_plain_read(verb:
         await hub._close_hub()
 
     assert [spec.path for spec in _gets(api)] == ["/sandboxes/batch-wait", "/sandboxes/sbx"]
+
+
+@pytest.mark.parametrize(
+    ("pending", "queue_timeout"),
+    [("absent", False), (None, False), (False, True)],
+    ids=["start-pending-absent", "start-pending-null", "start-pending-false"],
+)
+async def test_only_a_settled_start_raises_queue_timeout(pending: object, queue_timeout: bool) -> None:
+    # Given a fenced resume accepted at version 5, and a read at version 6
+    # that shows it stopped with last_error QUEUE_TIMEOUT.
+    hub = _events_off_hub()
+    read = _detail("stopped", version=6, last_error="QUEUE_TIMEOUT")
+    if pending != "absent":
+        read["start_pending"] = pending
+    api = _Api({"id": "sbx", "status": "assigned", "version": 5, "start_pending": True}, reads=[read])
+    try:
+        with pytest.raises(SandboxTerminalStateError) as raised:
+            await _sandbox(api, hub, state="paused").resume(timeout=30)
+    finally:
+        await hub._close_hub()
+
+    # Then only a read that says the start is no longer pending is a queue
+    # timeout; the others end the resume as its own failure state.
+    assert isinstance(raised.value, QueueTimeoutError) is queue_timeout
+    assert raised.value.raw_state == "stopped"
+
+
+def test_a_start_timed_out_cause_without_a_settled_start_is_no_queue_timeout() -> None:
+    fenced = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"stopped"}), wake_version=5)
+    frame = WaitOutcome("stopped", "stopped", version=6, cause="start_timed_out")
+
+    assert type(_terminal_error("sbx", fenced, frame)) is SandboxTerminalStateError
+    settled = dataclasses.replace(frame, start_pending=False)
+    assert isinstance(_terminal_error("sbx", fenced, settled), QueueTimeoutError)
 
 
 class _SharedApi(_Api):
