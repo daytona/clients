@@ -200,10 +200,10 @@ const ENDPOINT_VARS = ['DAYTONA_API_URL', 'DAYTONA_SERVER_URL'] as const
 
 /**
  * Whether a text names an endpoint variable where some dotenv loader could read it as an
- * assignment. The name is matched in any letter case, because environment variable names
- * are case-insensitive on Windows. It must be followed by any whitespace and then `=`, `:`
- * and whitespace, or a NUL character, and it must start a line: only whitespace and `=`
- * may stand between it and the start of a line, with an optional `export` and whitespace.
+ * assignment: the name, in any letter case and not preceded by a character that can be part
+ * of a key (`[\w.-]`), followed by any whitespace and then `=`, `:` and whitespace, or a NUL
+ * character. The name is matched in any letter case because environment variable names are
+ * case-insensitive on Windows.
  *
  * The loaders disagree with each other, so this bounds all of them rather than copying any
  * one grammar:
@@ -217,56 +217,32 @@ const ENDPOINT_VARS = ['DAYTONA_API_URL', 'DAYTONA_SERVER_URL'] as const
  *   an `=` with nothing before it carries on reading on the same line, and takes everything
  *   before the `=` as the name, which the environment then cuts at the first NUL character;
  * - Node 20.6 to 20.11 reads every line on its own, so a line inside a multi-line quoted
- *   value is an assignment there;
+ *   value is an assignment there, and Node 20.12, 21.7 and 22.0 take an assignment from
+ *   anywhere in the text, after a `#` or another word included;
  * - quoted values end in different places: `OTHER: "a` followed by an assignment line opens
  *   a value that swallows that line for `dotenv` and Bun, while recent Node ignores the
  *   colon line and sets the variable on the next one.
  *
- * So a line that starts with the name is reported even inside what looks like a quoted
- * value. A refused construction is recoverable by passing `apiUrl`; an endpoint taken from
+ * So the name is reported in comments and inside values too, whatever the running runtime:
+ * the file may have been loaded by another process on another runtime before this one
+ * started. A refused construction is recoverable by passing `apiUrl`; an endpoint taken from
  * the file without notice is not.
  *
- * Node 20.12, 21.7 and 22.0 read an assignment from anywhere in the text, after a `#` or
- * another word included. When this process runs on one of those versions, `anywhere` drops
- * the start-of-line condition; no other loader reads those places.
- *
- * The scan starts from each occurrence of a name and looks outwards over the runs next to
+ * The scan starts from each occurrence of a name and looks only at the whitespace run after
  * it, so its cost stays linear in the size of the file.
  */
-function namesEndpointAssignment(text: string, anywhere: boolean): boolean {
+function namesEndpointAssignment(text: string): boolean {
   const names = new RegExp(ENDPOINT_VARS.join('|'), 'gi')
   for (let match = names.exec(text); match; match = names.exec(text)) {
     const start = match.index
     if (start > 0 && KEY_CHARACTER.test(text[start - 1])) continue
-    if (!assignsAfter(text, start + match[0].length)) continue
-    if (anywhere || startsLineBefore(text, start)) return true
-    let exportEnd = start
-    while (exportEnd > 0 && WHITESPACE.test(text[exportEnd - 1])) exportEnd--
-    const exportStart = exportEnd - 'export'.length
-    if (exportEnd < start && exportStart >= 0 && text.slice(exportStart, exportEnd) === 'export') {
-      if (startsLineBefore(text, exportStart)) return true
-    }
+    if (assignsAfter(text, start + match[0].length)) return true
   }
   return false
 }
 
 const KEY_CHARACTER = /[\w.-]/
 const WHITESPACE = /\s/
-const LINE_TERMINATOR = /[\n\r\u2028\u2029]/
-
-/**
- * Whether only whitespace and `=` stand between the start of a line and `position`. Line
- * terminators are whitespace too, so it is enough that the run reaches the start of the
- * text or holds a line terminator.
- */
-function startsLineBefore(text: string, position: number): boolean {
-  let i = position
-  while (i > 0 && (text[i - 1] === '=' || WHITESPACE.test(text[i - 1]))) {
-    if (LINE_TERMINATOR.test(text[i - 1])) return true
-    i--
-  }
-  return i === 0
-}
 
 /** Whether `=`, `:` and whitespace, or a NUL character follow `position` and any whitespace. */
 function assignsAfter(text: string, position: number): boolean {
@@ -274,19 +250,6 @@ function assignsAfter(text: string, position: number): boolean {
   while (i < text.length && WHITESPACE.test(text[i])) i++
   const next = text[i]
   return next === '=' || next === '\0' || (next === ':' && i + 1 < text.length && WHITESPACE.test(text[i + 1]))
-}
-
-/**
- * Whether this process runs on a Node release whose `--env-file` reads an assignment from
- * anywhere in the text: 20.12, 21.7 and later 21 releases, and 22.0.
- */
-function nodeReadsAssignmentsAnywhere(nodeVersion: string | undefined): boolean {
-  const [major, minor] = (nodeVersion ?? '').split('.').map(Number)
-  return (major === 20 && minor === 12) || (major === 21 && minor >= 7) || (major === 22 && minor === 0)
-}
-
-function runningNodeVersion(): string | undefined {
-  return RUNTIME === Runtime.NODE ? process.versions?.node : undefined
 }
 
 /** The contents of a file as `fs.readFileSync` returns them without an encoding. */
@@ -324,17 +287,9 @@ function dotenvTextViews(bytes: DotenvBytes): string[] {
   return [bytes.toString('utf8'), ...decoded, perByte, perByte.replace(/\r/g, '')]
 }
 
-/**
- * Whether the raw contents of a dotenv file could set an endpoint variable in any loader.
- * `nodeVersion` is the Node release whose own `--env-file` loader may have read the file:
- * the running one, or none under Bun.
- */
-export function dotenvContentDefinesEndpoint(
-  bytes: DotenvBytes,
-  nodeVersion: string | undefined = runningNodeVersion(),
-): boolean {
-  const anywhere = nodeReadsAssignmentsAnywhere(nodeVersion)
-  return dotenvTextViews(bytes).some((text) => namesEndpointAssignment(text, anywhere))
+/** Whether the raw contents of a dotenv file could set an endpoint variable in any loader. */
+export function dotenvContentDefinesEndpoint(bytes: DotenvBytes): boolean {
+  return dotenvTextViews(bytes).some((text) => namesEndpointAssignment(text))
 }
 
 /**

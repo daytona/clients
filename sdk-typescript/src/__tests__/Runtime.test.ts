@@ -299,6 +299,11 @@ describe('dotenv endpoint detection', () => {
       ['a line inside a multiline backtick value', 'FOO=`one\nDAYTONA_API_URL=unused\nthree`\n'],
       // Bun, dotenv: a lone carriage return ends a line
       ['a line after a lone carriage return', 'FOO=bar\rDAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      // Node --env-file 20.12, 21.7 and 22.0 take an assignment from anywhere in the text;
+      // reported on every runtime, since another process may have loaded the file
+      ['a commented-out assignment', '# DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      ['an indented comment', '   # DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      ['a word before the name', 'see DAYTONA_SERVER_URL=https://elsewhere.invalid/api\n'],
       // Node --env-file: the name ends at the first NUL character
       ['a NUL character between the name and =', 'DAYTONA_API_URL\0=https://elsewhere.invalid/api\n'],
       ['a NUL character and more text before =', 'DAYTONA_API_URL\0junk=https://elsewhere.invalid/api\n'],
@@ -388,21 +393,6 @@ describe('dotenv endpoint detection', () => {
 
       expect(dotenvContentDefinesEndpoint(blankLines)).toBe(false)
       expect(dotenvContentDefinesEndpoint(blanksAfterNames)).toBe(false)
-    })
-
-    it.each([
-      ['a commented-out assignment', '# DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
-      ['an indented comment', '   # DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
-      ['a word before the name', 'see DAYTONA_SERVER_URL=https://elsewhere.invalid/api\n'],
-    ])('reports %s only on a Node release whose --env-file reads it', (_label, contents) => {
-      const bytes = Buffer.from(contents)
-
-      for (const readsAnywhere of ['20.12.0', '20.12.2', '21.7.0', '21.7.3', '22.0.0']) {
-        expect([readsAnywhere, dotenvContentDefinesEndpoint(bytes, readsAnywhere)]).toEqual([readsAnywhere, true])
-      }
-      for (const readsLines of [undefined, '20.11.1', '20.13.0', '21.6.2', '22.1.0', '22.12.0', '24.12.0']) {
-        expect([readsLines, dotenvContentDefinesEndpoint(bytes, readsLines)]).toEqual([readsLines, false])
-      }
     })
 
     it('reports a file too large to scan without reading it', () => {

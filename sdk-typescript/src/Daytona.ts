@@ -441,8 +441,8 @@ export class Daytona implements AsyncDisposable {
           `The Daytona API endpoint is ambiguous: a dotenv loader may read the file \`${dotenvFile}\`` +
             ` as setting DAYTONA_API_URL or DAYTONA_SERVER_URL, and an endpoint variable is present in` +
             ` the process environment, so the endpoint cannot be attributed to you. Pass \`apiUrl\` to` +
-            ` the Daytona constructor to say which endpoint you mean, or remove those variable names` +
-            ` from \`${dotenvFile}\`.`,
+            ` the Daytona constructor to say which endpoint you mean, or remove those variable names,` +
+            ` commented-out lines included, from \`${dotenvFile}\`.`,
         )
       }
     }
