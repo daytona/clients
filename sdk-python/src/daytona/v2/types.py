@@ -45,6 +45,18 @@ MacReservationEndReason = Literal[
 # ``explicit``: bought by ``reservations.create()`` or a macOS create with
 # ``reservation="new"``; ``auto``: bought by the organization's auto-reserve.
 MacReservationOrigin = Literal["explicit", "auto", "unknown"]
+# A create option that needs support from the reservation's Mac.
+MacReservationFeature = Literal[
+    "network_policy",
+    "outbound_proxy",
+    "outbound_proxy_credentials",
+    "outbound_proxy_identity",
+    "passthrough_domains",
+    "identity_tokens",
+    "identity_fetch",
+    "ca_certificates",
+    "unknown",
+]
 # How a macOS sandbox resumed, as reported by the API.
 MacBootMode = str
 
@@ -992,6 +1004,27 @@ class MacCatalog:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class MacReservationSoftware:
+    """The software on a reservation's Mac, as the Mac last reported it.
+
+    ``version`` is the Daytona release the software belongs to; builds between
+    two releases report the same version, and ``build_sha`` tells them apart.
+    Each is ``None`` when the Mac did not report it.
+    """
+
+    #: The create options this Mac supports. A create that names the reservation
+    #: and uses one that is not listed is refused. A listed option does not mean
+    #: that the Mac can take another sandbox now.
+    features: tuple[MacReservationFeature, ...]
+    #: The options as the API sent them, in the same order; an entry this
+    #: release does not know reads ``unknown`` in ``features``.
+    raw_features: tuple[str, ...]
+    version: Optional[str] = None
+    build_sha: Optional[str] = None
+    built_at: Optional[datetime] = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MacReservation:
     id: str
     org_id: str
@@ -1027,6 +1060,12 @@ class MacReservation:
     #: automatic renewal adds one term of this length. ``None`` for a
     #: reservation bought with periods.
     term_days: Optional[int] = None
+    #: The software on the reservation's Mac and the create options it
+    #: supports, which can differ between the Macs of one organization.
+    #: ``None`` unless the reservation is active and its Mac online, or when
+    #: the API does not report it. A Mac that has just stopped reporting can
+    #: still show its last report.
+    software: Optional[MacReservationSoftware] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

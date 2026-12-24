@@ -5,6 +5,7 @@
 
 import type {
   MacReservationEndReason as END_REASONS,
+  MacReservationFeature as FEATURES,
   MacReservationOrigin as ORIGINS,
   MacReservationStatus as STATUSES,
 } from './gen/api-enums.js'
@@ -78,6 +79,28 @@ export type MacReservationStatus = (typeof STATUSES)[number] | 'unknown'
 export type MacReservationEndReason = (typeof END_REASONS)[number] | 'unknown'
 /** How the reservation was bought: explicitly or by auto-reserve. */
 export type MacReservationOrigin = (typeof ORIGINS)[number] | 'unknown'
+/** A create option that needs support from the reservation's Mac. */
+export type MacReservationFeature = (typeof FEATURES)[number] | 'unknown'
+
+/** The software on a reservation's Mac, as the Mac last reported it. */
+export interface MacReservationSoftware {
+  /**
+   * The Daytona release the Mac's software belongs to. Builds between two releases report the same version; `buildSha`
+   * tells them apart. Absent when the Mac did not report one.
+   */
+  readonly version?: string
+  /** The build identifier of the Mac's software. Absent when the Mac did not report one. */
+  readonly buildSha?: string
+  /** When the Mac's software was built, an RFC 3339 string. Absent when unknown. */
+  readonly builtAt?: string
+  /**
+   * The create options this Mac supports. A create that names the reservation and uses one that is not listed is
+   * refused. A listed option does not mean that the Mac can take another sandbox now.
+   */
+  readonly features: readonly MacReservationFeature[]
+  /** The options as the API sent them, in the same order; one this release does not know reads `unknown` in `features`. */
+  readonly rawFeatures: readonly string[]
+}
 
 /** A dedicated-Mac reservation. Timestamps are RFC 3339 strings. */
 export interface MacReservation {
@@ -115,6 +138,12 @@ export interface MacReservation {
    * bought with periods.
    */
   readonly termDays?: number
+  /**
+   * The software on the reservation's Mac and the create options it supports, which can differ between the Macs of one
+   * organization. Absent unless the reservation is active and its Mac online, or when the API does not report it. A Mac
+   * that has just stopped reporting can still show its last report.
+   */
+  readonly software?: MacReservationSoftware
 }
 
 /** Reservations created by one bulk purchase. */

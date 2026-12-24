@@ -1395,7 +1395,14 @@ reservation in the region instead raises `NO_ACTIVE_RESERVATION`. A start, `fork
 the sandbox's disk is not ready yet; retry later. Reservations report `model`,
 `capacity`, `resources_used`, `origin` (`explicit` or `auto`), `auto_renew`
 and `renewal_error`; `reservations.update(id, auto_renew=...)` changes renewal
-on a live reservation.
+on a live reservation. `software` tells the `version`, `build_sha` and `built_at`
+of the software on the reservation's Mac, and in `features` the create options
+that Mac supports (`network_policy`, `ca_certificates` and others), which can
+differ between your Macs. A create that names the reservation and uses an option
+that is not listed is refused. An option this release does not know reads
+`unknown` there and keeps its name in `raw_features`. `software` is `None` unless
+the reservation is active and its Mac online, or when the API does not report it.
+A Mac that has just stopped reporting can still show its last report.
 An organization over its Mac reservation limit, after a plan downgrade for
 example, keeps every Mac until the end of the period it paid for, but the
 reservations above the limit do not renew: their `auto_renew` turns off and they

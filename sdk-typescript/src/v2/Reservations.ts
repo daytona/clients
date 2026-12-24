@@ -11,11 +11,11 @@ import type { AxiosInstance } from 'axios'
 import { credentialSafeDiagnostics } from '../diagnostics.js'
 import { assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
-import type { CreateReservationOptions, CreateReservationsBulkOptions, ListReservationsOptions, MacReservation, MacReservationBatch, RenewReservationOptions, UpdateReservationOptions } from './macTypes.js'
+import type { CreateReservationOptions, CreateReservationsBulkOptions, ListReservationsOptions, MacReservation, MacReservationBatch, MacReservationSoftware, RenewReservationOptions, UpdateReservationOptions } from './macTypes.js'
 import type { ListResult } from './types.js'
 import type * as api from './gen/api-types.js'
 import { randomIdempotencyKey } from './http.js'
-import { MacReservationEndReason as END_REASONS, MacReservationOrigin as ORIGINS, MacReservationStatus as STATUSES } from './gen/api-enums.js'
+import { MacReservationEndReason as END_REASONS, MacReservationFeature as FEATURES, MacReservationOrigin as ORIGINS, MacReservationStatus as STATUSES } from './gen/api-enums.js'
 import { knownOrUnknown } from './knownValue.js'
 import { mapMacResources } from './macMappers.js'
 import { assertKnownOptions, assertOptionsObject, badRequest, idempotencyKeyText, optionKeys, snapshotOptions } from './options.js'
@@ -95,7 +95,18 @@ function reservation(wire: api.MacReservation): MacReservation {
     origin: knownOrUnknown(value.origin, ORIGINS),
     rawOrigin: value.origin,
     termDays: value.term_days ?? undefined,
+    software: value.software == null ? undefined : reservationSoftware(value.software),
   })
+}
+
+function reservationSoftware(value: api.MacReservationSoftware): MacReservationSoftware {
+  return {
+    version: value.version ?? undefined,
+    buildSha: value.build_sha ?? undefined,
+    builtAt: value.built_at ?? undefined,
+    features: value.features.map((feature) => knownOrUnknown(feature, FEATURES)),
+    rawFeatures: [...value.features],
+  }
 }
 
 /**

@@ -1907,6 +1907,7 @@ export type VolumeType = (typeof API_VOLUME_TYPES)[number] | 'unknown'
 export type {
   MacResources, MacModel, MacPrice, MacTermPrice, MacCatalogModel, MacCatalogRegion, MacCatalog,
   MacReservation, MacReservationStatus, MacReservationEndReason, MacReservationOrigin,
+  MacReservationFeature, MacReservationSoftware,
   MacReservationBatch, ListReservationsOptions, CreateReservationOptions,
   CreateReservationsBulkOptions, RenewReservationOptions, UpdateReservationOptions,
 } from './macTypes.js'
