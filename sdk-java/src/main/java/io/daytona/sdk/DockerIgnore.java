@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -83,12 +84,14 @@ final class DockerIgnore {
     private static final byte[] UTF8_BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
 
     private final Path contextRoot;
+    private final Path realContextRoot;
     private final List<Rule> rules;
     private final boolean hasExclusions;
     private final boolean onlyPrefixExclusions;
 
     private DockerIgnore(Path contextRoot, List<Rule> rules) {
         this.contextRoot = contextRoot;
+        this.realContextRoot = realPath(contextRoot);
         this.rules = rules;
         boolean exclusions = false;
         boolean onlyPrefix = true;
@@ -328,14 +331,235 @@ final class DockerIgnore {
     /**
      * Returns {@code path} relative to the context root with {@code /} separators, or {@code null}
      * when it lies outside the context.
+     *
+     * <p>Links in the parent directories of {@code path} are resolved first and the result is taken
+     * against the resolved context root, so a path that reaches a file through a linked directory gets
+     * the name the file has in the context. The last element is not resolved: a link is named by
+     * itself.
      */
     String relative(Path path) {
         Path absolute = path.toAbsolutePath().normalize();
-        if (!absolute.startsWith(contextRoot)) {
+        if (absolute.equals(contextRoot)) {
+            return ".";
+        }
+        Path parent = absolute.getParent();
+        Path name = absolute.getFileName();
+        if (parent == null || name == null) {
+            return relativeTo(absolute, contextRoot);
+        }
+        return relativeTo(realPath(parent).resolve(name.toString()), realContextRoot);
+    }
+
+    /**
+     * Every name {@code path} has in the context: the one {@link #relative} returns and the one it
+     * is written with. A source is left out when the rules exclude either name, since Docker sends it
+     * under neither. Empty when {@code path} lies outside the context.
+     */
+    List<String> relatives(Path path) {
+        List<String> names = new ArrayList<>(2);
+        String resolved = relative(path);
+        if (resolved != null) {
+            names.add(resolved);
+        }
+        String written = relativeTo(path.toAbsolutePath().normalize(), contextRoot);
+        if (written != null && !written.equals(resolved)) {
+            names.add(written);
+        }
+        return names;
+    }
+
+    private static String relativeTo(Path absolute, Path root) {
+        String relative;
+        if (absolute.startsWith(root)) {
+            relative = root.relativize(absolute).toString().replace(File.separatorChar, '/');
+        } else {
+            // On a case-insensitive file system the two can name the same directory in different
+            // cases, for example through a link whose target spells the context in another case.
+            relative = relativeBySameFile(absolute, root);
+            if (relative == null) {
+                return null;
+            }
+        }
+        return relative.isEmpty() || relative.equals(".") ? "." : onDiskRelative(root, relative);
+    }
+
+    /**
+     * Finds {@code root} among {@code absolute} and its parent directories by file identity, and
+     * returns {@code absolute} relative to it. {@code absolute} itself is not followed if it is a
+     * link.
+     */
+    static String relativeBySameFile(Path absolute, Path root) {
+        if (!Files.isDirectory(root)) {
             return null;
         }
-        String relative = contextRoot.relativize(absolute).toString().replace(File.separatorChar, '/');
-        return relative.isEmpty() ? "." : relative;
+        if (!Files.isSymbolicLink(absolute) && sameFile(absolute, root, true)) {
+            return ".";
+        }
+        for (Path directory = absolute.getParent(); directory != null; directory = directory.getParent()) {
+            if (sameFile(directory, root, true)) {
+                return directory.relativize(absolute).toString().replace(File.separatorChar, '/');
+            }
+        }
+        return null;
+    }
+
+    /** Reads the device and inode of a file, or {@code null} when the platform reports none. */
+    interface IdentityReader {
+        long[] read(Path path, boolean follow);
+    }
+
+    /** How file identities are read; a test seam. */
+    static IdentityReader identityReader = DockerIgnore::readUnixIdentity;
+
+    // The file ID Windows reports for a file it cannot name by one: all ones.
+    private static final long WINDOWS_NO_FILE_ID = -1L;
+
+    /**
+     * Whether an inode number or Windows file ID names a single file. A file system without them
+     * reports 0, and Windows reports all ones for a file whose ID it cannot give.
+     */
+    static boolean isKnownFileId(long fileId, boolean windows) {
+        return fileId != 0 && !(windows && fileId == WINDOWS_NO_FILE_ID);
+    }
+
+    private static long[] readUnixIdentity(Path path, boolean follow) {
+        LinkOption[] options = follow ? new LinkOption[0] : new LinkOption[] {LinkOption.NOFOLLOW_LINKS};
+        try {
+            Object device = Files.getAttribute(path, "unix:dev", options);
+            Object inode = Files.getAttribute(path, "unix:ino", options);
+            if (device instanceof Long && inode instanceof Long) {
+                return new long[] {(Long) device, (Long) inode};
+            }
+        } catch (IOException | RuntimeException e) {
+            // No unix attribute view (Windows) or the file is gone.
+        }
+        return null;
+    }
+
+    /**
+     * Whether the entry {@code other} may be the one {@code path} opens, for finding the name a
+     * directory lists. Links are compared, not followed. Without usable file IDs on both, two entries
+     * whose names differ only in case count as the same: a name that opens an entry but is not listed
+     * can only be such an alias. Any other pair is compared as {@link #sameFile} does.
+     */
+    static boolean mayBeSameEntry(Path path, Path other, boolean sameCase) {
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS) || !Files.exists(other, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        boolean windows = File.separatorChar == '\\';
+        long[] pathId = identityReader.read(path, false);
+        long[] otherId = identityReader.read(other, false);
+        if (pathId != null && otherId != null
+                && isKnownFileId(pathId[1], windows) && isKnownFileId(otherId[1], windows)) {
+            return pathId[0] == otherId[0] && pathId[1] == otherId[1];
+        }
+        return sameCase || sameFile(path, other, false);
+    }
+
+    /**
+     * Whether two paths are the same file. Their device and inode decide when both name a single
+     * file; otherwise the paths are compared with every link resolved, and two entries of which one
+     * is a link, compared without following it, are never the same.
+     */
+    static boolean sameFile(Path first, Path second, boolean follow) {
+        LinkOption[] options = follow ? new LinkOption[0] : new LinkOption[] {LinkOption.NOFOLLOW_LINKS};
+        BasicFileAttributes firstAttributes;
+        BasicFileAttributes secondAttributes;
+        try {
+            firstAttributes = Files.readAttributes(first, BasicFileAttributes.class, options);
+            secondAttributes = Files.readAttributes(second, BasicFileAttributes.class, options);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+        boolean windows = File.separatorChar == '\\';
+        long[] firstId = identityReader.read(first, follow);
+        long[] secondId = identityReader.read(second, follow);
+        if (firstId != null && secondId != null
+                && isKnownFileId(firstId[1], windows) && isKnownFileId(secondId[1], windows)) {
+            return firstId[0] == secondId[0] && firstId[1] == secondId[1];
+        }
+        if (!follow && (firstAttributes.isSymbolicLink() || secondAttributes.isSymbolicLink())) {
+            return false;
+        }
+        try {
+            return first.toRealPath().equals(second.toRealPath());
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Spells each element of {@code relative} as its directory lists it. On a case-insensitive file
+     * system a path written in another case opens the same file, and the rules must see the name
+     * Docker's walk would. An element that does not exist is left as written.
+     */
+    private static String onDiskRelative(Path root, String relative) {
+        String[] parts = relative.split("/", -1);
+        Path current = root;
+        for (int i = 0; i < parts.length; i++) {
+            parts[i] = listedName(current, parts[i]);
+            current = current.resolve(parts[i]);
+        }
+        return String.join("/", parts);
+    }
+
+    /**
+     * The name {@code directory} lists for its entry {@code name}: {@code name} itself when it is
+     * listed, else the listed entry that is the same file (another case, a Windows short name or
+     * another Unicode form), else {@code name}. Links are compared, not followed.
+     */
+    private static String listedName(Path directory, String name) {
+        Path path = directory.resolve(name);
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS) || !mayBeAlias(directory, name)) {
+            return name;
+        }
+        List<String> entries = new ArrayList<>();
+        try (Stream<Path> list = Files.list(directory)) {
+            list.forEach(entry -> entries.add(entry.getFileName().toString()));
+        } catch (IOException | RuntimeException e) {
+            return name;
+        }
+        if (entries.contains(name)) {
+            return name;
+        }
+        for (boolean sameCase : new boolean[] {true, false}) {
+            for (String entry : entries) {
+                if (entry.equalsIgnoreCase(name) == sameCase && mayBeSameEntry(path, directory.resolve(entry), sameCase)) {
+                    return entry;
+                }
+            }
+        }
+        return name;
+    }
+
+    /**
+     * Whether {@code name} may open an entry {@code directory} lists under another name. That needs a
+     * case-insensitive file system, a Windows short name (which holds a {@code ~}) or a non-ASCII
+     * name; an ASCII name whose other case is not the same entry is the listed name.
+     */
+    private static boolean mayBeAlias(Path directory, String name) {
+        if (name.indexOf('~') >= 0 || !name.chars().allMatch(c -> c < 0x80)) {
+            return true;
+        }
+        if (File.separatorChar == '\\' && (name.endsWith(".") || name.endsWith(" "))) {
+            // Windows drops a trailing dot or space when it opens a name.
+            return true;
+        }
+        StringBuilder swapped = new StringBuilder(name.length());
+        name.chars().forEach(c -> swapped.append(
+                Character.isUpperCase(c) ? Character.toLowerCase((char) c) : Character.toUpperCase((char) c)));
+        if (swapped.toString().equals(name)) {
+            return false;
+        }
+        return mayBeSameEntry(directory.resolve(name), directory.resolve(swapped.toString()), true);
+    }
+
+    private static Path realPath(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException | SecurityException e) {
+            return path.toAbsolutePath().normalize();
+        }
     }
 
     /**
@@ -415,46 +639,75 @@ final class DockerIgnore {
     /**
      * Lists every entry of a source that the rules keep, sorted as {@link Path#compareTo} orders
      * them, which is the order of the unfiltered archive. Symlinks are kept as links and never
-     * followed, and a source outside the context root is not filtered at all.
+     * followed, and a source outside the context root is not filtered at all. A source reached
+     * through a linked directory is matched by the name of what it reaches as well as by its own (see
+     * {@link #relatives}), and left out when either is excluded, as a directory walk leaves out an
+     * excluded entry.
      */
     List<Path> contextEntries(Path source) throws IOException {
-        String relative = relative(source);
-        boolean[] parent = null;
-        if (relative != null && !relative.equals(".")) {
-            // Match the directories above the source as BuildKit's walk from the context root would.
-            String[] parts = relative.split("/", -1);
-            for (int depth = 1; depth < parts.length; depth++) {
-                String ancestor = String.join("/", Arrays.copyOf(parts, depth));
-                boolean[] results = new boolean[rules.size()];
-                boolean excluded = match(ancestor, parent, results);
-                parent = results;
-                if (excluded && !mayIncludeBelow(ancestor)) {
-                    return Collections.emptyList();
+        List<View> views = new ArrayList<>();
+        for (String relative : relatives(source)) {
+            boolean[] parent = null;
+            if (!relative.equals(".")) {
+                // Match the directories above the source as BuildKit's walk from the context root would.
+                String[] parts = relative.split("/", -1);
+                for (int depth = 1; depth < parts.length; depth++) {
+                    String ancestor = String.join("/", Arrays.copyOf(parts, depth));
+                    boolean[] results = new boolean[rules.size()];
+                    boolean excluded = match(ancestor, parent, results);
+                    parent = results;
+                    if (excluded && !mayIncludeBelow(ancestor)) {
+                        return Collections.emptyList();
+                    }
                 }
             }
+            views.add(new View(relative, parent));
         }
         Set<Path> entries = new HashSet<>();
-        walk(source, relative, parent, Collections.emptyList(), entries);
+        walk(source, views, Collections.emptyList(), entries);
         List<Path> sorted = new ArrayList<>(entries);
         Collections.sort(sorted);
         return sorted;
     }
 
-    private void walk(Path path, String relative, boolean[] parent, List<Path> pending, Set<Path> entries)
-            throws IOException {
+    /**
+     * A context-relative name of an entry and, per rule, whether it matched the entry's parent
+     * directory ({@code null} at the context root).
+     */
+    private static final class View {
+        final String relative;
+        final boolean[] parent;
+
+        View(String relative, boolean[] parent) {
+            this.relative = relative;
+            this.parent = parent;
+        }
+    }
+
+    private void walk(Path path, List<View> views, List<Path> pending, Set<Path> entries) throws IOException {
         if (!isContextFileType(path)) {
             return;
         }
         boolean isDir = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
+        // An entry is kept only when the rules keep it under each of its names.
         boolean excluded = false;
-        boolean[] results = null;
-        if (relative != null && !relative.equals(".")) {
-            results = new boolean[rules.size()];
-            excluded = match(relative, parent, results);
+        boolean mayIncludeBelow = true;
+        List<View> childViews = new ArrayList<>(views.size());
+        for (View view : views) {
+            if (view.relative.equals(".")) {
+                childViews.add(new View(".", null));
+                continue;
+            }
+            boolean[] results = new boolean[rules.size()];
+            if (match(view.relative, view.parent, results)) {
+                excluded = true;
+                mayIncludeBelow = mayIncludeBelow && mayIncludeBelow(view.relative);
+            }
+            childViews.add(new View(view.relative, results));
         }
         List<Path> childPending;
         if (excluded) {
-            if (!isDir || !mayIncludeBelow(relative)) {
+            if (!isDir || !mayIncludeBelow) {
                 return;
             }
             // An excluded directory is archived only if something below it is re-included.
@@ -475,8 +728,12 @@ final class DockerIgnore {
         Collections.sort(children);
         for (Path child : children) {
             String name = child.getFileName().toString();
-            String childRelative = relative == null ? null : relative.equals(".") ? name : relative + "/" + name;
-            walk(child, childRelative, results, childPending, entries);
+            List<View> grandchildViews = new ArrayList<>(childViews.size());
+            for (View view : childViews) {
+                String relative = view.relative.equals(".") ? name : view.relative + "/" + name;
+                grandchildViews.add(new View(relative, view.parent));
+            }
+            walk(child, grandchildViews, childPending, entries);
         }
     }
 }

@@ -18,6 +18,7 @@ import toml
 from pydantic import BaseModel, PrivateAttr
 
 from .._sync.object_storage import ObjectStorage
+from .._utils.dockerignore import is_within_by_same_file
 from .errors import DaytonaNotFoundError, DaytonaValidationError
 
 SupportedPythonSeries = Literal["3.9", "3.10", "3.11", "3.12", "3.13"]
@@ -392,7 +393,10 @@ class Image(BaseModel):
         Args:
             *dockerfile_commands: The commands to add to the Dockerfile.
             context_dir: Path | str | None: The path to the context directory. Files excluded by its
-                ``.dockerignore`` are not uploaded.
+                ``.dockerignore`` are not uploaded. A COPY source reached through a linked
+                directory is matched by the path it resolves to in the context as well. When the
+                rules exclude it, it is left out without an error, just as excluded entries of a
+                directory are left out.
             strict_context: bool: When True, a COPY source that resolves outside context_dir is
                 rejected instead of read. Requires context_dir, so that the boundary is explicit
                 rather than taken from the working directory. Sources that legitimately live
@@ -447,7 +451,9 @@ class Image(BaseModel):
 
         The Dockerfile's directory is the build context. Like Docker, files excluded by
         ``<Dockerfile name>.dockerignore`` next to the Dockerfile, or else by ``.dockerignore`` in
-        the context, are not uploaded.
+        the context, are not uploaded. A COPY source reached through a linked directory is matched
+        by the path it resolves to in the context as well. When the rules exclude it, it is left out
+        without an error, just as excluded entries of a directory are left out.
 
         Args:
             path: str | Path: The path to the Dockerfile.
@@ -660,10 +666,12 @@ class Image(BaseModel):
         resolved = os.path.realpath(candidate)
         try:
             relative = os.path.relpath(resolved, real_root)
-        except ValueError as error:  # different drives on Windows
-            raise DaytonaValidationError(f"forbidden path outside the build context: {resolved}") from error
+        except ValueError:  # different drives on Windows
+            relative = os.pardir
 
-        if relative == os.pardir or relative.startswith(os.pardir + os.sep):
+        outside = relative == os.pardir or relative.startswith(os.pardir + os.sep)
+        # A case-insensitive file system may spell the context in another case in the two paths.
+        if outside and not is_within_by_same_file(resolved, real_root):
             raise DaytonaValidationError(f"forbidden path outside the build context: {resolved}")
 
     @staticmethod

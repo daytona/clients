@@ -260,7 +260,7 @@ func init() {
 	CreateCmd.Flags().Int32Var(&queueTimeoutFlag, "queue-timeout", 0, "Minutes to wait for runner assignment before the sandbox creation is cancelled (omit to use the organization default)")
 	CreateCmd.Flags().StringArrayVarP(&volumesFlag, "volume", "v", []string{}, "Volumes to mount (format: VOLUME_ID_OR_NAME:MOUNT_PATH)")
 	CreateCmd.Flags().StringVarP(&dockerfileFlag, "dockerfile", "f", "", "Path to Dockerfile for Sandbox snapshot")
-	CreateCmd.Flags().StringArrayVarP(&contextFlag, "context", "c", []string{}, "Files or directories to include in the build context (can be specified multiple times)")
+	CreateCmd.Flags().StringArrayVarP(&contextFlag, "context", "c", []string{}, "Files or directories to include in the build context (can be specified multiple times). Files and directories inside the Dockerfile's directory are filtered by <Dockerfile>.dockerignore, or when it does not exist by the .dockerignore next to the Dockerfile. A directory is also filtered by its own .dockerignore, except the Dockerfile's directory when <Dockerfile>.dockerignore exists. A directory outside the Dockerfile's directory is filtered by its own .dockerignore only, and a file outside it is not filtered")
 	CreateCmd.Flags().BoolVar(&networkBlockAllFlag, "network-block-all", false, "Whether to block all network access for the sandbox")
 	CreateCmd.Flags().BoolVar(&kvmFlag, "kvm", false, "Expose KVM (/dev/kvm) inside the sandbox via nested virtualization. linux-vm snapshots only. Requires the sandbox_kvm feature for the organization.")
 	CreateCmd.Flags().StringVar(&networkAllowListFlag, "network-allow-list", "", "Comma-separated list of allowed CIDR network addresses for the sandbox")

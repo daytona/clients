@@ -26,7 +26,7 @@ import { DaytonaInvalidArgumentError } from '../errors/DaytonaError'
 /** The `fs` functions the build context filter uses. */
 export type DockerIgnoreFs = Pick<
   typeof NodeFs,
-  'existsSync' | 'statSync' | 'lstatSync' | 'readFileSync' | 'readdirSync' | 'readlinkSync'
+  'existsSync' | 'statSync' | 'lstatSync' | 'readFileSync' | 'readdirSync' | 'readlinkSync' | 'realpathSync'
 >
 
 // Regexp metacharacters Docker escapes so that they match literally. Its escape table is meant to
@@ -477,6 +477,7 @@ export class DockerIgnore {
   constructor(
     readonly contextRoot: string,
     private readonly patterns: readonly Pattern[],
+    private readonly realContextRoot: string = contextRoot,
   ) {
     const exclusions = patterns.filter((pattern) => pattern.exclusion)
     this.hasExclusions = exclusions.length > 0
@@ -495,14 +496,42 @@ export class DockerIgnore {
     }
     const patterns = parseDockerIgnore(fs.readFileSync(dockerignorePath, 'utf8'), dockerignorePath)
     if (patterns.length === 0) return undefined
-    return new DockerIgnore(pathe.dirname(pathe.resolve(dockerignorePath)), patterns)
+    const contextRoot = pathe.dirname(pathe.resolve(dockerignorePath))
+    return new DockerIgnore(contextRoot, patterns, realPath(fs, contextRoot))
   }
 
-  /** Return `path` relative to the context root, or `undefined` if it lies outside it. */
-  relative(path: string): string | undefined {
-    const relative = pathe.relative(this.contextRoot, pathe.resolve(path))
-    if (pathe.isAbsolute(relative) || relative === '..' || relative.startsWith('../')) return undefined
-    return relative || '.'
+  /**
+   * Return `path` relative to the context root, or `undefined` if it lies outside it.
+   *
+   * Links in the parent directories of `path` are resolved first and the result is taken against
+   * the resolved context root, so a path that reaches a file through a linked directory gets the
+   * name the file has in the context. The last element is not resolved: a link is named by itself.
+   */
+  relative(
+    path: string,
+    fs?: Pick<DockerIgnoreFs, 'realpathSync' | 'lstatSync' | 'statSync' | 'readdirSync'>,
+  ): string | undefined {
+    const absolute = pathe.resolve(path)
+    if (!fs) return relativeTo(absolute, this.contextRoot)
+    if (absolute === this.contextRoot) return '.'
+    return relativeTo(
+      pathe.join(realPath(fs, pathe.dirname(absolute)), pathe.basename(absolute)),
+      this.realContextRoot,
+      fs,
+    )
+  }
+
+  /**
+   * Every name `path` has in the context: the one `relative` returns with links resolved and the one
+   * it is written with. A source is left out when the rules exclude either name, since Docker sends
+   * it under neither. Empty when `path` lies outside the context.
+   */
+  relatives(
+    fs: Pick<DockerIgnoreFs, 'realpathSync' | 'lstatSync' | 'statSync' | 'readdirSync'>,
+    path: string,
+  ): string[] {
+    const names = [this.relative(path, fs), relativeTo(pathe.resolve(path), this.contextRoot, fs)]
+    return [...new Set(names.filter((name): name is string => name !== undefined))]
   }
 
   /**
@@ -553,6 +582,194 @@ export class DockerIgnore {
   }
 }
 
+type ListingFs = Pick<DockerIgnoreFs, 'lstatSync' | 'statSync' | 'readdirSync' | 'realpathSync'>
+
+function relativeTo(absolute: string, root: string, fs?: ListingFs): string | undefined {
+  let relative: string | undefined = pathe.relative(root, absolute)
+  if (pathe.isAbsolute(relative) || relative === '..' || relative.startsWith('../')) {
+    // On a case-insensitive file system the two can name the same directory in different cases, for
+    // example through a link whose target spells the context in another case.
+    relative = fs ? relativeBySameFile(fs, absolute, root) : undefined
+    if (relative === undefined) return undefined
+  }
+  if (!relative || relative === '.') return '.'
+  return fs ? onDiskRelative(fs, root, relative) : relative
+}
+
+// The file ID Windows reports for a file it cannot name by one.
+const WINDOWS_NO_FILE_ID = 0xffff_ffff_ffff_ffffn
+
+/**
+ * Whether an inode number or Windows file ID names a single file. A file system without them reports
+ * 0, and Windows reports all ones for a file whose ID it cannot give.
+ */
+export function isKnownFileId(fileId: bigint, windows = process.platform === 'win32'): boolean {
+  return fileId !== 0n && !(windows && fileId === WINDOWS_NO_FILE_ID)
+}
+
+/**
+ * Whether two paths are the same file. Their device and inode decide when both name a single file;
+ * otherwise the paths are compared with every link resolved, and two entries of which one is a link,
+ * compared without following it, are never the same.
+ */
+function sameFile(fs: ListingFs, first: string, second: string, follow = true): boolean {
+  let a, b
+  try {
+    a = follow ? fs.statSync(first, { bigint: true }) : fs.lstatSync(first, { bigint: true })
+    b = follow ? fs.statSync(second, { bigint: true }) : fs.lstatSync(second, { bigint: true })
+  } catch {
+    return false
+  }
+  if (!a || !b) return false
+  if (isKnownFileId(a.ino) && isKnownFileId(b.ino)) return a.dev === b.dev && a.ino === b.ino
+  if (!follow && (a.isSymbolicLink() || b.isSymbolicLink())) return false
+  try {
+    return canonicalPath(fs, first) === canonicalPath(fs, second)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The path with every link resolved, spelled as the file system names it where the platform can say:
+ * the native realpath gives the long name, its case and no trailing dot or space on Windows, which the
+ * JavaScript one keeps as given. Both sides of a comparison use the same one.
+ */
+function canonicalPath(fs: Pick<DockerIgnoreFs, 'realpathSync'>, path: string): string {
+  const native = (fs.realpathSync as { native?: (path: string) => string }).native
+  return pathe.normalize(typeof native === 'function' ? native(path) : fs.realpathSync(path))
+}
+
+/** A name as Windows opens it: without trailing dots and spaces. */
+function withoutTrailingDotsAndSpaces(name: string): string {
+  return name.replace(/[. ]+$/, '')
+}
+
+/**
+ * Whether the entry `other` may be the one `path` opens, for finding the name a directory lists.
+ * Links are compared, not followed. Without usable file IDs on both, two entries whose names differ
+ * only in case count as the same: a name that opens an entry but is not listed can only be such an
+ * alias. Any other pair is compared as `sameFile` does.
+ */
+function mayBeSameEntry(fs: ListingFs, path: string, other: string, sameCase: boolean): boolean {
+  let a, b
+  try {
+    a = fs.lstatSync(path, { bigint: true })
+    b = fs.lstatSync(other, { bigint: true })
+  } catch {
+    return false
+  }
+  if (!a || !b) return false
+  if (isKnownFileId(a.ino) && isKnownFileId(b.ino)) return a.dev === b.dev && a.ino === b.ino
+  if (sameCase) return true
+  // Windows drops trailing dots and spaces when it opens a name; when unsure, take them as the same
+  const name = pathe.basename(path)
+  if (process.platform === 'win32' && withoutTrailingDotsAndSpaces(name) !== name) {
+    if (withoutTrailingDotsAndSpaces(name).toLowerCase() === pathe.basename(other).toLowerCase()) return true
+  }
+  return sameFile(fs, path, other, false)
+}
+
+/**
+ * Whether `root`, or a directory that is the same file, is `path` or one of its parents. On a
+ * case-insensitive file system the two can spell the same directory in different cases.
+ */
+export function isWithinBySameFile(fs: ListingFs, path: string, root: string): boolean {
+  return relativeBySameFile(fs, path, root) !== undefined
+}
+
+/**
+ * Find `root` among `absolute` and its parent directories by file identity, and return `absolute`
+ * relative to it. `absolute` itself is not followed if it is a link.
+ */
+function relativeBySameFile(fs: ListingFs, absolute: string, root: string): string | undefined {
+  try {
+    if (!fs.statSync(root).isDirectory()) return undefined
+  } catch {
+    return undefined
+  }
+  let isLink = false
+  try {
+    isLink = fs.lstatSync(absolute).isSymbolicLink()
+  } catch {
+    // missing: compared by its parents only
+  }
+  if (!isLink && sameFile(fs, absolute, root)) return '.'
+  for (let directory = pathe.dirname(absolute); ; directory = pathe.dirname(directory)) {
+    if (sameFile(fs, directory, root)) return pathe.relative(directory, absolute) || '.'
+    if (pathe.dirname(directory) === directory) return undefined
+  }
+}
+
+/**
+ * Spell each element of `relative` as its directory lists it. On a case-insensitive file system a
+ * path written in another case opens the same file, and the rules must see the name Docker's walk
+ * would. An element that does not exist is left as written.
+ */
+function onDiskRelative(fs: ListingFs, root: string, relative: string): string {
+  const parts = relative.split('/')
+  let current = root
+  parts.forEach((part, index) => {
+    parts[index] = listedName(fs, current, part)
+    current = pathe.join(current, parts[index])
+  })
+  return parts.join('/')
+}
+
+/**
+ * The name `directory` lists for its entry `name`: `name` itself when it is listed, else the listed
+ * entry that is the same file (another case, a Windows short name or another Unicode form), else
+ * `name`. Links are compared, not followed.
+ */
+function listedName(fs: ListingFs, directory: string, name: string): string {
+  const path = pathe.join(directory, name)
+  try {
+    if (!fs.lstatSync(path) || !mayBeAlias(fs, directory, name)) return name
+    const entries = fs.readdirSync(directory)
+    if (entries.includes(name)) return name
+    const folded = name.toLowerCase()
+    const ordered = [
+      ...entries.filter((e) => e.toLowerCase() === folded),
+      ...entries.filter((e) => e.toLowerCase() !== folded),
+    ]
+    return (
+      ordered.find((entry) => mayBeSameEntry(fs, path, pathe.join(directory, entry), entry.toLowerCase() === folded)) ??
+      name
+    )
+  } catch {
+    return name
+  }
+}
+
+/**
+ * Whether `name` may open an entry `directory` lists under another name. That needs a
+ * case-insensitive file system, a Windows short name (which holds a `~`) or a non-ASCII name; an
+ * ASCII name whose other case is not the same entry is the listed name.
+ */
+function mayBeAlias(fs: ListingFs, directory: string, name: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  if (/[^\x00-\x7f]|~/.test(name)) return true
+  // Windows drops a trailing dot or space when it opens a name.
+  if (process.platform === 'win32' && /[. ]$/.test(name)) return true
+  const swapped = [...name].map((c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join('')
+  if (swapped === name) return false
+  return mayBeSameEntry(fs, pathe.join(directory, name), pathe.join(directory, swapped), true)
+}
+
+function realPath(fs: Pick<DockerIgnoreFs, 'realpathSync'>, path: string): string {
+  try {
+    return pathe.normalize(fs.realpathSync(path))
+  } catch {
+    return pathe.resolve(path)
+  }
+}
+
+/**
+ * The context-relative name of an entry and, per pattern, whether it matched the entry's parent
+ * directory (`undefined` at the context root).
+ */
+type View = readonly [string, readonly boolean[] | undefined]
+
 /** An excluded directory that is archived only if something below it is re-included. */
 interface PendingDir {
   readonly localPath: string
@@ -564,17 +781,29 @@ function* walk(
   fs: DockerIgnoreFs,
   localPath: string,
   archivePath: string,
-  relative: string | undefined,
-  parent: readonly boolean[] | undefined,
+  views: readonly View[],
   dockerignore: DockerIgnore,
   pending: readonly PendingDir[],
 ): Generator<readonly [string, string]> {
   const isDir = fs.lstatSync(localPath).isDirectory()
+  // An entry is kept only when the rules keep it under each of its names.
   let excluded = false
-  let results: readonly boolean[] | undefined
-  if (relative !== undefined && relative !== '.') [excluded, results] = dockerignore.match(relative, parent)
+  let mayIncludeBelow = true
+  const childViews: View[] = []
+  for (const [relative, parent] of views) {
+    if (relative === '.') {
+      childViews.push([relative, undefined])
+      continue
+    }
+    const [viewExcluded, results] = dockerignore.match(relative, parent)
+    childViews.push([relative, results])
+    if (viewExcluded) {
+      excluded = true
+      mayIncludeBelow = mayIncludeBelow && dockerignore.mayIncludeBelow(relative)
+    }
+  }
   if (excluded) {
-    if (!isDir || !dockerignore.mayIncludeBelow(relative ?? '')) return
+    if (!isDir || !mayIncludeBelow) return
     pending = [...pending, { localPath, archivePath, emitted: false }]
   } else {
     for (const directory of pending) {
@@ -591,13 +820,11 @@ function* walk(
   // Directory order as read, the same order the tar packer adds a directory's entries in, so an
   // archive that excludes nothing is unchanged.
   for (const name of fs.readdirSync(localPath)) {
-    const childRelative = relative === undefined ? undefined : relative === '.' ? name : `${relative}/${name}`
     yield* walk(
       fs,
       pathe.join(localPath, name),
       archivePath.endsWith('/') ? `${archivePath}${name}` : `${archivePath}/${name}`,
-      childRelative,
-      results,
+      childViews.map(([relative, results]): View => [relative === '.' ? name : `${relative}/${name}`, results]),
       dockerignore,
       pending,
     )
@@ -607,7 +834,9 @@ function* walk(
 /**
  * Yield `[local path, archive path]` for every entry of a source that the rules keep, parents
  * before children. Symlinks are kept as links and never followed, and a source outside the context
- * root is not filtered at all.
+ * root is not filtered at all. A source reached through a linked directory is matched by the name of
+ * what it reaches as well as by its own (see `DockerIgnore.relatives`), and left out when either is
+ * excluded, as a directory walk leaves out an excluded entry.
  */
 export function* iterContextEntries(
   fs: DockerIgnoreFs,
@@ -615,17 +844,20 @@ export function* iterContextEntries(
   archiveBasePath: string,
   dockerignore: DockerIgnore,
 ): Generator<readonly [string, string]> {
-  const relative = dockerignore.relative(sourcePath)
-  let parent: readonly boolean[] | undefined
-  if (relative !== undefined && relative !== '.') {
-    // Match the directories above the source as BuildKit's walk from the context root would.
-    const parts = relative.split('/')
-    for (let depth = 1; depth < parts.length; depth++) {
-      const ancestor = parts.slice(0, depth).join('/')
-      let excluded: boolean
-      ;[excluded, parent] = dockerignore.match(ancestor, parent)
-      if (excluded && !dockerignore.mayIncludeBelow(ancestor)) return
+  const views: View[] = []
+  for (const relative of dockerignore.relatives(fs, sourcePath)) {
+    let parent: readonly boolean[] | undefined
+    if (relative !== '.') {
+      // Match the directories above the source as BuildKit's walk from the context root would.
+      const parts = relative.split('/')
+      for (let depth = 1; depth < parts.length; depth++) {
+        const ancestor = parts.slice(0, depth).join('/')
+        let excluded: boolean
+        ;[excluded, parent] = dockerignore.match(ancestor, parent)
+        if (excluded && !dockerignore.mayIncludeBelow(ancestor)) return
+      }
     }
+    views.push([relative, parent])
   }
-  yield* walk(fs, sourcePath, archiveBasePath, relative, parent, dockerignore, [])
+  yield* walk(fs, sourcePath, archiveBasePath, views, dockerignore, [])
 }

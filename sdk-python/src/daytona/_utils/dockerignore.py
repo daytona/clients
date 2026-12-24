@@ -434,8 +434,10 @@ class DockerIgnore:
     patterns: tuple[_Pattern, ...]
     _has_exclusions: bool = field(init=False)
     _only_prefix_exclusions: bool = field(init=False)
+    _real_context_root: str = field(init=False)
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "_real_context_root", os.path.realpath(self.context_root))
         exclusions = [pattern for pattern in self.patterns if pattern.exclusion]
         object.__setattr__(self, "_has_exclusions", bool(exclusions))
         object.__setattr__(
@@ -463,15 +465,26 @@ class DockerIgnore:
         return cls(os.path.dirname(os.path.abspath(dockerignore_path)), tuple(patterns))
 
     def relative(self, path: str) -> str | None:
-        """Return ``path`` relative to the context root, or ``None`` if it lies outside it."""
-        try:
-            relative = os.path.relpath(os.path.abspath(path), self.context_root)
-        except ValueError:  # a different drive on Windows
-            return None
-        relative = relative.replace(os.sep, "/")
-        if relative == ".." or relative.startswith("../"):
-            return None
-        return relative
+        """Return ``path`` relative to the context root, or ``None`` if it lies outside it.
+
+        Links in the parent directories of ``path`` are resolved first and the result is taken
+        against the resolved context root, so a path that reaches a file through a linked
+        directory gets the name the file has in the context. The last element is not resolved: a
+        link is named by itself.
+        """
+        absolute = os.path.abspath(path)
+        if absolute == self.context_root:
+            return "."
+        parent, name = os.path.split(absolute)
+        return _relative_to(os.path.join(os.path.realpath(parent), name), self._real_context_root)
+
+    def relatives(self, path: str) -> tuple[str, ...]:
+        """Every name ``path`` has in the context: the one :meth:`relative` returns and the one
+        it is written with. A source is left out when the rules exclude either name, since Docker
+        sends it under neither. Empty when ``path`` lies outside the context.
+        """
+        names = (self.relative(path), _relative_to(os.path.abspath(path), self.context_root))
+        return tuple(dict.fromkeys(name for name in names if name is not None))
 
     def match(self, relative: str, parent: tuple[bool, ...] | None) -> tuple[bool, tuple[bool, ...]]:
         """Match a context-relative path the way BuildKit does while it walks the context.
@@ -519,6 +532,145 @@ class DockerIgnore:
             for pattern in self.patterns
             if pattern.exclusion
         )
+
+
+def _relative_to(absolute: str, root: str) -> str | None:
+    try:
+        relative = os.path.relpath(absolute, root)
+    except ValueError:  # a different drive on Windows
+        relative = ".."
+    relative = relative.replace(os.sep, "/")
+    if relative == ".." or relative.startswith("../"):
+        # On a case-insensitive file system the two can name the same directory in different
+        # cases, for example through a link whose target spells the context in another case.
+        found = _relative_by_same_file(absolute, root)
+        if found is None:
+            return None
+        relative = found
+    return _on_disk_relative(root, relative)
+
+
+def is_within_by_same_file(path: str, root: str) -> bool:
+    """Whether ``root``, or a directory that is the same file, is ``path`` or one of its parents.
+    On a case-insensitive file system the two can spell the same directory in different cases."""
+    return _relative_by_same_file(path, root) is not None
+
+
+_WINDOWS = os.name == "nt"
+# File IDs Windows reports for a file it cannot name by one: all ones in 64 and in 128 bits.
+_WINDOWS_NO_FILE_ID = (2**64 - 1, 2**128 - 1)
+
+
+def _is_known_file_id(file_id: int, windows: bool) -> bool:
+    """Whether an inode number or Windows file ID names a single file. A file system without them
+    reports 0, and Windows reports all ones for a file whose ID it cannot give."""
+    return file_id != 0 and not (windows and file_id in _WINDOWS_NO_FILE_ID)
+
+
+def _same_file(first: str, second: str, follow: bool = True) -> bool:
+    """Whether two paths are the same file. Their device and inode decide when both name a single
+    file; otherwise the paths are compared with every link resolved, and two entries of which one
+    is a link, compared without following it, are never the same."""
+    stat_of = os.stat if follow else os.lstat
+    try:
+        first_stat, second_stat = stat_of(first), stat_of(second)
+    except OSError:
+        return False
+    if _is_known_file_id(first_stat.st_ino, _WINDOWS) and _is_known_file_id(second_stat.st_ino, _WINDOWS):
+        return (first_stat.st_dev, first_stat.st_ino) == (second_stat.st_dev, second_stat.st_ino)
+    if not follow and (stat.S_ISLNK(first_stat.st_mode) or stat.S_ISLNK(second_stat.st_mode)):
+        return False
+    return os.path.realpath(first) == os.path.realpath(second)
+
+
+def _may_be_same_entry(path: str, other: str, same_case: bool) -> bool:
+    """Whether the entry ``other`` may be the one ``path`` opens, for finding the name a directory
+    lists. Links are compared, not followed. Without usable file IDs on both, two entries whose
+    names differ only in case count as the same: a name that opens an entry but is not listed can
+    only be such an alias. Any other pair is compared as :func:`_same_file` does."""
+    try:
+        first_stat, second_stat = os.lstat(path), os.lstat(other)
+    except OSError:
+        return False
+    if _is_known_file_id(first_stat.st_ino, _WINDOWS) and _is_known_file_id(second_stat.st_ino, _WINDOWS):
+        return (first_stat.st_dev, first_stat.st_ino) == (second_stat.st_dev, second_stat.st_ino)
+    return same_case or _same_file(path, other, follow=False)
+
+
+def _relative_by_same_file(absolute: str, root: str) -> str | None:
+    """Find ``root`` among ``absolute`` and its parent directories by file identity, and return
+    ``absolute`` relative to it. ``absolute`` itself is not followed if it is a link."""
+    if not os.path.isdir(root):
+        return None
+    if not os.path.islink(absolute) and _same_file(absolute, root):
+        return "."
+    directory = os.path.dirname(absolute)
+    while True:
+        if _same_file(directory, root):
+            try:
+                return os.path.relpath(absolute, directory).replace(os.sep, "/")
+            except ValueError:
+                return None
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
+
+
+def _on_disk_relative(root: str, relative: str) -> str:
+    """Spell each element of ``relative`` as its directory lists it.
+
+    On a case-insensitive file system a path written in another case opens the same file, and the
+    rules must see the name Docker's walk would. An element that does not exist is left as written.
+    """
+    if relative == ".":
+        return relative
+    parts = relative.split("/")
+    current = root
+    for index, part in enumerate(parts):
+        parts[index] = _listed_name(current, part)
+        current = os.path.join(current, parts[index])
+    return "/".join(parts)
+
+
+def _listed_name(directory: str, name: str) -> str:
+    """The name ``directory`` lists for its entry ``name``: ``name`` itself when it is listed, else
+    the listed entry that is the same file (another case, a Windows short name or another Unicode
+    form), else ``name``. Links are compared, not followed."""
+    path = os.path.join(directory, name)
+    if not os.path.lexists(path) or not _may_be_alias(directory, name):
+        return name
+    try:
+        entries = os.listdir(directory)
+    except OSError:
+        return name
+    if name in entries:
+        return name
+    folded = name.casefold()
+    for entry in sorted(entries, key=lambda entry: entry.casefold() != folded):
+        if _may_be_same_entry(path, os.path.join(directory, entry), entry.casefold() == folded):
+            return entry
+    return name
+
+
+def _may_be_alias(directory: str, name: str) -> bool:
+    """Whether ``name`` may open an entry ``directory`` lists under another name. That needs a
+    case-insensitive file system, a Windows short name (which holds a ``~``) or a non-ASCII name;
+    an ASCII name whose other case is not the same entry is the listed name."""
+    if not name.isascii() or "~" in name:
+        return True
+    if _WINDOWS and name.endswith((".", " ")):
+        # Windows drops a trailing dot or space when it opens a name.
+        return True
+    swapped = name.swapcase()
+    if swapped == name:
+        return False
+    return _may_be_same_entry(os.path.join(directory, name), os.path.join(directory, swapped), same_case=True)
+
+
+# The context-relative name of an entry and, per pattern, whether it matched the entry's parent
+# directory (None at the context root).
+_View = tuple[str, tuple[bool, ...] | None]
 
 
 @dataclass
@@ -578,8 +730,7 @@ def _stands_for_other_path_at(path: str) -> bool:
 def _walk(
     local_path: str,
     archive_path: str,
-    relative: str | None,
-    parent: tuple[bool, ...] | None,
+    views: tuple[_View, ...],
     dockerignore: DockerIgnore | None,
     pending: list[_PendingDir],
     root: bool = False,
@@ -590,13 +741,22 @@ def _walk(
     if not root and stands_for_other_path(metadata):
         return
     is_dir = stat.S_ISDIR(metadata.st_mode)
+    # An entry is kept only when the rules keep it under each of its names.
     excluded = False
-    results = None
-    if dockerignore is not None and relative is not None and relative != ".":
-        excluded, results = dockerignore.match(relative, parent)
-    if excluded:
+    may_include_below = True
+    child_views: list[_View] = []
+    for relative, parent in views:
+        if relative == ".":
+            child_views.append((relative, None))
+            continue
         assert dockerignore is not None
-        if not is_dir or not dockerignore.may_include_below(relative or ""):
+        view_excluded, results = dockerignore.match(relative, parent)
+        child_views.append((relative, results))
+        if view_excluded:
+            excluded = True
+            may_include_below = may_include_below and dockerignore.may_include_below(relative)
+    if excluded:
+        if not is_dir or not may_include_below:
             return
         pending = [*pending, _PendingDir(local_path, archive_path)]
     else:
@@ -611,12 +771,10 @@ def _walk(
         return
     # Same order as tarfile's own recursive add, so an archive that excludes nothing is unchanged.
     for name in sorted(os.listdir(local_path)):
-        child_relative = None if relative is None else (name if relative == "." else f"{relative}/{name}")
         yield from _walk(
             os.path.join(local_path, name),
             posixpath.join(archive_path, name),
-            child_relative,
-            results,
+            tuple((name if relative == "." else f"{relative}/{name}", results) for relative, results in child_views),
             dockerignore,
             pending,
         )
@@ -629,22 +787,25 @@ def iter_context_entries(
 
     Entries come in the order ``tarfile`` adds them. Symlinks are kept as links and never
     followed, an entry that stands for another path (a Windows directory junction) is left out,
-    and a source outside the context root, or without rules, is not filtered at all.
+    and a source outside the context root, or without rules, is not filtered at all. A source
+    reached through a linked directory is matched by the name of what it reaches as well as by
+    its own (see :meth:`DockerIgnore.relatives`), and left out when either is excluded, as a
+    directory walk leaves out an excluded entry.
     """
-    if dockerignore is None:
-        yield from _walk(source_path, archive_base_path, None, None, None, [], root=True)
-        return
-    relative = dockerignore.relative(source_path)
-    parent = None
-    if relative is not None and relative != ".":
-        # Match the directories above the source as BuildKit's walk from the context root would.
-        parts = relative.split("/")
-        for depth in range(1, len(parts)):
-            ancestor = "/".join(parts[:depth])
-            excluded, parent = dockerignore.match(ancestor, parent)
-            if excluded and not dockerignore.may_include_below(ancestor):
-                return
-    yield from _walk(source_path, archive_base_path, relative, parent, dockerignore, [], root=True)
+    views: list[_View] = []
+    for relative in dockerignore.relatives(source_path) if dockerignore is not None else ():
+        assert dockerignore is not None
+        parent = None
+        if relative != ".":
+            # Match the directories above the source as BuildKit's walk from the context root would.
+            parts = relative.split("/")
+            for depth in range(1, len(parts)):
+                ancestor = "/".join(parts[:depth])
+                excluded, parent = dockerignore.match(ancestor, parent)
+                if excluded and not dockerignore.may_include_below(ancestor):
+                    return
+        views.append((relative, parent))
+    yield from _walk(source_path, archive_base_path, tuple(views), dockerignore, [], root=True)
 
 
 def add_context_to_tar(

@@ -113,7 +113,10 @@ func FromDockerfile(dockerfile string) *DockerImage {
 // Unlike [FromDockerfile], which takes Dockerfile text, this reads the file and uploads the
 // sources of its COPY instructions as the build context. The Dockerfile's directory is the
 // build context. Like Docker, files excluded by "<Dockerfile name>.dockerignore" next to the
-// Dockerfile, or else by ".dockerignore" in the context, are not uploaded.
+// Dockerfile, or else by ".dockerignore" in the context, are not uploaded. A COPY source reached
+// through a linked directory is matched by the path it resolves to in the context as well. When
+// the rules exclude it, it is left out without an error, just as excluded entries of a directory
+// are left out.
 //
 // Optional parameters can be configured using functional options:
 //   - [options.WithStrictContext]: Reject COPY sources, and the Dockerfile itself, when they
@@ -149,7 +152,7 @@ func FromDockerfilePath(path string, opts ...func(*options.FromDockerfilePath)) 
 	contextDir := filepath.Dir(absPath)
 	realRoot := ""
 	if fromOpts.StrictContext {
-		realRoot, err = filepath.EvalSymlinks(contextDir)
+		realRoot, err = realPath(contextDir)
 		if err != nil {
 			return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to resolve build context %s: %v", contextDir, err), 0, nil)
 		}

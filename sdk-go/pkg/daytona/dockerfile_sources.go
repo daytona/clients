@@ -156,13 +156,15 @@ func ensureWithinBuildContext(realRoot, candidate string) error {
 	if _, err := os.Lstat(candidate); err != nil {
 		return nil
 	}
-	resolved, err := filepath.EvalSymlinks(candidate)
+	resolved, err := realPath(candidate)
 	if err != nil {
 		// A symlink whose target is missing still leaves the context.
 		return errors.NewDaytonaError(fmt.Sprintf("forbidden path outside the build context: %s", candidate), 0, nil)
 	}
 	relative, err := filepath.Rel(realRoot, resolved)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+	outside := err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator))
+	// A case-insensitive filesystem may spell the context in another case in the two paths.
+	if _, within := relativeBySameFile(resolved, realRoot); outside && !within {
 		return errors.NewDaytonaError(fmt.Sprintf("forbidden path outside the build context: %s", resolved), 0, nil)
 	}
 	return nil

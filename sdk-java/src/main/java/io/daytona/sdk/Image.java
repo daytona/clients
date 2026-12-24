@@ -138,7 +138,10 @@ public class Image {
      * <p>The Dockerfile's directory is the build context: the sources of its {@code COPY}
      * instructions are uploaded to Daytona object storage when the image is used to create a
      * snapshot or a Sandbox. Like Docker, files excluded by {@code <Dockerfile name>.dockerignore}
-     * next to the Dockerfile, or else by {@code .dockerignore} in the context, are not uploaded.
+     * next to the Dockerfile, or else by {@code .dockerignore} in the context, are not uploaded. A
+     * {@code COPY} source reached through a linked directory is matched by the path it resolves to in
+     * the context as well. When the rules exclude it, it is left out without an error, just as
+     * excluded entries of a directory are left out.
      *
      * <p>A {@code COPY} source outside the Dockerfile's directory, such as {@code ../shared} or an
      * absolute path, is read and uploaded as well. Use {@link #fromDockerfile(String, boolean)} with
