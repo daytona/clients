@@ -98,7 +98,11 @@ class Session:
         not interrupt it and it runs no process to kill) ends the session
         instead. In dash, BusyBox ``sh`` and mksh an interrupt leaves only the
         innermost shell function or sourced file, as it does in bash older than
-        4.4 (macOS's ``/bin/bash``) when a DEBUG trap is set.
+        4.4 (macOS's ``/bin/bash``) when a DEBUG trap is set. The output is
+        collected as ``process.run()`` collects it: a result that timed out
+        reads at most eight log pages, and once the command has ended a log
+        that does not end after 4,096 pages or 256 MiB of frame data raises
+        ``PayloadTooLargeError``.
         """
         return self._bridge.call(
             lambda: self._impl.run(

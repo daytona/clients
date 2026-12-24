@@ -904,6 +904,27 @@ Every duration is a `time.Duration`:
   timeout), then checks the process with one read bounded at 5 seconds; if
   that check succeeds and the process already ended, the run reports how it
   ended rather than `timed_out`.
+- Once the process has ended, `Exec`, `ExecArgs`, `Run`, `RunArgs` and
+  `Session.Run` without writers (whose create's inline page counts as the
+  first), and `RunCode` without writers or callbacks, read its log a page at
+  a time. That read ends at the log's end or at a position it has already
+  read, and stops at 4,096 pages or 256 MiB of frame data, far above what a
+  sandbox keeps of one process's log: past either it returns
+  `ErrPayloadTooLarge` (code `PAYLOAD_TOO_LARGE`, source `SDK`) with the
+  frames read before the page that crossed the limit and the result's
+  `Reason` unknown, so the partial output is never reported as a complete
+  run. A run that timed out reads at most eight pages instead. The runs with
+  writers or callbacks follow a stream; once the create or the stream reports
+  the end (or, for `RunCode`, the wait does), the stream, resumes included,
+  has 10 seconds to finish, after which it is closed and the rest of the log
+  is read by pages with the same limits. Output a background child writes
+  more than 10 seconds after the process ended is therefore not part of the
+  result. Events the stream delivers after the end count toward 4,096,000
+  events and 256 MiB of frame data; past either the run returns the same
+  error without writing the event that passed. Read such a log with
+  `ProcessHandle.LogPage` a page at a time, or follow it with `StreamLogs`. A `PTYConnection` that reads the log of a
+  process that ended before it opened stops after its first page at the same
+  limits (4,096 pages, 256 MiB of decoded bytes) with the same error.
 - Ordinary requests time out after 60 seconds by default
   (`daytona.WithRequestTimeout`); transfers use that as an idle timeout.
   `FileSystem.Move` takes `&daytona.MoveOptions{Timeout: ...}` to replace it

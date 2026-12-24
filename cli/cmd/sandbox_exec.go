@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -15,6 +16,7 @@ import (
 	tbgen "github.com/daytona/clients/cli/gen/toolbox"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/input"
+	"github.com/daytona/clients/cli/internal/output"
 	toolboxclient "github.com/daytona/clients/cli/internal/toolbox"
 	"golang.org/x/term"
 )
@@ -203,6 +205,11 @@ func withProcessHint(err error, sandboxID, processID string) error {
 	if err == nil || processID == "" {
 		return err
 	}
+	var tooLong *toolboxclient.ProcessLogTooLongError
+	if errors.As(err, &tooLong) {
+		// The process has ended: say where its log reads on from.
+		return &cerr.Error{Code: cerr.ExitFailure, Err: err, Hint: processLogResumeHint(sandboxID, tooLong)}
+	}
 	hint := fmt.Sprintf("the command may still be running: `daytona sandbox process wait %s %s` reports its result and `daytona sandbox process logs %s %s --follow --encoding base64` its output",
 		sandboxID, processID, sandboxID, processID)
 	wrapped := &cerr.Error{Code: cerr.ExitCode(err), Err: err, Hint: hint}
@@ -214,6 +221,48 @@ func withProcessHint(err error, sandboxID, processID string) error {
 		}
 	}
 	return wrapped
+}
+
+// processLogResumeHint is the command that reads a log on from where a
+// paged read stopped at its ceiling. A value that is not one plain word is
+// single-quoted for a POSIX shell, and the hint says so.
+func processLogResumeHint(sandboxID string, tooLong *toolboxclient.ProcessLogTooLongError) string {
+	quoted := false
+	word := func(value string) string {
+		w, q := hintWord(value)
+		quoted = quoted || q
+		return w
+	}
+	command := "daytona sandbox process logs " + word(sandboxID) + " " + word(tooLong.ProcessID)
+	if tooLong.Cursor != "" {
+		command += " --cursor " + word(tooLong.Cursor)
+	}
+	if tooLong.Encoding != "" && tooLong.Encoding != "text" {
+		command += " --encoding " + word(tooLong.Encoding)
+	}
+	hint := "read the rest a page at a time with `" + command + "`"
+	if quoted {
+		hint += " (values quoted for a POSIX shell)"
+	}
+	return hint
+}
+
+// hintWord is a value as one shell word on one line, and whether it needed
+// quoting: it is single-quoted (POSIX) unless it holds only characters that
+// POSIX shells, cmd.exe and PowerShell all take literally inside a word.
+func hintWord(value string) (string, bool) {
+	value = output.SanitizeLine(value)
+	safe := value != ""
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_.=/:", r)) {
+			safe = false
+			break
+		}
+	}
+	if safe {
+		return value, false
+	}
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'", true
 }
 
 func timeoutForDeadline(ctx context.Context, timeout time.Duration, err error) error {

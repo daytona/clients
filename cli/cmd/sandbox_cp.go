@@ -206,6 +206,7 @@ func recursiveDownload(cmd *cobra.Command, toolClient *toolboxclient.Client, rem
 			Stdout:      pw,
 			Stderr:      stderr,
 			LogEncoding: "base64",
+			Transfer:    true,
 		})
 		if err != nil {
 			_ = pw.CloseWithError(err)

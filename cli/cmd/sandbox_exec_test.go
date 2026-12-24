@@ -17,6 +17,7 @@ import (
 
 	tbgen "github.com/daytona/clients/cli/gen/toolbox"
 	"github.com/daytona/clients/cli/internal/cerr"
+	toolboxclient "github.com/daytona/clients/cli/internal/toolbox"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -285,4 +286,37 @@ func TestWithProcessHint(t *testing.T) {
 	details := cerr.DetailsOf(wrappedSourced)
 	require.Equal(t, cerr.SourceProcess, details.Source)
 	require.True(t, strings.HasPrefix(details.Hint, "check the command; the command may still be running"))
+}
+
+func TestWithProcessHint_whenTheLogPassedItsCeiling(t *testing.T) {
+	for _, entry := range []struct {
+		name string
+		err  *toolboxclient.ProcessLogTooLongError
+		hint string
+	}{
+		{
+			"a cursor",
+			&toolboxclient.ProcessLogTooLongError{ProcessID: "proc", Cursor: "c4096", Encoding: "base64"},
+			"read the rest a page at a time with `daytona sandbox process logs sbx proc --cursor c4096 --encoding base64`",
+		},
+		{
+			"the start of the log",
+			&toolboxclient.ProcessLogTooLongError{ProcessID: "proc", Encoding: "base64"},
+			"read the rest a page at a time with `daytona sandbox process logs sbx proc --encoding base64`",
+		},
+		{
+			"a cursor that is not one plain word",
+			&toolboxclient.ProcessLogTooLongError{ProcessID: "proc", Cursor: "c1\nhint: it's $(x)", Encoding: "text"},
+			"read the rest a page at a time with `daytona sandbox process logs sbx proc --cursor 'c1 hint: it'\\''s $(x)'` (values quoted for a POSIX shell)",
+		},
+	} {
+		t.Run(entry.name, func(t *testing.T) {
+			// When
+			wrapped := withProcessHint(entry.err, "sbx", "proc")
+			// Then: the hint resumes the read; the process has ended, so nothing says it may be running.
+			require.ErrorIs(t, wrapped, toolboxclient.ErrProcessLogTooLong)
+			require.Equal(t, cerr.ExitFailure, cerr.ExitCode(wrapped))
+			require.Equal(t, entry.hint, cerr.DetailsOf(wrapped).Hint)
+		})
+	}
 }

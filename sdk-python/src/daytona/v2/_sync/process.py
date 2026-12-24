@@ -397,8 +397,9 @@ class ProcessService:
 
         The result holds the output available when the call returns:
         its per-process log is bounded, so very large output loses its oldest
-        frames, and a result that timed out collects only the first few log
-        pages.
+        frames, and a result that timed out reads at most eight log pages. Once the process has ended, a log that does not end after
+        4,096 pages or 256 MiB of frame data raises ``PayloadTooLargeError``
+        rather than return part of it.
 
         **Shell selection.** A string ``command`` runs through the sandbox shell
         (``bash``, else ``sh``; pin another with ``shell=``). Quote globs and brackets
