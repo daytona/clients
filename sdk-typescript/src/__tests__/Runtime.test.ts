@@ -425,6 +425,11 @@ describe('dotenv endpoint detection', () => {
         expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, '.env.vault'))
       })
 
+      it('ignores a .env.vault that is a directory, not a file', () => {
+        fs.mkdirSync('.env.vault')
+        expect(findDotenvFileDefiningEndpoint()).toBeUndefined()
+      })
+
       it('reports the vault next to a configured dotenv path', () => {
         fs.writeFileSync('preloaded.env', 'FOO=1\n')
         fs.writeFileSync('preloaded.env.vault', vault)

@@ -467,7 +467,12 @@ function scanForDotenvEndpoint(searchDirs: string[]): string | undefined {
   const resolve = (names: readonly string[]) =>
     names.flatMap((name) => searchDirs.map((dir) => nodePath.resolve(dir, name)))
   for (const vault of new Set(resolve(dotenvVaultPaths(explicitPaths)))) {
-    if (fs.existsSync(vault)) return vault
+    // Only a regular file can be a vault a dotenv loader decrypts.
+    try {
+      if (fs.statSync(vault).isFile()) return vault
+    } catch {
+      continue
+    }
   }
   for (const file of new Set(resolve([...explicitPaths, ...PRELOADABLE_DOTENV_FILES]))) {
     if (!fs.existsSync(file)) continue
