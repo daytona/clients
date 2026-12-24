@@ -145,3 +145,8 @@ class ReadRetry:
             pause = min(pause, deadline - _clock.monotonic())
         if pause > 0:
             await self._sleep(pause)
+
+    async def sleep(self, seconds: float) -> None:
+        """A wait's own pause, which the client's close ends as it ends a
+        back-off (:class:`ClientClosedError`)."""
+        await self._sleep(seconds)

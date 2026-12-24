@@ -24,6 +24,7 @@ from test_events import FakeConnector, drain, ticket_mock
 
 from daytona.v2 import (
     BadRequestError,
+    ClientClosedError,
     ConflictError,
     NotFoundError,
     NotSupportedForClassError,
@@ -884,6 +885,35 @@ async def test_an_in_place_restart_takes_no_read_older_than_one_the_handle_took(
         assert sandbox.raw_state != "booting"
     finally:
         await client.close()
+
+
+@pytest.mark.anyio
+async def test_closing_the_client_ends_an_in_place_restarts_pause_after_a_stale_read(api_url: str) -> None:
+    # Given a restart in place whose toolbox refuses and whose read is from
+    # before the restart, so it pauses before the next probe.
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    with respx.mock:
+        respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+            return_value=httpx.Response(202, json={**_IN_PLACE, "version": 4})
+        )
+        read = respx.get(f"{api_url}/sandboxes/sbx").mock(
+            return_value=httpx.Response(200, json={**_sandbox_detail_payload("sbx", "booting"), "version": 2})
+        )
+        respx.get(f"{_TOOLBOX_URL}/version").mock(return_value=_proxy_error(409, "SANDBOX_NOT_RUNNING"))
+        restart = asyncio.create_task(sandbox.restart(timeout=30))
+        await asyncio.wait_for(_until(lambda: read.call_count == 1), timeout=5)
+        await asyncio.sleep(0.02)
+
+        # When the client closes during that pause.
+        loop = asyncio.get_running_loop()
+        closed_at = loop.time()
+        await client.close()
+
+        # Then the restart ends at once with ClientClosedError.
+        with pytest.raises(ClientClosedError):
+            await asyncio.wait_for(restart, timeout=2)
+        assert loop.time() - closed_at < 0.2
 
 
 @pytest.mark.anyio

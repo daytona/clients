@@ -2416,7 +2416,7 @@ class AsyncSandbox:
                     if deadline is not None:
                         pause = min(pause, deadline - _clock.monotonic())
                     if pause > 0:
-                        await asyncio.sleep(pause)
+                        await retry.sleep(pause)
                     continue
                 if self.state != "started":
                     raise SandboxTerminalStateError(
