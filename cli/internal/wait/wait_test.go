@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/daytona/clients/cli/internal/cerr"
@@ -108,27 +109,86 @@ func TestUntilBackoff_timesOutWhenGetterReturnsAfterBudget(t *testing.T) {
 	}
 }
 
-func TestUntilPaced_timeoutAfterTransientFailuresCarriesTheLastOne(t *testing.T) {
-	// Given reads that keep failing with a transient error that has a hint.
-	failure := cerr.New(cerr.ExitFailure, "GET /sandboxes/sbx: 503 unavailable").WithHint("the API is having trouble")
-	pacing := Pacing[string]{
-		Next:      func(string, int) time.Duration { return time.Millisecond },
-		Transient: func(error, int) (time.Duration, bool) { return 10 * time.Millisecond, true },
-	}
-	// When the budget runs out.
-	_, err := UntilPaced(context.Background(), 35*time.Millisecond, pacing,
-		func(context.Context, time.Duration) (string, error) { return "", failure },
-		func(string) (bool, error) { return false, nil }, nil)
-	// Then the timeout wraps the failure and keeps its hint.
+// requireReadTimeout checks err is the timeout of a wait whose last read
+// failed with failure.
+func requireReadTimeout(t *testing.T, err, failure error) {
+	t.Helper()
 	if cerr.ExitCode(err) != cerr.ExitTimeout || !errors.Is(err, failure) {
 		t.Fatalf("want a timeout wrapping the failure, got %v", err)
 	}
-	if !strings.Contains(err.Error(), "the last read failed: GET /sandboxes/sbx: 503 unavailable") {
+	if !strings.Contains(err.Error(), "the last read failed: "+failure.Error()) {
 		t.Fatal(err)
 	}
-	if hint := cerr.DetailsOf(err).Hint; hint != "the API is having trouble" {
-		t.Fatal(hint)
-	}
+}
+
+func TestUntilPaced_timeoutAfterTransientFailuresCarriesTheLastOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given reads that keep failing with a transient error that has a hint.
+		failure := cerr.New(cerr.ExitFailure, "GET /sandboxes/sbx: 503 unavailable").WithHint("the API is having trouble")
+		pacing := Pacing[string]{
+			Next:      func(string, int) time.Duration { return time.Millisecond },
+			Transient: func(error, int) (time.Duration, bool) { return 10 * time.Millisecond, true },
+		}
+		// When the budget runs out.
+		_, err := UntilPaced(context.Background(), 35*time.Millisecond, pacing,
+			func(context.Context, time.Duration) (string, error) { return "", failure },
+			func(string) (bool, error) { return false, nil }, nil)
+		// Then the timeout wraps the failure and keeps its hint.
+		requireReadTimeout(t, err, failure)
+		if hint := cerr.DetailsOf(err).Hint; hint != "the API is having trouble" {
+			t.Fatal(hint)
+		}
+	})
+}
+
+func TestUntilPaced_aReadCutByTheDeadlineAfterAFailureCarriesTheFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a read that fails, then one that does not answer before the
+		// deadline.
+		failure := cerr.New(cerr.ExitFailure, "GET /sandboxes/sbx: 503 unavailable")
+		reads := 0
+		pacing := Pacing[string]{
+			Next:      func(string, int) time.Duration { return time.Millisecond },
+			Transient: func(error, int) (time.Duration, bool) { return 10 * time.Millisecond, true },
+		}
+		// When
+		_, err := UntilPaced(context.Background(), time.Second, pacing,
+			func(ctx context.Context, _ time.Duration) (string, error) {
+				if reads++; reads == 1 {
+					return "", failure
+				}
+				<-ctx.Done()
+				return "", ctx.Err()
+			},
+			func(string) (bool, error) { return false, nil }, nil)
+		// Then the timeout carries the failure before the cut read.
+		requireReadTimeout(t, err, failure)
+	})
+}
+
+func TestUntilPaced_aReadThatAnsweredClearsTheFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a read that fails, then reads that answer until the deadline.
+		failure := cerr.New(cerr.ExitFailure, "GET /sandboxes/sbx: 503 unavailable")
+		reads := 0
+		pacing := Pacing[string]{
+			Next:      func(string, int) time.Duration { return 10 * time.Millisecond },
+			Transient: func(error, int) (time.Duration, bool) { return 10 * time.Millisecond, true },
+		}
+		// When
+		_, err := UntilPaced(context.Background(), 100*time.Millisecond, pacing,
+			func(context.Context, time.Duration) (string, error) {
+				if reads++; reads == 1 {
+					return "", failure
+				}
+				return "pending", nil
+			},
+			func(string) (bool, error) { return false, nil }, nil)
+		// Then the timeout is the plain one.
+		if cerr.ExitCode(err) != cerr.ExitTimeout || errors.Is(err, failure) {
+			t.Fatalf("want the plain timeout, got %v", err)
+		}
+	})
 }
 
 func TestUntilPaced_aRetryHintLongerThanTheTimeLeftReturnsTheFailure(t *testing.T) {

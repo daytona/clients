@@ -55,17 +55,28 @@ func UntilPaced[T any](ctx context.Context, timeout time.Duration, pacing Pacing
 	var zero, last T
 	attempt, failures := 0, 0
 	deadline := time.Now().Add(timeout)
+	// failed is the last of the transient failures since the last read that
+	// answered: whichever exit the deadline takes, the timeout carries it.
+	var failed error
+	expired := func() error {
+		if failed != nil {
+			return ReadTimeoutError(timeout, failed)
+		}
+		return timeoutError(timeout)
+	}
 	for {
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return zero, timeoutError(timeout)
+			return zero, expired()
 		}
 		getCtx, cancel := context.WithTimeout(ctx, remaining)
 		s, err := get(getCtx, remaining)
 		getterTimedOut := errors.Is(getCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
 		cancel()
 		if getterTimedOut {
-			return zero, timeoutError(timeout)
+			// The read the deadline cut answered nothing: the failure
+			// before it, if any, is the cause.
+			return zero, expired()
 		}
 		var sleep time.Duration
 		if err != nil {
@@ -77,6 +88,7 @@ func UntilPaced[T any](ctx context.Context, timeout time.Duration, pacing Pacing
 			if !transient {
 				return zero, err
 			}
+			failed = err
 			remaining = time.Until(deadline)
 			if pacing.Hint != nil {
 				if hint, ok := pacing.Hint(err); ok && hint >= remaining {
@@ -86,11 +98,11 @@ func UntilPaced[T any](ctx context.Context, timeout time.Duration, pacing Pacing
 				}
 			}
 			if remaining <= 0 || retry >= remaining {
-				return zero, readTimeoutError(timeout, err)
+				return zero, expired()
 			}
 			sleep = retry
 		} else {
-			failures = 0
+			failures, failed = 0, nil
 			last = s
 			if time.Until(deadline) <= 0 {
 				return s, timeoutError(timeout)
@@ -125,9 +137,9 @@ func UntilPaced[T any](ctx context.Context, timeout time.Duration, pacing Pacing
 	}
 }
 
-// readTimeoutError is the timeout of a wait whose last read failed and
+// ReadTimeoutError is the timeout of a wait whose last read failed and
 // would have been sent again: it carries that failure, and its hint.
-func readTimeoutError(timeout time.Duration, failure error) error {
+func ReadTimeoutError(timeout time.Duration, failure error) error {
 	hint := cerr.DetailsOf(failure).Hint
 	if hint == "" {
 		hint = "the server keeps working; check on it with the resource's `get` command, or wait longer with a larger --timeout"
