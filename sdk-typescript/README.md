@@ -1124,6 +1124,7 @@ names: for example, `network_policy` is the create option `networkPolicy`, and
 that is not listed is refused. An option this release does not know reads
 `unknown` there and keeps its name in `rawFeatures`. `software` is absent unless
 the reservation is active and its Mac online, or when the API does not report it.
+A Mac that has just stopped reporting can still show its last report.
 An organization over its Mac reservation limit, after a plan downgrade for
 example, keeps every Mac until the end of the period it paid for, but the
 reservations above the limit do not renew: their `autoRenew` turns off and they

@@ -6,6 +6,7 @@ Macs of one organization. `MacReservation` has a new field, `software` /
 create that names the reservation and uses an option that is not listed is
 refused. An option this release does not know reads `unknown` and keeps its
 name in `raw_features` / `rawFeatures` / `RawFeatures`. `software` is unset
-unless the reservation is active and its Mac online. In the CLI, `reservation
-get`, `create`, `renew` and `update` show `software_version`,
-`software_build_sha`, `software_built_at` and `software_features`.
+unless the reservation is active and its Mac online, or when the API does not
+report it. In the CLI, `reservation get`, `renew`, `update` and a `create` of
+one Mac show `software_version`, `software_build_sha`, `software_built_at` and
+`software_features`.
