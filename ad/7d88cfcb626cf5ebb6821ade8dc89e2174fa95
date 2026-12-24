@@ -1,0 +1,26 @@
+changelog.d/mcp-analytics-error-code.changed.md
+  s_cc7d74db8f6dd6::t_9c02fa85d406e8 5
+cli/internal/mcp/httpserve/analytics_test.go
+  s_cc7d74db8f6dd6::t_84261fa948d4dd 160-161
+  s_cc7d74db8f6dd6::t_b778700eb5b82c 194-196
+changelog.d/mcp-analytics-unknown-tool-profile.fixed.md
+  s_cc7d74db8f6dd6::t_6950d9d84d5016 1-3
+cli/internal/mcp/httpserve/analytics.go
+  s_cc7d74db8f6dd6::t_a705f3c28e2305 106-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad7d88cfcb626cf5ebb6821ade8dc89e2174fa95",
+  "prompts": {},
+  "sessions": {
+    "s_cc7d74db8f6dd6": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "d6e290aa-1232-481f-b1c3-f267d876b239",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}

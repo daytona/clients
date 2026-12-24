@@ -1,0 +1,41 @@
+changelog.d/computer-use-click-count-modifiers.added.md
+  s_f86ffc3bfd0078::t_8e54339ae1b70e 2-9
+sdk-go/computer_use_mouse.go
+  s_f86ffc3bfd0078::t_0671cd4b15f156 60-61,85-86,102-103
+sdk-python/src/daytona/v2/_sync/computer_use_services.py
+  s_f86ffc3bfd0078::t_96d0d1739b9837 238,266-268,292-293
+sdk-python/src/daytona/v2/computer_use_services.py
+  s_f86ffc3bfd0078::t_bd88d2724c47f0 176,244-245,266-267
+sdk-typescript/src/v2/ComputerUseNamespaces.ts
+  s_f86ffc3bfd0078::t_04ebd4e586fe99 231
+sdk-typescript/src/v2/ComputerUseTypes.ts
+  s_f86ffc3bfd0078::t_253ad33ad3d94f 223,242,250
+upgrade/MIGRATION.md
+  s_f86ffc3bfd0078::t_185a6d05ac5488 672-674,676,684-686,688
+upgrade/mapping/mapping.json
+  s_f86ffc3bfd0078::t_aeda5e9b84c1fc 3211-3212,3236-3237,3261-3262,3268,3274,3290-3291,3317-3318,3324,3330
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_f86ffc3bfd0078::t_124793d070a655 3211-3212,3236-3237,3261-3262,3268,3274,3290-3291,3317-3318,3324,3330
+upgrade/python/tests/test_suggestions.py
+  s_f86ffc3bfd0078::t_cb930f56b2f483 410-455
+upgrade/typescript/src/mapping.json
+  s_f86ffc3bfd0078::t_4100d2566a5360 3211-3212,3236-3237,3261-3262,3268,3274,3290-3291,3317-3318,3324,3330
+upgrade/typescript/tests/optional-arguments.test.ts
+  s_f86ffc3bfd0078::t_3fff8802c6eaf6 39-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "90136de296d4b55d932ff02c125ba7f124d471c3",
+  "prompts": {},
+  "sessions": {
+    "s_f86ffc3bfd0078": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6259bc14ffecBpC8DmRY6hnUW",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}

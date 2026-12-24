@@ -1,0 +1,45 @@
+cli/internal/mcp/tools/links_protocol_test.go
+  s_faebbd7d8e182e::t_2dfc1a64393d72 25
+cli/internal/mcp/server/instructions.go
+  s_faebbd7d8e182e::t_5062725ea710a0 15
+cli/internal/mcp/server/testdata/project-no-api.json
+  s_faebbd7d8e182e::t_1d24edc0bbb5d5 172,204,891,923
+cli/internal/mcp/server/testdata/project-tools.json
+  s_faebbd7d8e182e::t_1d24edc0bbb5d5 358,390,510,542
+cli/internal/mcp/tools/links_test.go
+  s_faebbd7d8e182e::t_2dfc1a64393d72 29-30,36,43
+cli/internal/mcp/server/testdata/project.json
+  s_faebbd7d8e182e::t_1d24edc0bbb5d5 282,314,1001,1033
+cli/internal/mcp/tools/file_links.go
+  s_faebbd7d8e182e::t_f00cfc13ef1e12 28-31,36-38,50,52,56-57,59-61,118-121,123,125
+  s_faebbd7d8e182e::t_ba8aff687c3c94 32-33,53-55,58
+  s_faebbd7d8e182e::t_5062725ea710a0 51
+mcp/sandboxtools/instructions_template.go
+  s_faebbd7d8e182e::t_8978347751ce0b 62
+cli/internal/mcp/server/testdata/project-writes.json
+  s_faebbd7d8e182e::t_1d24edc0bbb5d5 358,390,1077,1109
+cli/internal/mcp/server/testdata/one-sandbox.json
+  s_faebbd7d8e182e::t_1d24edc0bbb5d5 13,39,617,643
+cli/internal/mcp/tools/links.go
+  s_faebbd7d8e182e::t_5062725ea710a0 39,50,56
+cli/internal/mcp/tools/links_local_names_test.go
+  s_faebbd7d8e182e::t_471e33a8fedf6b 1-131
+changelog.d/mcp-file-link-commands.fixed.md
+  s_faebbd7d8e182e::t_724d1edafd6c8a 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3130aa88cea469f695f72d4b934d322c5e9b3156",
+  "prompts": {},
+  "sessions": {
+    "s_faebbd7d8e182e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5d1f48a4ffeMJQ3UVtUgnh7sN",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+cli/README.md
+  s_cc7d74db8f6dd6::t_35aaccabf66b70 1068-1073
+cli/internal/mcp/httpserve/analytics.go
+  s_cc7d74db8f6dd6::t_a91642e2244513 109-110
+  s_cc7d74db8f6dd6::t_ab8c314157a67b 105-108,111-112
+  s_cc7d74db8f6dd6::t_ab273ba6f11187 33-36,38-44
+  s_cc7d74db8f6dd6::t_e75cb0274b0122 57-64
+cli/internal/mcp/httpserve/analytics_test.go
+  s_cc7d74db8f6dd6::t_5c8f8317bf4932 141-156,159-243
+  s_cc7d74db8f6dd6::t_2fc903cfa4e96c 21
+  s_cc7d74db8f6dd6::t_ae7f43178dbf06 157-158
+  s_cc7d74db8f6dd6::t_96b3fdb8d16852 15
+changelog.d/mcp-analytics-error-code.changed.md
+  s_cc7d74db8f6dd6::t_0ce5d4c7bc82ad 1-6
+  s_cc7d74db8f6dd6::t_c3ac0ed04a8225 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3ae124958e06946e0e3dee3f9ed0ff025ea69f8e",
+  "prompts": {},
+  "sessions": {
+    "s_cc7d74db8f6dd6": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "d6e290aa-1232-481f-b1c3-f267d876b239",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}
