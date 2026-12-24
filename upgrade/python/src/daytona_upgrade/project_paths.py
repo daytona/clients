@@ -18,7 +18,7 @@ from tomlkit.items import Array, InlineTable, String, Table
 from ._requirements import SKIP, is_requirements
 from .manifests import _at
 from .models import Item
-from .safety import _REPOSITORY_ENV
+from .safety import _REPOSITORY_ENV, git_program
 from .source_suffixes import PACKAGE_INITIALIZERS
 from .source_suffixes import PYTHON_SOURCE_SUFFIXES as PYTHON_SOURCE_SUFFIXES
 
@@ -33,12 +33,15 @@ def environment_base(base: Path) -> Path:
     anchor = Path(base.resolve().anchor)
     if not any((directory / ".git").exists() for directory in (base, *base.parents)):
         return anchor
+    git = git_program(base)
+    if git is None:
+        return anchor
     env = {
         key: value for key, value in os.environ.items() if key not in _REPOSITORY_ENV
     }
     try:
         result = subprocess.run(
-            ["git", "-C", str(base), "rev-parse", "--show-toplevel"],
+            [git, "-C", str(base), "rev-parse", "--show-toplevel"],
             capture_output=True,
             text=True,
             env={**env, "LC_ALL": "C", "LANG": "C"},
