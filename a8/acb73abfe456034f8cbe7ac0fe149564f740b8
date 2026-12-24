@@ -1,0 +1,14 @@
+changelog.d/mac-reservation-software.added.md
+  h_5fc330b445be98 10-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8acb73abfe456034f8cbe7ac0fe149564f740b8",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
