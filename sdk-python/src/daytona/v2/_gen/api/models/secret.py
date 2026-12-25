@@ -20,6 +20,7 @@ import json
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
+from daytona.v2._gen.api.models.secret_kind import SecretKind
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -38,10 +39,11 @@ class Secret(BaseModel):
     allowed_domains: List[StrictStr] = Field(description="The hosts the secret's value may be sent to. `[\"*\"]` means any host the platform has verified; an empty list means the secret is sent nowhere.")
     created_at: datetime = Field(description="When the secret was created.")
     description: Optional[StrictStr] = Field(default=None, description="The user-facing description, or null when absent.")
+    kind: SecretKind
     name: StrictStr = Field(description="The secret name.")
     updated_at: datetime = Field(description="When the secret was last updated.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["allowed_domains", "created_at", "description", "name", "updated_at"]
+    __properties: ClassVar[List[str]] = ["allowed_domains", "created_at", "description", "kind", "name", "updated_at"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -111,6 +113,7 @@ class Secret(BaseModel):
             "allowed_domains": obj.get("allowed_domains"),
             "created_at": obj.get("created_at"),
             **({"description": obj["description"]} if "description" in obj else {}),
+            "kind": obj.get("kind"),
             "name": obj.get("name"),
             "updated_at": obj.get("updated_at")
         })

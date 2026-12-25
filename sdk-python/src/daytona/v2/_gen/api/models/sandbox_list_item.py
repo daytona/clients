@@ -91,7 +91,7 @@ class SandboxListItem(BaseModel):
     toolbox_proxy_url: Optional[StrictStr] = Field(default=None, description="Base URL for sandbox tools.")
     updated_at: Optional[datetime] = Field(default=None, description="When the sandbox was last updated.")
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
-    version: Optional[StrictInt] = Field(default=None, description="Counter that increases with every change to this sandbox. Compare it with the `version` of a start, resume or restart response to ignore older reads.")
+    version: Optional[StrictInt] = Field(default=None, description="Counter that increases with every change to this sandbox. Compare it with the `version` of a start, resume or restart response to ignore older reads. `0` on a read whose `status` may predate its version: read again.")
     cursor: StrictStr = Field(description="Opaque token that resumes immediately after this sandbox.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["ca_certificate_fingerprints", "class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "last_error", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "start_pending", "start_timeout_at", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "version", "cursor"]

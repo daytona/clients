@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 from typing import Any, ClassVar, Dict, List, Optional
 from daytona.v2._gen.api.models.mac_reservation_end_reason import MacReservationEndReason
 from daytona.v2._gen.api.models.mac_reservation_origin import MacReservationOrigin
+from daytona.v2._gen.api.models.mac_reservation_software import MacReservationSoftware
 from daytona.v2._gen.api.models.mac_reservation_status import MacReservationStatus
 from daytona.v2._gen.api.models.mac_resources import MacResources
 from typing import Optional, Set
@@ -40,7 +41,7 @@ class MacReservationListItem(BaseModel):
     A Mac reservation with its pagination cursor.
     """ # noqa: E501
     activated_at: Optional[datetime] = Field(default=None, description="When the reservation became active.")
-    auto_renew: StrictBool = Field(description="The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.")
+    auto_renew: StrictBool = Field(description="The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. If the Mac fails and no replacement is free by `period_end`, the reservation waits for one for up to 7 more days. While it waits, it takes no new sandboxes and no renewal is charged. The wait ends early if the renewal would be refused, for example because the balance is too low. Once a replacement takes it, it renews by the same rule. Turn `auto_renew` off to end the wait. A reservation with `origin` `auto` ends at `period_end` instead.")
     auto_renew_when_empty: Optional[StrictBool] = Field(default=None, description="Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false.")
     capacity: Optional[MacResources] = Field(default=None, description="The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.")
     created_at: datetime = Field(description="When the reservation was created.")
@@ -51,22 +52,23 @@ class MacReservationListItem(BaseModel):
     org_id: StrictStr = Field(description="The organization ID.")
     origin: MacReservationOrigin
     pending_mac_started_at: Optional[datetime] = Field(default=None, description="When the reservation last began to wait for a Mac: at its first charge, or when it moved after a Mac failure. Kept after a Mac takes it.")
-    period_end: Optional[datetime] = Field(default=None, description="When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.")
+    period_end: Optional[datetime] = Field(default=None, description="When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts. Moves later when a replacement Mac takes an auto-renewing reservation shortly before this time or after it, so the renewal has time to complete.")
     period_n: StrictInt = Field(description="The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods.")
     period_seconds: StrictInt = Field(description="The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once.")
     period_started_at: Optional[datetime] = Field(default=None, description="When the first paid period started. Renewals do not change it.")
-    project_id: StrictStr = Field(description="The project whose key bought the reservation. The reservation serves every project of the organization, unless the organization ties reservations to their project; then it serves only this one. This project's monthly budget gates its renewals, manual and automatic, which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.")
+    project_id: StrictStr = Field(description="The project whose key bought the reservation. The reservation serves every project of the organization, unless the organization ties reservations to their project; then it serves only this one. This project's monthly budget gates its renewals, manual and automatic, which answer `PROJECT_BUDGET_EXCEEDED` while the project is held. Only this project can renew the reservation or change its auto-renew settings. If the project was deleted, other projects of the organization can only turn those settings off.")
     region_id: StrictStr = Field(description="The reservation region.")
     reissued_at: Optional[datetime] = Field(default=None, description="Set when the reservation moved to another Mac after a Mac failure.")
     renewal_error: Optional[StrictStr] = Field(default=None, description="Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.")
     renewal_pending: StrictBool = Field(description="A renewal charge is still waiting for billing's answer.")
     resources_used: MacResources
     slots_used: StrictInt = Field(description="macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).")
+    software: Optional[MacReservationSoftware] = Field(default=None, description="The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.")
     status: MacReservationStatus
     term_days: Optional[StrictInt] = Field(default=None, description="The length of the term the reservation was bought with, in days: 1 or 30. Automatic renewal adds one term of this length. Manual renewals add 24-hour periods. Not set for reservations bought with `periods`.")
     cursor: StrictStr = Field(description="Opaque token that resumes immediately after this reservation.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["activated_at", "auto_renew", "auto_renew_when_empty", "capacity", "created_at", "end_reason", "ended_at", "id", "model", "org_id", "origin", "pending_mac_started_at", "period_end", "period_n", "period_seconds", "period_started_at", "project_id", "region_id", "reissued_at", "renewal_error", "renewal_pending", "resources_used", "slots_used", "status", "term_days", "cursor"]
+    __properties: ClassVar[List[str]] = ["activated_at", "auto_renew", "auto_renew_when_empty", "capacity", "created_at", "end_reason", "ended_at", "id", "model", "org_id", "origin", "pending_mac_started_at", "period_end", "period_n", "period_seconds", "period_started_at", "project_id", "region_id", "reissued_at", "renewal_error", "renewal_pending", "resources_used", "slots_used", "software", "status", "term_days", "cursor"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -117,6 +119,9 @@ class MacReservationListItem(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of resources_used
         if self.resources_used:
             _dict['resources_used'] = self.resources_used.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of software
+        if self.software:
+            _dict['software'] = self.software.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -172,6 +177,11 @@ class MacReservationListItem(BaseModel):
         if self.renewal_error is None and "renewal_error" in self.model_fields_set:
             _dict['renewal_error'] = None
 
+        # set to None if software (nullable) is None
+        # and model_fields_set contains the field
+        if self.software is None and "software" in self.model_fields_set:
+            _dict['software'] = None
+
         # set to None if term_days (nullable) is None
         # and model_fields_set contains the field
         if self.term_days is None and "term_days" in self.model_fields_set:
@@ -212,6 +222,7 @@ class MacReservationListItem(BaseModel):
             "renewal_pending": obj.get("renewal_pending"),
             "resources_used": MacResources.from_dict(obj["resources_used"]) if obj.get("resources_used") is not None else None,
             "slots_used": obj.get("slots_used"),
+            **({"software": MacReservationSoftware.from_dict(obj["software"]) if obj["software"] is not None else None} if "software" in obj else {}),
             "status": obj.get("status"),
             **({"term_days": obj["term_days"]} if "term_days" in obj else {}),
             "cursor": obj.get("cursor")

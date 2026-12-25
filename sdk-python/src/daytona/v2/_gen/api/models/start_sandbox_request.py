@@ -34,7 +34,7 @@ class StartSandboxRequest(BaseModel):
     """
     Options for a sandbox start.
     """ # noqa: E501
-    queue_timeout_seconds: Optional[StrictInt] = Field(default=None, description="Seconds the start may wait for capacity. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment.")
+    queue_timeout_seconds: Optional[StrictInt] = Field(default=None, description="Seconds the start may wait for capacity. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment, and has no effect where the deployment does not queue wakes.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["queue_timeout_seconds"]
 
