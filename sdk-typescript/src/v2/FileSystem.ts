@@ -406,7 +406,7 @@ export class FileSystemService {
     await uploadFile(this.transport, localPath, remotePath, options)
   }
 
-  /** Stream a sandbox file to disk via an exclusive random temp file in the destination directory, renaming on success. A `localPath` that is a directory, or a symbolic link to one, throws `BadRequestError` before any request. Progress callback errors are swallowed. Node.js only. */
+  /** Stream a sandbox file to disk via an exclusive random temp file in the destination directory, renaming on success. A `localPath` that is a directory, or a symbolic link to one, throws `BadRequestError` before any request. Progress reports decoded file bytes, with an unknown total for compressed responses. Progress callback errors are swallowed. Node.js only. */
   public async downloadFile(remotePath: string, localPath: string, options: DownloadFileOptions = {}): Promise<void> {
     sandboxPath('remotePath', remotePath)
     options = snapshotOptions('DownloadFileOptions', options, DOWNLOAD_FILE_OPTION_KEYS) ?? {}
