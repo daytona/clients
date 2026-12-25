@@ -12,11 +12,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -134,6 +136,113 @@ func TestAnalyticsSendsOnlyCallMetadata(t *testing.T) {
 	for _, private := range []string{"private-output", "private-command", "private-token", "private-env", "private-error"} {
 		require.NotContains(t, sink.raw(), private)
 	}
+}
+
+func TestAnalyticsRecordsTheErrorCodeAndNeverErrorText(t *testing.T) {
+	// Given: one connection's middleware, whose handler fails in several ways.
+	failed := func(meta mcp.Meta) *mcp.CallToolResult {
+		return &mcp.CallToolResult{IsError: true, Meta: meta,
+			Content: []mcp.Content{&mcp.TextContent{Text: "private-error"}}}
+	}
+	cases := []struct {
+		name   string
+		result *mcp.CallToolResult
+		err    error
+		code   any // nil: the event carries no error code.
+	}{
+		{"tool error with a code", failed(mcp.Meta{"com.daytona/error_code": "NOT_FOUND"}), nil, "NOT_FOUND"},
+		{"tool error without a code", failed(nil), nil, "UNKNOWN"},
+		{"text in place of a code", failed(mcp.Meta{"com.daytona/error_code": "private-detail in the code"}), nil, "UNKNOWN"},
+		{"deadline", nil, context.DeadlineExceeded, "REQUEST_TIMEOUT"},
+		{"cancelled", nil, context.Canceled, "REQUEST_CANCELLED"},
+		{"protocol error", nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "private-error"}, "-32602"},
+		{"handler error", nil, errors.New("private-error"), "INTERNAL_ERROR"},
+		// The tool-call log counts a call that returns no result as failed.
+		{"no result", nil, nil, "INTERNAL_ERROR"},
+		// Last, so a code left on the connection's shared properties shows here.
+		{"success", &mcp.CallToolResult{}, nil, nil},
+	}
+	sink := &ingestion{}
+	server := httptest.NewServer(sink)
+	defer server.Close()
+	recorder, err := newAnalytics(AnalyticsConfig{Token: "phc_test", Host: server.URL}, "2.11.0", slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	current := 0
+	handler := recorder.middleware(creds.LogIdentity{Kind: creds.KindOAuth, ID: "user_123"}, ConnectionOptions{})(
+		func(context.Context, string, mcp.Request) (mcp.Result, error) {
+			if tc := cases[current]; tc.err != nil {
+				return nil, tc.err
+			}
+			return cases[current].result, nil
+		})
+	// When: each case is one tool call, named by its position.
+	for i, tc := range cases {
+		current = i
+		_, err := handler(t.Context(), "tools/call", &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+			Name: "tool_" + strconv.Itoa(i), Arguments: []byte(`{}`)}})
+		require.Equal(t, tc.err, err, tc.name)
+	}
+	recorder.close()
+	// Then: a failed call carries its bounded code, and a success carries none.
+	codes := map[string]any{}
+	for _, event := range sink.events(t) {
+		properties, ok := event["properties"].(map[string]any)
+		require.True(t, ok)
+		name, ok := properties["$mcp_tool_name"].(string)
+		require.True(t, ok)
+		codes[name] = properties["daytona_error_code"]
+		if properties["$mcp_is_error"] == true {
+			require.NotNil(t, properties["daytona_error_code"], name)
+		}
+	}
+	require.Len(t, codes, len(cases))
+	for i, tc := range cases {
+		require.Equal(t, tc.code, codes["tool_"+strconv.Itoa(i)], tc.name)
+	}
+	require.NotContains(t, sink.raw(), "private-")
+}
+
+func TestAnalyticsRecordsAnUnlistedToolWithoutAPersonProfile(t *testing.T) {
+	// Given: a server with one tool, the analytics middleware, and a client.
+	sink := &ingestion{}
+	ingest := httptest.NewServer(sink)
+	defer ingest.Close()
+	recorder, err := newAnalytics(AnalyticsConfig{Token: "phc_test", Host: ingest.URL}, "2.11.0", slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	instance := mcp.NewServer(&mcp.Implementation{Name: "analytics-test", Version: "1"}, nil)
+	mcp.AddTool(instance, &mcp.Tool{Name: "sandbox_list"},
+		func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+			return &mcp.CallToolResult{}, nil, nil
+		})
+	identity := creds.LogIdentity{Kind: creds.KindOAuth, ID: "user_123", OrgID: "org-456"}
+	instance.AddReceivingMiddleware(recorder.middleware(identity, ConnectionOptions{}))
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	serverSession, err := instance.Connect(t.Context(), serverTransport, nil)
+	require.NoError(t, err)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "analytics-client", Version: "1"}, nil).
+		Connect(t.Context(), clientTransport, nil)
+	require.NoError(t, err)
+	// When: the client calls a tool the server does not list.
+	_, err = session.CallTool(t.Context(), &mcp.CallToolParams{
+		Name: "daytona_api_write", Arguments: map[string]any{"operation": "private-operation"}})
+	require.Error(t, err)
+	require.NoError(t, session.Close())
+	require.NoError(t, serverSession.Wait())
+	recorder.close()
+	// Then: one event names the tool and the caller, with no person profile.
+	events := sink.events(t)
+	require.Len(t, events, 1)
+	require.Equal(t, "$mcp_unknown_tool", events[0]["event"])
+	require.Equal(t, "user_123", events[0]["distinct_id"])
+	require.Equal(t, map[string]any{"process_person_profile": false}, events[0]["options"])
+	properties, ok := events[0]["properties"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "daytona_api_write", properties["$mcp_tool_name"])
+	require.Equal(t, map[string]any{"organization": "org-456"}, properties["$groups"])
+	for _, key := range []string{"$mcp_parameters", "$mcp_response", "$set"} {
+		require.NotContains(t, properties, key)
+	}
+	require.NotContains(t, sink.raw(), "private-operation")
 }
 
 func TestAnalyticsRecordsWhetherTheConnectionListsTheAPITools(t *testing.T) {
