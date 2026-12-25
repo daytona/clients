@@ -19,6 +19,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Any, ClassVar, Dict, List, Optional
+from daytona.v2._gen.api.models.sandbox_identity_aws_role import SandboxIdentityAwsRole
 from daytona.v2._gen.api.models.sandbox_identity_fetch import SandboxIdentityFetch
 from typing import Optional, Set
 from typing_extensions import Self
@@ -35,8 +36,9 @@ class SandboxIdentitySettings(BaseModel):
     """
     The sandbox's identity settings beside its `identity_tokens`.
     """ # noqa: E501
+    aws_role: Optional[SandboxIdentityAwsRole] = Field(default=None, description="The IAM role whose temporary credentials sign the sandbox's AWS requests. Omit it for none.")
     fetch: Optional[SandboxIdentityFetch] = Field(default=None, description="The identity token fetch endpoint. Omit it for none.")
-    __properties: ClassVar[List[str]] = ["fetch"]
+    __properties: ClassVar[List[str]] = ["aws_role", "fetch"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -79,9 +81,17 @@ class SandboxIdentitySettings(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of aws_role
+        if self.aws_role:
+            _dict['aws_role'] = self.aws_role.to_dict()
         # override the default output from pydantic by calling `to_dict()` of fetch
         if self.fetch:
             _dict['fetch'] = self.fetch.to_dict()
+        # set to None if aws_role (nullable) is None
+        # and model_fields_set contains the field
+        if self.aws_role is None and "aws_role" in self.model_fields_set:
+            _dict['aws_role'] = None
+
         # set to None if fetch (nullable) is None
         # and model_fields_set contains the field
         if self.fetch is None and "fetch" in self.model_fields_set:
@@ -99,6 +109,7 @@ class SandboxIdentitySettings(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
+            **({"aws_role": SandboxIdentityAwsRole.from_dict(obj["aws_role"]) if obj["aws_role"] is not None else None} if "aws_role" in obj else {}),
             **({"fetch": SandboxIdentityFetch.from_dict(obj["fetch"]) if obj["fetch"] is not None else None} if "fetch" in obj else {})
         })
         return _obj

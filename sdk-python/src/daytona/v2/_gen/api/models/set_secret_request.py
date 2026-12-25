@@ -19,6 +19,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
+from daytona.v2._gen.api.models.aws_secret_credentials import AwsSecretCredentials
 from typing import Optional, Set
 from typing import FrozenSet
 from typing_extensions import Self
@@ -71,9 +72,10 @@ class SetSecretRequest(BaseModel):
     A secret value and its metadata. Values are encrypted at rest and are write-only.
     """ # noqa: E501
     allowed_domains: Optional[List[StrictStr]] = Field(default=None, description="Required per-secret egress scope: hostnames or `*.` wildcards, or `[\"*\"]` for any verified host. Hostnames must be ASCII with at least two LDH labels (1..63 characters each, no leading/trailing hyphen; at most 253 characters total). IP literals and public-suffix wildcards are rejected. Entries are lowercased, one trailing dot is removed, and duplicates are removed in input order on create and update. Empty or omitted is rejected. Existing stored rows are not migrated.")
+    aws: Optional[AwsSecretCredentials] = None
     description: Optional[StrictStr] = Field(default=None, description="An optional user-facing description.")
-    value: StrictStr = Field(description="The secret value (max 64 KiB). Write-only — never echoed back.")
-    __properties: ClassVar[List[str]] = ["allowed_domains", "description", "value"]
+    value: Optional[StrictStr] = Field(default=None, description="The secret value (max 64 KiB), for a `value` secret. Exactly one of `value` and `aws` is required. Write-only — never echoed back.")
+    __properties: ClassVar[List[str]] = ["allowed_domains", "aws", "description", "value"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["value", ])
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
@@ -127,6 +129,9 @@ class SetSecretRequest(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of aws
+        if self.aws:
+            _dict['aws'] = self.aws.to_dict()
         # set to None if description (nullable) is None
         # and model_fields_set contains the field
         if self.description is None and "description" in self.model_fields_set:
@@ -145,8 +150,9 @@ class SetSecretRequest(BaseModel):
 
         _obj = cls.model_validate({
             **({"allowed_domains": obj["allowed_domains"]} if "allowed_domains" in obj else {}),
+            **({"aws": AwsSecretCredentials.from_dict(obj["aws"]) if obj["aws"] is not None else None} if "aws" in obj else {}),
             **({"description": obj["description"]} if "description" in obj else {}),
-            "value": obj.get("value")
+            **({"value": obj["value"]} if "value" in obj else {})
         })
         return _obj
 

@@ -20,6 +20,7 @@ import json
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from daytona.v2._gen.api.models.identity_token_algorithm import IdentityTokenAlgorithm
+from daytona.v2._gen.api.models.sandbox_identity_aws_session_tags import SandboxIdentityAwsSessionTags
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -38,13 +39,15 @@ class SandboxIdentityBinding(BaseModel):
     alg: IdentityTokenAlgorithm
     allowed_domains: List[StrictStr] = Field(description="The hosts the token may be sent to.")
     audience: StrictStr = Field(description="The token's audience (`aud`).")
+    aws_session_tags: Optional[SandboxIdentityAwsSessionTags] = Field(default=None, description="The AWS session tags the token carries, or null for none.")
     claim_labels: List[StrictStr] = Field(description="The sandbox label keys the token carries in its `labels` claim.")
     expiration_seconds: StrictInt = Field(description="The token's lifetime in seconds.")
     header: Optional[StrictStr] = Field(default=None, description="The request header the token is also sent in, or null.")
     name: StrictStr = Field(description="The guest environment variable that holds the placeholder.")
     prefix: Optional[StrictStr] = Field(default=None, description="The text sent before the token in `header`, or null.")
+    sub_template: Optional[StrictStr] = Field(default=None, description="The template of the token's `sub`, or null for the default `sub`.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["alg", "allowed_domains", "audience", "claim_labels", "expiration_seconds", "header", "name", "prefix"]
+    __properties: ClassVar[List[str]] = ["alg", "allowed_domains", "audience", "aws_session_tags", "claim_labels", "expiration_seconds", "header", "name", "prefix", "sub_template"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -89,10 +92,18 @@ class SandboxIdentityBinding(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of aws_session_tags
+        if self.aws_session_tags:
+            _dict['aws_session_tags'] = self.aws_session_tags.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
                 _dict[_key] = _value
+
+        # set to None if aws_session_tags (nullable) is None
+        # and model_fields_set contains the field
+        if self.aws_session_tags is None and "aws_session_tags" in self.model_fields_set:
+            _dict['aws_session_tags'] = None
 
         # set to None if header (nullable) is None
         # and model_fields_set contains the field
@@ -103,6 +114,11 @@ class SandboxIdentityBinding(BaseModel):
         # and model_fields_set contains the field
         if self.prefix is None and "prefix" in self.model_fields_set:
             _dict['prefix'] = None
+
+        # set to None if sub_template (nullable) is None
+        # and model_fields_set contains the field
+        if self.sub_template is None and "sub_template" in self.model_fields_set:
+            _dict['sub_template'] = None
 
         return _dict
 
@@ -119,11 +135,13 @@ class SandboxIdentityBinding(BaseModel):
             "alg": obj.get("alg"),
             "allowed_domains": obj.get("allowed_domains"),
             "audience": obj.get("audience"),
+            **({"aws_session_tags": SandboxIdentityAwsSessionTags.from_dict(obj["aws_session_tags"]) if obj["aws_session_tags"] is not None else None} if "aws_session_tags" in obj else {}),
             "claim_labels": obj.get("claim_labels"),
             "expiration_seconds": obj.get("expiration_seconds"),
             **({"header": obj["header"]} if "header" in obj else {}),
             "name": obj.get("name"),
-            **({"prefix": obj["prefix"]} if "prefix" in obj else {})
+            **({"prefix": obj["prefix"]} if "prefix" in obj else {}),
+            **({"sub_template": obj["sub_template"]} if "sub_template" in obj else {})
         })
         # store additional fields in additional_properties
         for _key in obj.keys():

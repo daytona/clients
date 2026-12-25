@@ -34,7 +34,7 @@ class ForkSandboxRequest(BaseModel):
     """
     ForkSandboxRequest
     """ # noqa: E501
-    create_timeout_seconds: Optional[StrictInt] = Field(default=None, description="Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment. When it passes, the fork is removed, or, where timed-out creates are kept, it ends `failed` with error `queue_timed_out`.")
+    create_timeout_seconds: Optional[StrictInt] = Field(default=None, description="Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment. When it passes, the fork is removed; where timed-out creates are kept, a fork whose copy never started ends `failed` with error `queue_timed_out` instead (not a macOS fork).")
     idempotency_key: Optional[StrictStr] = Field(default=None, description="Key used to replay the same fork safely. Must agree with `Idempotency-Key` if both are set.")
     memory: Optional[StrictBool] = Field(default=None, description="Whether to copy memory so the child can continue the source's running processes. On Linux, the default is `true`; `false` copies only the disk, and a stopped source is always copied disk-only. On Windows, omit this field or pass `true` for a live memory fork; `false` is unsupported. On macOS, omit this field or pass `false` for a disk-only fork; `true` is unsupported.")
     name: Optional[StrictStr] = Field(default=None, description="Name for the new sandbox. Defaults to `<source>-fork` if that is a valid name, otherwise a generated name.")
