@@ -6,12 +6,17 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 )
 
-var sandboxPortPath = regexp.MustCompile(`^/sandboxes/[^/]+/ports/[0-9]+$`)
+var (
+	sandboxPortPath = regexp.MustCompile(`^/sandboxes/[^/]+/ports/[0-9]+$`)
+	sandboxWakePath = regexp.MustCompile(`^/sandboxes/[^/]+/(start|resume)$`)
+)
 
 // Proxy wake hints are shared with the toolbox client.
 const (
@@ -65,6 +70,12 @@ func hintFor(ae *APIError) string {
 		return HintSandboxStartFailed
 	case ae.Status == http.StatusServiceUnavailable && ae.Method == http.MethodPost && strings.HasPrefix(ae.Path, "/sandboxes/") && strings.HasSuffix(ae.Path, "/access-token"):
 		return "retry shortly; if it keeps failing, this deployment does not issue sandbox access tokens and `sandbox ssh` cannot sign in"
+	case ae.Status == http.StatusServiceUnavailable && ae.Method == http.MethodPost && sandboxWakePath.MatchString(ae.Path):
+		verb := ae.Path[strings.LastIndex(ae.Path, "/")+1:]
+		if wait, ok := retryAfterHint(ae); ok {
+			return fmt.Sprintf("no capacity is free to %s the sandbox right now — retry in %s", verb, wait)
+		}
+		return fmt.Sprintf("no capacity is free to %s the sandbox right now — retry shortly", verb)
 	case ae.Status == http.StatusNotImplemented && ae.Code == CodeBillingDisabled:
 		return "billing is disabled on this deployment"
 	case ae.Status == http.StatusBadGateway && ae.Code == CodeBillingUnreachable:
@@ -122,18 +133,17 @@ func hintFor(ae *APIError) string {
 			return hint
 		}
 		return "an organization limit is reached — `daytona org limits` shows the current usage"
-	case ae.Status == http.StatusTooManyRequests && ae.Code == CodeOverloaded:
-		if retryAfter, ok := intExtra(ae.Body, "retry_after_seconds"); ok {
-			return fmt.Sprintf("the service is busy — retry in %ds", retryAfter)
-		}
-		return "the service is busy — retry shortly"
-	case ae.Status == http.StatusTooManyRequests && ae.Code == CodeRateLimited:
-		if retryAfter, ok := intExtra(ae.Body, "retry_after_seconds"); ok {
-			return fmt.Sprintf("rate limited — retry in %ds", retryAfter)
-		}
-		return "rate limited — retry shortly"
 	case ae.Status == http.StatusTooManyRequests:
-		return "rate limited — retry shortly"
+		// Not LIMIT_EXCEEDED (above): the same delay a retry would wait, from
+		// the body's retryAfterMs or retry_after_seconds, else Retry-After.
+		busy := "rate limited"
+		if ae.Code == CodeOverloaded {
+			busy = "the service is busy"
+		}
+		if wait, ok := retryAfterHint(ae); ok {
+			return fmt.Sprintf("%s — retry in %s", busy, wait)
+		}
+		return busy + " — retry shortly"
 	}
 	if ae.TraceID != "" {
 		return "trace id " + ae.TraceID + " (quote it in support requests)"
@@ -187,4 +197,17 @@ func intExtra(body map[string]any, key string) (int64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// retryAfterHint is the server's retry hint as a duration to show, read as
+// the capacity retry reads it, rounded up to whole seconds (at least one).
+func retryAfterHint(ae *APIError) (string, bool) {
+	delay := capacityRetryDelay(ae, -1)
+	if delay < 0 {
+		return "", false
+	}
+	if delay <= math.MaxInt64-time.Second {
+		delay = (delay + time.Second - 1).Truncate(time.Second)
+	}
+	return max(time.Second, delay).String(), true
 }

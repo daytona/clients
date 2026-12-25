@@ -31,6 +31,14 @@ type BuildImageOptions struct {
 	Region string
 	// CPUArch selects amd64 or arm64; empty uses the server default.
 	CPUArch CPUArch
+	// CreateTimeout is how long a Dockerfile build may wait for a builder
+	// before the server fails the image with the error queue_timed_out (a wait
+	// then returns *ImageBuildTimeoutError with Reason "queue_timed_out"). Nil
+	// omits it and keeps the server default; WaitForever selects the server
+	// maximum; otherwise whole seconds (0 returns ErrBadRequest before a request).
+	// A short one is the fail-fast choice for callers that fail over to
+	// another region.
+	CreateTimeout *time.Duration
 }
 
 // BuildFromContextOptions selects a Dockerfile in a path or reader build context.
@@ -78,6 +86,7 @@ type imageBuildRequest struct {
 	Source          *imageRegistrySource `json:"source,omitempty"`
 	Dockerfile      string               `json:"dockerfile,omitempty"`
 	ContextUploadID string               `json:"context_upload_id,omitempty"`
+	CreateTimeout   *int64               `json:"create_timeout_seconds,omitempty"`
 }
 
 func imageOptions(options BuildImageOptions) (imageBuildRequest, error) {
@@ -107,8 +116,23 @@ func imageOptions(options BuildImageOptions) (imageBuildRequest, error) {
 		seconds := wireSeconds(options.IdleExpiry)
 		result.IdleExpiry = &seconds
 	}
+	var err error
+	if result.CreateTimeout, err = imageCreateTimeout(options.CreateTimeout); err != nil {
+		return result, err
+	}
 	if result.Name != "" && result.IdleExpiry != nil {
 		return result, badRequest("IdleExpiry applies only to anonymous images; omit Name or IdleExpiry")
 	}
 	return result, nil
+}
+
+// imageCreateTimeout is the wire CreateTimeout of a build. Zero is refused
+// here, as CreateFromBuild refuses it, rather than sent for the server to
+// refuse.
+func imageCreateTimeout(input *time.Duration) (*int64, error) {
+	seconds, err := queueBudget("CreateTimeout", input)
+	if err == nil && seconds != nil && *seconds == 0 {
+		err = badRequest("CreateTimeout must not be 0")
+	}
+	return seconds, err
 }

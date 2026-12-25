@@ -3443,6 +3443,48 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    "v2.sandbox.start_timed_out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A sandbox start timed out
+         * @description Sent as an HTTP POST with a JSON body to each of the organization's webhook endpoints that subscribes to this event type. Every delivery carries three headers: `svix-id`, the message ID, which stays the same when a delivery is retried; `svix-timestamp`, the send time in seconds since the Unix epoch; and `svix-signature`, the signature. To verify a delivery, pass the raw request body, before parsing it, and the three headers to a Svix webhook verification library, with the endpoint's signing secret (`whsec_...`) from the dashboard's Webhooks page. Reject a delivery whose signature does not verify or whose timestamp is more than five minutes from the current time. Deduplicate deliveries on `svix-id`. Deliveries are not ordered; order the events of one resource (a sandbox, volume, image, snapshot, or the wallet) by their `occurred_at`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description The `v2.sandbox.start_timed_out` payload. Sent when a start, resume or restart the sandbox accepted was not placed before its `start_timeout_at`, and the sandbox returned to rest with `last_error` `QUEUE_TIMEOUT`. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["V2SandboxStartTimedOutWebhook"];
+                };
+            };
+            responses: {
+                /** @description The delivery was received. Any 2xx status acknowledges it; any other status, or no answer, is retried. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "v2.sandbox.status_changed": {
         parameters: {
             query?: never;
@@ -4549,7 +4591,7 @@ export interface components {
             cpu?: number | null;
             /**
              * Format: int64
-             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
              */
             create_timeout_seconds?: number | null;
             /**
@@ -4693,6 +4735,11 @@ export interface components {
             context: string;
             /** @description The CPU architecture: `amd64` or `arm64`. Omit it to use the region default. */
             cpu_arch?: string | null;
+            /**
+             * Format: int64
+             * @description Seconds the build may wait for a builder. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment.
+             */
+            create_timeout_seconds?: number | null;
             /** @description Path of the Dockerfile within the context. Defaults to `Dockerfile`. */
             dockerfile?: string | null;
             /**
@@ -4727,6 +4774,11 @@ export interface components {
              * @example arm64
              */
             cpu_arch?: string | null;
+            /**
+             * Format: int64
+             * @description Seconds the build may wait for a builder. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment.
+             */
+            create_timeout_seconds?: number | null;
             /**
              * @description An inline, self-contained Dockerfile body to build. Local files cannot be used with `COPY` or `ADD`; use `multipart/form-data` to upload a build context. Mutually exclusive with `source`.
              * @example FROM alpine:3.20
@@ -4795,11 +4847,7 @@ export interface components {
             cores?: number | null;
             /**
              * Format: int64
-             * @description Seconds the sandbox can take to reach `running`: 3600 by default, or
-             *     86400 for an image captured on an earlier version of macOS sandboxes.
-             *     `-1` uses the maximum, 86400. After this time, the platform deletes the
-             *     sandbox. The time includes the wait for a Mac. A reservation that this
-             *     create bought stays bought and charged after that delete.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
              */
             create_timeout_seconds?: number | null;
             /**
@@ -5116,7 +5164,7 @@ export interface components {
         CreateSandboxFromSnapshotRequest: {
             /**
              * Format: int64
-             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
              */
             create_timeout_seconds?: number | null;
             /** @description Key used to replay the same create operation safely. */
@@ -5204,7 +5252,7 @@ export interface components {
             cpu_type?: string | null;
             /**
              * Format: int64
-             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
              */
             create_timeout_seconds?: number | null;
             /**
@@ -5613,6 +5661,11 @@ export interface components {
             toolbox_proxy_url: string;
         };
         ForkSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment. When it passes, the fork is removed, or, where timed-out creates are kept, it ends `failed` with error `queue_timed_out`.
+             */
+            create_timeout_seconds?: number | null;
             /** @description Key used to replay the same fork safely. Must agree with `Idempotency-Key` if both are set. */
             idempotency_key?: string | null;
             /**
@@ -5752,6 +5805,11 @@ export interface components {
              */
             billed_bytes?: number | null;
             /**
+             * Format: date-time
+             * @description When a builder started the build; null before.
+             */
+            build_started_at?: string | null;
+            /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
              */
@@ -5839,6 +5897,11 @@ export interface components {
              *     project, and platform images cannot be renamed, converted, or deleted.
              */
             platform: boolean;
+            /**
+             * Format: int64
+             * @description Seconds the build waited for a builder; null before it started.
+             */
+            queue_wait_seconds?: number | null;
             /** @description The home region. */
             region_id: string;
             /** @description Every region where the image is available. */
@@ -6053,6 +6116,11 @@ export interface components {
              */
             billed_bytes?: number | null;
             /**
+             * Format: date-time
+             * @description When a builder started the build; null before.
+             */
+            build_started_at?: string | null;
+            /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
              */
@@ -6142,6 +6210,11 @@ export interface components {
              *     project, and platform images cannot be renamed, converted, or deleted.
              */
             platform: boolean;
+            /**
+             * Format: int64
+             * @description Seconds the build waited for a builder; null before it started.
+             */
+            queue_wait_seconds?: number | null;
             /** @description The home region. */
             region_id: string;
             /** @description Every region where the image is available. */
@@ -6233,8 +6306,12 @@ export interface components {
              */
             type: "manifest";
         };
-        /** @description The build status of an image. */
-        ImageStatus: ("pending" | "building" | "ready" | "failed") | (string & {});
+        /**
+         * @description The build status of an image. `queued`: waiting for a builder slot
+         *     (emitted from a later release). `pending`: handed to the build queue,
+         *     waiting for a builder.
+         */
+        ImageStatus: ("queued" | "pending" | "building" | "ready" | "failed") | (string & {});
         /** @description The source platform and resource ID of an imported resource. */
         ImportedFrom: {
             /**
@@ -8429,6 +8506,25 @@ export interface components {
              */
             memory_mib?: number | null;
         };
+        /** @description Options for a sandbox restart. */
+        RestartSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds the start that follows the restart's stop may wait for
+             *     capacity. Defaults to 86400 (one day); `-1` uses the maximum. The wait
+             *     is capped by the deployment.
+             */
+            queue_timeout_seconds?: number | null;
+        };
+        /** @description Options for a sandbox resume. */
+        ResumeSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds the resume may wait for capacity. Defaults to 86400 (one day);
+             *     `-1` uses the maximum. The wait is capped by the deployment.
+             */
+            queue_timeout_seconds?: number | null;
+        };
         Role: {
             /** @description The role's purpose. */
             description: string;
@@ -8505,6 +8601,7 @@ export interface components {
             /**
              * Format: date-time
              * @description Create deadline; absent after the sandbox reaches its target status.
+             *     A create that timed out keeps the deadline that passed.
              */
             create_timeout_at?: string | null;
             /**
@@ -8545,7 +8642,7 @@ export interface components {
              * @description Writable disk size in MiB.
              */
             disk_mib: number;
-            /** @description Failure detail, or null when no failure is recorded. */
+            /** @description Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started. */
             error?: string | null;
             /** @description Source sandbox ID when this sandbox is a fork. */
             forked_from?: string | null;
@@ -8589,6 +8686,12 @@ export interface components {
              * @description When activity was last observed.
              */
             last_activity_at?: string | null;
+            /**
+             * @description Why the last start, resume or restart this sandbox accepted ended without
+             *     running it, or null. `QUEUE_TIMEOUT`: it was not placed before
+             *     `start_timeout_at`. Cleared when the next start, resume or restart is accepted.
+             */
+            last_error?: null | components["schemas"]["SandboxLastError"];
             /** @description Automatic timeout and idle-expiry behavior. */
             lifecycle_policy?: null | components["schemas"]["LifecyclePolicy"];
             /** @description How a macOS sandbox resumed; absent when it has not resumed. */
@@ -8638,12 +8741,15 @@ export interface components {
              */
             ssh_gateway_port?: number | null;
             /**
-             * @description Whether a start this sandbox accepted has not run yet: the start of a
-             *     paused macOS sandbox, which stops it and boots its disk once the disk
-             *     is saved, or a restart. The start runs without another call;
-             *     `POST /sandboxes/{sandbox_id}/stop` cancels it.
+             * @description Whether a start, resume or restart this sandbox accepted has not
+             *     reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
              */
             start_pending?: boolean | null;
+            /**
+             * Format: date-time
+             * @description Deadline of the pending start, resume or restart; absent when none is pending.
+             */
+            start_timeout_at?: string;
             /**
              * Format: date-time
              * @description When the sandbox most recently started.
@@ -8665,6 +8771,13 @@ export interface components {
             updated_at?: string | null;
             /** @description Default operating-system user. */
             user?: string | null;
+            /**
+             * Format: int64
+             * @description Counter that increases with every change to this sandbox. Compare it
+             *     with the `version` of a start, resume or restart response to ignore
+             *     older reads.
+             */
+            version?: number;
         };
         /** @description What a signature authorizes. Each value is one proxy door. */
         SandboxAccessOperation: ("process_attach" | "desktop") | (string & {});
@@ -8932,6 +9045,8 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description Why the last start, resume or restart a sandbox accepted ended without running it. */
+        SandboxLastError: "QUEUE_TIMEOUT" | (string & {});
         /** @description Lifecycle update response for `PATCH /sandboxes/{id}/lifecycle-policy` and `POST /sandboxes/{id}/reset-idle-timer`. */
         SandboxLifecyclePolicy: {
             /** @description The sandbox ID. */
@@ -8942,6 +9057,8 @@ export interface components {
         SandboxLimits: {
             /** @description The concurrent sandbox limit and current usage. */
             concurrent: components["schemas"]["UsageLimit"];
+            /** @description Work waiting for admission without holding a concurrent slot: creates and wakes waiting for capacity. Never counted in `concurrent`. `limit` is null until queued work has its own limit. */
+            queued: components["schemas"]["UsageLimit"];
             /**
              * @deprecated
              * @description The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.
@@ -9138,6 +9255,35 @@ export interface components {
              * @description The longest `timeout_seconds` a sandbox may have now, in seconds: the organization's own cap, bounded by the plan maximum.
              */
             max_seconds: number;
+        };
+        /**
+         * @description An accepted start, resume or restart of a sandbox: the [`AsyncOperation`]
+         *     envelope plus the pending wake.
+         */
+        SandboxWakeOperation: {
+            /** @description The ID of the sandbox. */
+            id: string;
+            /**
+             * @description Whether a start, resume or restart this sandbox accepted has not
+             *     reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
+             */
+            start_pending: boolean;
+            /**
+             * Format: date-time
+             * @description Deadline of the pending start, resume or restart; absent when none is pending.
+             */
+            start_timeout_at?: string;
+            /**
+             * @description The sandbox's lifecycle status at acceptance.
+             * @example assigned
+             */
+            status: string;
+            /**
+             * Format: int64
+             * @description The sandbox's version at acceptance. Clients ignore observations of
+             *     this sandbox with a lower `version`.
+             */
+            version: number;
         };
         SearchTotalRelation: ("eq" | "gte") | (string & {});
         /** @description Secret metadata. The value is write-only. */
@@ -9584,6 +9730,15 @@ export interface components {
         SsoSetupLink: {
             /** @description The setup URL, which expires five minutes after issuance. */
             url: string;
+        };
+        /** @description Options for a sandbox start. */
+        StartSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds the start may wait for capacity. Defaults to 86400 (one day);
+             *     `-1` uses the maximum. The wait is capped by the deployment.
+             */
+            queue_timeout_seconds?: number | null;
         };
         StorageLimits: {
             /**
@@ -10200,6 +10355,33 @@ export interface components {
             /** @description The event type, `v2.sandbox.created`. */
             type: components["schemas"]["WebhookEventType"];
         };
+        /** @description The `v2.sandbox.start_timed_out` webhook payload. */
+        V2SandboxStartTimedOutWebhook: {
+            /**
+             * Format: date-time
+             * @description When the start, resume or restart timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.
+             */
+            occurred_at: string;
+            /**
+             * Format: uuid
+             * @description The ID of the organization that owns the sandbox.
+             */
+            organization_id: string;
+            /**
+             * Format: uuid
+             * @description The ID of the project that owns the sandbox.
+             */
+            project_id: string;
+            /** @description The sandbox, back at rest. */
+            sandbox: components["schemas"]["WebhookSandboxStartTimedOut"];
+            /**
+             * Format: date-time
+             * @description When the webhook was sent, as an RFC 3339 timestamp in UTC.
+             */
+            timestamp: string;
+            /** @description The event type, `v2.sandbox.start_timed_out`. */
+            type: components["schemas"]["WebhookEventType"];
+        };
         /** @description The `v2.sandbox.status_changed` webhook payload. */
         V2SandboxStatusChangedWebhook: {
             /** @description The status before the change. */
@@ -10564,7 +10746,7 @@ export interface components {
          *     `v2.<resource>.<event>`. More event types may be added; receivers must
          *     accept values they don't recognize.
          */
-        WebhookEventType: ("v2.sandbox.created" | "v2.sandbox.status_changed" | "v2.volume.created" | "v2.volume.status_changed" | "v2.image.created" | "v2.image.status_changed" | "v2.image.deleted" | "v2.snapshot.created" | "v2.snapshot.status_changed" | "v2.snapshot.deleted" | "v2.wallet.low_balance" | "v2.wallet.depleted") | (string & {});
+        WebhookEventType: ("v2.sandbox.created" | "v2.sandbox.status_changed" | "v2.sandbox.start_timed_out" | "v2.volume.created" | "v2.volume.status_changed" | "v2.image.created" | "v2.image.status_changed" | "v2.image.deleted" | "v2.snapshot.created" | "v2.snapshot.status_changed" | "v2.snapshot.deleted" | "v2.wallet.low_balance" | "v2.wallet.depleted") | (string & {});
         /**
          * @description The image a webhook is about: a subset of the `Image` returned by
          *     `GET /images/{image_id}`, with the same field names and values.
@@ -10625,6 +10807,19 @@ export interface components {
             /** @description The region the sandbox runs in. */
             region_id: string;
             /** @description The sandbox status. */
+            status: components["schemas"]["SandboxStatus"];
+        };
+        /**
+         * @description The sandbox of a `v2.sandbox.start_timed_out` webhook: a subset of the
+         *     `Sandbox` returned by `GET /sandboxes/{sandbox_id}`, with the same field
+         *     names and values.
+         */
+        WebhookSandboxStartTimedOut: {
+            /** @description The sandbox ID. */
+            id: string;
+            /** @description Why the start, resume or restart ended without running the sandbox. */
+            last_error: components["schemas"]["SandboxLastError"];
+            /** @description The status the sandbox returned to. */
             status: components["schemas"]["SandboxStatus"];
         };
         /**
@@ -11415,7 +11610,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `region_id`, `cpu_arch`, and the file field `context` (a build-context tar). */
+        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `region_id`, `cpu_arch`, `create_timeout_seconds`, and the file field `context` (a build-context tar). */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateImageRequest"];
@@ -11433,7 +11628,7 @@ export interface operations {
                     "application/json": components["schemas"]["AsyncOperation"];
                 };
             };
-            /** @description The request body or target region is invalid (`BAD_REQUEST`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`) */
+            /** @description The request body or target region is invalid (`BAD_REQUEST`), the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`), or the create timeout is out of range (`CREATE_TTL_OUT_OF_RANGE`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -23323,7 +23518,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional. A GPU sandbox that reboots in place does not wait for capacity. */
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["RestartSandboxRequest"];
+            };
+        };
         responses: {
             /** @description Accepted: the sandbox restart. `status` is the sandbox's status at acceptance: `stopping` for a sandbox that stops and starts again, `running` for a GPU sandbox that reboots in place: its guest has gone down when this answers, and its toolbox answers again once the rebooted guest is up */
             202: {
@@ -23332,7 +23532,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AsyncOperation"];
+                    "application/json": components["schemas"]["SandboxWakeOperation"];
+                };
+            };
+            /** @description queue_timeout_seconds is not -1 or from 1 to 86400, or is not an integer (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -23391,7 +23601,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional. A Windows or macOS sandbox does not wait for capacity. */
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["ResumeSandboxRequest"];
+            };
+        };
         responses: {
             /** @description Accepted: the sandbox resume */
             202: {
@@ -23400,10 +23615,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AsyncOperation"];
+                    "application/json": components["schemas"]["SandboxWakeOperation"];
                 };
             };
-            /** @description The sandbox has a network policy, which a Windows sandbox cannot enforce (`BAD_REQUEST`) */
+            /** @description queue_timeout_seconds is not -1 or from 1 to 86400, or is not an integer (`BAD_REQUEST`). The sandbox has a network policy, which a Windows sandbox cannot enforce (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -23758,7 +23973,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional. A macOS start waits for its Mac within the same budget. */
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["StartSandboxRequest"];
+            };
+        };
         responses: {
             /** @description Accepted: the sandbox start. A paused macOS sandbox stops before its disk is booted and answers with status `stopping`, as does a repeated start while it is still stopping or its disk is still being saved; other accepted starts answer with status `assigned`. A start refused after the asynchronous stop leaves the sandbox stopped with the reason in its error */
             202: {
@@ -23767,7 +23987,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AsyncOperation"];
+                    "application/json": components["schemas"]["SandboxWakeOperation"];
+                };
+            };
+            /** @description queue_timeout_seconds is not -1 or from 1 to 86400, or is not an integer (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             401: components["responses"]["Unauthorized"];

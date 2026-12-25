@@ -59,7 +59,9 @@ func (c *Client) List(ctx context.Context, opts *ListSandboxesOptions) (*Page[*S
 }
 
 // ListAll traverses pages until exhaustion, a repeated cursor, an error, or
-// caller cancellation. Breaking iteration makes no further requests.
+// caller cancellation. Breaking iteration makes no further requests. The
+// total scales with the organization's running quota plus up to ten times
+// that in queued sandboxes, plus a day of creates that timed out in the queue.
 func (c *Client) ListAll(ctx context.Context, opts *ListSandboxesOptions) iter.Seq2[*Sandbox, error] {
 	options := ListSandboxesOptions{}
 	if opts != nil {

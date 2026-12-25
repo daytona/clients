@@ -26,7 +26,7 @@ const PROJECT_BUDGET: ResponseFields = {
 }
 const USAGE: ResponseFields = { limit: 'integer|null', usage: 'integer' }
 const ORGANIZATION_LIMITS: ResponseFields = {
-  sandboxes: nested({ concurrent: nested(USAGE), total: nested(USAGE) }),
+  sandboxes: nested({ concurrent: nested(USAGE), total: nested(USAGE), queued: nested(USAGE, 'omittable') }),
   image_builds: nested({ concurrent: nested(USAGE) }),
   storage: nested({ volumes: nested(USAGE), images: nested(USAGE), snapshots: nested(USAGE) }),
   secrets_per_project: nested(USAGE), api_keys_per_project: nested(USAGE), api_keys_per_organization: nested(USAGE),
@@ -96,7 +96,11 @@ function usageLimit(data: { readonly limit: number | null; readonly usage: numbe
 export function organizationLimits(value: api.OrganizationLimits): OrganizationLimits {
   const data = checkResponse<api.OrganizationLimits>(value, ORGANIZATION_LIMITS, 'organization limits')
   return deepFrozen({
-    sandboxes: { concurrent: usageLimit(data.sandboxes.concurrent), total: usageLimit(data.sandboxes.total) },
+    sandboxes: {
+      concurrent: usageLimit(data.sandboxes.concurrent),
+      total: usageLimit(data.sandboxes.total),
+      ...(data.sandboxes.queued !== undefined ? { queued: usageLimit(data.sandboxes.queued) } : {}),
+    },
     imageBuilds: { concurrent: usageLimit(data.image_builds.concurrent) },
     storage: { volumes: usageLimit(data.storage.volumes), images: usageLimit(data.storage.images), snapshots: usageLimit(data.storage.snapshots) },
     secretsPerProject: usageLimit(data.secrets_per_project),

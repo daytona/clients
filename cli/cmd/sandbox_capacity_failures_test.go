@@ -84,6 +84,9 @@ func TestSandboxCapacity_preservesLatePOSTResult_whenAttemptOutlastsBudget(t *te
 				status, response := 500, `{"code":"INTERNAL_ERROR","source":"DAYTONA_API","message":"uncertain"}`
 				if accepted {
 					status, response = 202, ga2CreateAck
+					if verb != "create" {
+						response = wakeAck(ga2SandboxID)
+					}
 				}
 				requests = append(requests,
 					expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: 503, response: `{"code":"OVERLOADED","source":"DAYTONA_API","retryAfterMs":1}`},

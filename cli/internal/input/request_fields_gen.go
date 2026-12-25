@@ -84,12 +84,13 @@ var requestFields = map[string]*Fields{
 		"wait_seconds": nil,
 	}},
 	"api.CreateImageRequest": &Fields{Object: map[string]*Fields{
-		"context_upload_id":   nil,
-		"cpu_arch":            nil,
-		"dockerfile":          nil,
-		"idle_expiry_seconds": nil,
-		"name":                nil,
-		"region_id":           nil,
+		"context_upload_id":      nil,
+		"cpu_arch":               nil,
+		"create_timeout_seconds": nil,
+		"dockerfile":             nil,
+		"idle_expiry_seconds":    nil,
+		"name":                   nil,
+		"region_id":              nil,
 		"source": &Fields{Union: &Union{Key: "type", Members: map[string]*Fields{
 			"named": &Fields{Object: map[string]*Fields{
 				"name": nil,

@@ -6,8 +6,8 @@
 import { strip } from './pyText.js'
 import type { AxiosInstance } from 'axios'
 import { BadRequestError, ClientClosedError, DaytonaError, NotFoundError, RequestTimeoutError, SandboxTerminalStateError } from './errors/DaytonaError.js'
-import { isBatchRequestFailure, targetPredicate, waitQueryKey } from './events.js'
-import type { ReadQuery, WaitHub, WaitOutcome } from './events.js'
+import { evaluate, isBatchRequestFailure, observationVersion, targetPredicate, terminalError as outcomeError, waitQueryKey } from './events.js'
+import type { ReadQuery, WaitHub, WaitOutcome, WakeFence } from './events.js'
 import { sleep } from './http.js'
 import { MAX_TIMER_DELAY_MS, optionalSeconds, waitDeadline } from './options.js'
 import { ReadRetry } from './readRetry.js'
@@ -97,10 +97,24 @@ export interface SandboxStateWaitOptions {
   readonly readAfterTarget?: () => boolean
   /** The lifecycle call the wait belongs to, named by the `SandboxTerminalStateError` it throws. */
   readonly operation?: string
+  /**
+   * The accepted start, resume or restart the wait follows, when the server
+   * answered it with a version: older observations decide nothing, a
+   * sandbox back at rest with no start pending ends the wait, and one at
+   * rest with a start pending keeps it waiting (`evaluate`). Its reads are
+   * unheld: a hold for the target is not released by every state that can
+   * end a wake (the return to `paused` of a resume no runner took).
+   */
+  readonly wake?: WakeFence
 }
 
 export function waitTimedOut(cause?: unknown): RequestTimeoutError {
   return new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK', cause })
+}
+
+/** The wait budget of an accepted start, resume or restart ran out while the platform still holds the start. */
+export function wakeTimedOut(sandboxId: string, cause?: unknown): RequestTimeoutError {
+  return new RequestTimeoutError(`sandbox ${sandboxId} is still waiting to start; it will start when capacity frees up, or call stop() to cancel`, { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK', cause })
 }
 
 export function waitQueryState(state: SandboxWaitState | undefined): string | undefined {
@@ -150,13 +164,15 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
   const confirmedTerminal = effectiveTerminal.filter((s) => IRREVERSIBLE_STATES.has(s))
   // One target is held with `wait=`; `creating` has no single wire status to hold.
   const single = new Set(states).size === 1 ? states[0] : undefined
-  const waitTarget = single === 'creating' ? undefined : single
+  const waitTarget = single === 'creating' || options.wake !== undefined ? undefined : single
   // A wait for `destroyed` alone holds its long polls with `wait_exact=deleted`,
   // and a wait for `stopped` alone with `wait_exact=stopped` once the sandbox
   // was seen `stopping` (waitQueryKey).
   const waitValue = waitQueryState(waitTarget)
   const exact = (): boolean => waitValue !== undefined && waitQueryKey(waitValue, effectiveTerminal, context.current().rawState) === 'wait_exact'
   const remaining = (): number | undefined => deadline === undefined ? undefined : Math.max(0, deadline - Date.now())
+  const predicate = targetPredicate(new Set<SandboxState>(states), new Set(effectiveTerminal), options.wake)
+  const timedOut = (cause?: unknown): RequestTimeoutError => options.wake === undefined ? waitTimedOut(cause) : wakeTimedOut(context.id, cause)
   const read = async (timeoutMs?: number, wait?: SandboxWaitState, readDeadline = deadline): Promise<SandboxReadOutcome> => {
     try {
       return await context.read(timeoutMs, wait, readDeadline, wait !== undefined && exact())
@@ -171,8 +187,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
   }
 
   // A terminal state a read found: its wire status and the server's reason.
-  const terminalError = (outcome: SandboxReadOutcome): SandboxTerminalStateError =>
-    new SandboxTerminalStateError(context.id, outcome.state, { rawState: outcome.rawState || undefined, reason: outcome.reason })
+  const terminalError = (outcome: SandboxReadOutcome): SandboxTerminalStateError => outcomeError(context.id, predicate, outcome)
   // A terminal hub report whose state came from the full read
   // `seen`: when that read shows the reported state and wire status, name the
   // server's explanation. `failed` and `lost` share the public `error`;
@@ -210,7 +225,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       // or the server's retry hint, within the deadline.
       await retry.pause(deadline, notBefore)
       const budget = remaining()
-      if (budget !== undefined && budget <= 0) throw waitTimedOut(retry.lastError)
+      if (budget !== undefined && budget <= 0) throw timedOut(retry.lastError)
       const pollStarted = Date.now()
       let outcome: SandboxReadOutcome
       try {
@@ -220,12 +235,17 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
           notBefore = pollStarted + spacing.intervalMs
           continue
         }
-        if (retry.lastError !== undefined && error instanceof RequestTimeoutError && error.source === 'SDK') throw waitTimedOut(retry.lastError)
+        if (retry.lastError !== undefined && error instanceof RequestTimeoutError && error.source === 'SDK') throw timedOut(retry.lastError)
+        if (options.wake !== undefined && error instanceof RequestTimeoutError && error.source === 'SDK') throw timedOut(error.cause)
         throw error
       }
+      // A close that began while the read was on the wire ends the wait,
+      // whatever the read showed.
+      if (context.closed?.aborted === true) throw new ClientClosedError()
       retry.succeeded()
-      if (states.some((target) => target === outcome.state)) return
-      if (effectiveTerminal.includes(outcome.state)) throw terminalError(outcome)
+      const verdict = evaluate(predicate, outcome)
+      if (verdict === 'resolve') return
+      if (verdict === 'reject') throw terminalError(outcome)
       const pause = Math.min(spacing.observe(outcome.rawState || outcome.state, Date.now() - pollStarted), remaining() ?? Infinity)
       if (pause > 0) await sleep(pause)
     }
@@ -251,9 +271,9 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     }
     let resolved: WaitOutcome
     const budget = remaining()
-    if (budget !== undefined && budget <= 0) throw waitTimedOut()
+    if (budget !== undefined && budget <= 0) throw timedOut()
     try {
-      resolved = await hub.wait(context.id, targetPredicate(new Set<SandboxState>(states), new Set(effectiveTerminal)), {
+      resolved = await hub.wait(context.id, predicate, {
         timeout: budget ?? 0,
         regionHint: context.region !== undefined && strip(context.region).toLowerCase() === 'local' ? undefined : context.region,
         onObserved,
@@ -270,10 +290,11 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
         context.observe(destroyedOutcome(context))
         return
       }
-      if (error instanceof RequestTimeoutError && error.source === 'SDK') throw waitTimedOut(error.cause)
+      if (error instanceof RequestTimeoutError && error.source === 'SDK') throw timedOut(error.cause)
       if (!(error instanceof SandboxTerminalStateError)) throw error
-      // The report's error message, verbatim (none clears the handle's).
-      context.observe({ state: error.state, rawState: error.rawState ?? '', reason: error.reason })
+      // The report's error message, verbatim (none clears the handle's), at
+      // the version it was observed at: an older one leaves the wake fields.
+      context.observe({ state: error.state, rawState: error.rawState ?? '', reason: error.reason, version: observationVersion(error) })
       throw lastRead === undefined ? error : withReason(error, lastRead)
     }
     // A close that began before this wait resumed wins, even over a wait that
@@ -289,7 +310,8 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     // sandbox, has nothing new to fill in). The target was observed, so
     // neither a spent budget nor a failed read turns that success into an
     // error.
-    if (resolved.state !== 'started' || options.readAfterTarget?.() !== true) return
+    // A plain read that resolved the wait (`fullRead`) already carries them.
+    if (resolved.state !== 'started' || resolved.fullRead === true || options.readAfterTarget?.() !== true) return
     // Read again after each await (a function, so the check is not narrowed
     // away by the one above).
     const closedNow = (): boolean => context.closed?.aborted === true
@@ -311,9 +333,17 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     // The read the handle now carries decides: a lifecycle wait never returns
     // a handle outside its targets. A terminal state no lag can show throws;
     // any other state (a read behind the event, or a later transition) polls
-    // on under the same deadline.
-    if (states.some((target) => target === outcome.state)) return
-    if (confirmedTerminal.includes(outcome.state)) throw terminalError(outcome)
+    // on under the same deadline. After a wake, the fence decides as for any
+    // read: an older read, or one at rest with the start still pending, polls
+    // on; one at rest with the start over throws.
+    if (options.wake !== undefined) {
+      const verdict = evaluate(predicate, outcome)
+      if (verdict === 'resolve') return
+      if (verdict === 'reject') throw terminalError(outcome)
+    } else {
+      if (states.some((target) => target === outcome.state)) return
+      if (confirmedTerminal.includes(outcome.state)) throw terminalError(outcome)
+    }
     spacing.observe(outcome.rawState || outcome.state, Date.now() - readStart)
     try {
       await pollForState(readStart)
@@ -326,5 +356,12 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     return
   }
 
-  await pollForState()
+  try {
+    await pollForState()
+  } catch (error) {
+    // A close that began while a read was on the wire wins.
+    if (context.closed?.aborted === true && !(error instanceof ClientClosedError)) throw new ClientClosedError()
+    throw error
+  }
+  if (context.closed?.aborted === true) throw new ClientClosedError()
 }

@@ -52,7 +52,14 @@ export interface UsageLimit {
 }
 
 export interface SandboxLimits {
+  /** Sandboxes holding a concurrent slot: running ones and admitted ones still starting (queued or pending included). */
   readonly concurrent: UsageLimit
+  /**
+   * Work waiting for admission without holding a concurrent slot (creates and wakes waiting
+   * for capacity). Never also counted in `concurrent`, so the two are never summed. `limit` is
+   * `undefined` while queued work has no limit of its own. Absent when the server does not report it.
+   */
+  readonly queued?: UsageLimit
   /**
    * @deprecated The limit is not returned: `limit` is always `undefined`. Daytona determines
    * this limit for each organization; contact support to request a higher limit.

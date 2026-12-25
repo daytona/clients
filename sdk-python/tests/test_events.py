@@ -14,7 +14,7 @@ import contextlib
 import gc
 import itertools
 import json
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Literal, Optional, Tuple
 
 import httpx
 import pytest
@@ -46,6 +46,7 @@ from daytona.v2.errors import (
     ClientClosedError,
     DaytonaError,
     NotFoundError,
+    QueueTimeoutError,
     RequestTimeoutError,
     SandboxTerminalStateError,
 )
@@ -470,10 +471,10 @@ class TestHubSnapshotThenLive:
                     "error": "the guest stopped",
                 }
             )
-            assert await first == WaitOutcome("stopped", "stopped", "the guest stopped")
+            assert await first == WaitOutcome("stopped", "stopped", "the guest stopped", version=1)
             # Resolved from the state the hub held when the wait registered.
             assert await hub.wait("abc-region-a", stopped, timeout=5) == WaitOutcome(
-                "stopped", "stopped", "the guest stopped"
+                "stopped", "stopped", "the guest stopped", version=1
             )
             # A frame without an error message clears it.
             ws.inject(
@@ -481,7 +482,7 @@ class TestHubSnapshotThenLive:
             )
             await drain()
             assert await hub.wait("abc-region-a", _started_predicate(), timeout=5) == WaitOutcome(
-                "started", "running"
+                "started", "running", version=2
             )
             background.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -2203,6 +2204,24 @@ class TestProtocolParity:
                             )
                             result = await task
                             assert result.state == "started"
+                    case "event_start_timed_out":
+                        # A wait that is no fenced start keeps waiting through
+                        # a resting state; the fenced start's verdict is
+                        # TestWakeFence's.
+                        ws.inject(frame)
+                        await drain()
+                        assert not task.done(), frame_def["name"]
+                        ws.inject(
+                            {
+                                "type": "event",
+                                "id": "abc-region-a",
+                                "status": "running",
+                                "version": 99,
+                                "error": None,
+                            }
+                        )
+                        result = await task
+                        assert result.state == "started"
                     case "error_not_found":
                         ws.inject(frame)
                         with pytest.raises(NotFoundError):
@@ -3425,3 +3444,782 @@ async def test_a_frame_with_a_non_json_constant_is_skipped_and_the_hub_keeps_rea
         )
         result = await task
     assert result.state == "started"
+
+
+def _wake_predicate(version: int) -> _TargetPredicate:
+    """What a start registers when the server answered with its version."""
+    return _TargetPredicate(
+        states=frozenset({"started"}),
+        terminal_states=frozenset({"destroying", "destroyed", "error"}),
+        wake_version=version,
+    )
+
+
+def _timed_out_detail(sandbox_id: str = "abc-region-a", *, version: int = 12) -> respx.Route:
+    """The plain read of a sandbox whose start timed out in the queue."""
+    return respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                **_sandbox_detail_payload(sandbox_id, "stopped"),
+                "error": "start was not placed on any runner within 300 s",
+                "start_pending": False,
+                "last_error": "QUEUE_TIMEOUT",
+                "version": version,
+            },
+        )
+    )
+
+
+def _start_timed_out_frame() -> Dict[str, object]:
+    fixture = json.loads(_repo_file(_CONTRACT).read_text())
+    frame = next(f for f in fixture["server_frames"] if f["name"] == "event_start_timed_out")["frame"]
+    return {**frame, "id": "abc-region-a"}
+
+
+@pytest.mark.anyio
+class TestWakeFence:
+    """The start, resume and restart wait rule over the events stream."""
+
+    async def test_the_start_timed_out_frame_raises_queue_timeout(self) -> None:
+        # Given a start accepted at version 11, and the fixture's timeout frame.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            _timed_out_detail()
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(11), timeout=5))
+            await drain()
+            # When the stream reports it.
+            ws.inject(_start_timed_out_frame())
+            # Then the confirming read agrees and the wait raises the queue timeout.
+            with pytest.raises(QueueTimeoutError) as raised:
+                await asyncio.wait_for(task, timeout=2)
+        assert raised.value.state == "stopped"
+        assert raised.value.raw_state == "stopped"
+        assert isinstance(raised.value, SandboxTerminalStateError)
+
+    @pytest.mark.parametrize("held", [False, True], ids=["live", "held"])
+    async def test_a_timeout_frame_whose_confirming_read_fails_reaches_the_handle(self, held: bool) -> None:
+        # Given a timeout frame at version 12, live or held by the socket
+        # before the start's wait (fenced at 11) registers, and a confirming
+        # read that fails.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        observed: List[WaitOutcome] = []
+        with respx.mock:
+            ticket_mock("region-a")
+            detail = respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
+                return_value=httpx.Response(503, json={"error": "unavailable"})
+            )
+            ws = fc.prepare()
+            keeper = asyncio.create_task(
+                hub.wait(
+                    "abc-region-a",
+                    _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"destroyed"})),
+                    timeout=10,
+                )
+            )
+            await drain()
+            frame = {**_start_timed_out_frame(), "version": 12}
+            if held:
+                ws.inject(frame)
+                await drain()
+            task = asyncio.create_task(
+                hub.wait("abc-region-a", _wake_predicate(11), timeout=5, on_observed=observed.append)
+            )
+            await drain()
+            if not held:
+                ws.inject(frame)
+            # Then the report raises the queue timeout, and the handle took it.
+            with pytest.raises(QueueTimeoutError):
+                await asyncio.wait_for(task, timeout=2)
+            keeper.cancel()
+            await asyncio.gather(keeper, return_exceptions=True)
+        assert detail.call_count == 1
+        assert [(o.raw_state, o.version, o.start_pending, o.last_error) for o in observed] == [
+            ("stopped", 12, False, "QUEUE_TIMEOUT")
+        ]
+
+    async def test_a_frame_says_whether_it_sent_last_error(self) -> None:
+        # Given frames that send `last_error: null`, then omit it.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        observed: List[WaitOutcome] = []
+        held: List[WaitOutcome] = []
+        with respx.mock:
+            ticket_mock("region-a")
+            ws = fc.prepare()
+            task = asyncio.create_task(
+                hub.wait("abc-region-a", _started_predicate(), timeout=10, on_observed=observed.append)
+            )
+            await drain()
+            for frame in [
+                {"type": "event", "id": "abc-region-a", "status": "stopped", "version": 6, "last_error": None},
+                {"type": "event", "id": "abc-region-a", "status": "stopped", "version": 7, "start_pending": True},
+            ]:
+                ws.inject(frame)
+                await drain()
+                (sock,) = hub._sockets.values()
+                held.append(hub._held_outcome(sock, "abc-region-a"))
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        # Then, live and held, the first says it sent last_error (null) and
+        # nothing about start_pending; the second, the other way round.
+        expected = [(6, None, None, True), (7, True, None, False)]
+        assert [(o.version, o.start_pending, o.last_error, o.last_error_sent) for o in observed] == expected
+        assert [(o.version, o.start_pending, o.last_error, o.last_error_sent) for o in held] == expected
+
+    async def test_a_newer_read_that_settles_the_wake_at_the_other_resting_state_decides(self) -> None:
+        # Given a timeout reported `stopped` at version 12, and a read that
+        # shows the wake settled `paused` at version 13.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            detail = respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
+                return_value=httpx.Response(
+                    200,
+                    json={
+                        **_sandbox_detail_payload("abc-region-a", "paused"),
+                        "start_pending": False,
+                        "last_error": "QUEUE_TIMEOUT",
+                        "version": 13,
+                    },
+                )
+            )
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(11), timeout=30))
+            await drain()
+            ws.inject({**_start_timed_out_frame(), "version": 12})
+            # Then that one read decides: no lag can make the wake pending again.
+            with pytest.raises(QueueTimeoutError) as raised:
+                await asyncio.wait_for(task, timeout=1)
+        assert raised.value.raw_state == "paused"
+        assert detail.call_count == 1
+
+    async def test_an_older_read_at_the_other_resting_state_is_still_lag(self) -> None:
+        from daytona.v2._events import _lag_free
+
+        report = WaitOutcome("stopped", "stopped", version=12, start_pending=False)
+
+        def paused(version: int, *, pending: bool = False) -> WaitOutcome:
+            return WaitOutcome("paused", "paused", version=version, start_pending=pending, last_error="QUEUE_TIMEOUT")
+
+        assert _lag_free(paused(12), report, _wake_predicate(11))
+        assert not _lag_free(paused(11), report, _wake_predicate(11))
+        assert not _lag_free(paused(13, pending=True), report, _wake_predicate(11))
+        assert not _lag_free(paused(13), report, _started_predicate())
+
+    async def test_a_snapshot_from_before_the_start_is_ignored(self) -> None:
+        # Given a start accepted at version 11 and a snapshot of the previous
+        # attempt's timeout (version 8).
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            detail = _timed_out_detail(version=8)
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(11), timeout=5))
+            await drain()
+            stale = {**_start_timed_out_frame(), "type": "snapshot", "version": 8}
+            stale.pop("cause")
+            ws.inject(stale)
+            for _ in range(10):
+                await drain()
+            # Then it decides nothing and reads nothing; the start's own outcome does.
+            assert not task.done()
+            assert detail.call_count == 0
+            ws.inject(
+                {"type": "event", "id": "abc-region-a", "status": "running", "version": 13, "error": None}
+            )
+            result = await task
+        assert result.state == "started"
+
+    async def test_a_running_from_before_a_restart_is_ignored(self) -> None:
+        # Given a restart accepted at version 20, the stream still holds the
+        # running sandbox at version 19.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(20), timeout=5))
+            await drain()
+            ws.inject(
+                {"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 19, "error": None}
+            )
+            await drain()
+            assert not task.done()
+            # When the sandbox stops and starts again.
+            for version, status in ((21, "stopping"), (22, "stopped"), (23, "running")):
+                ws.inject(
+                    {
+                        "type": "event",
+                        "id": "abc-region-a",
+                        "status": status,
+                        "version": version,
+                        "error": None,
+                        "start_pending": status != "running",
+                    }
+                )
+            result = await task
+        # Then only the restarted sandbox ends the wait.
+        assert result.version == 23
+
+    async def test_a_resting_sandbox_whose_start_is_pending_keeps_the_wait(self) -> None:
+        # Given a macOS cold start that waits stopped with start_pending.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            detail = detail_mock("stopped")
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(5), timeout=5))
+            await drain()
+            ws.inject(
+                {
+                    "type": "snapshot",
+                    "id": "abc-region-a",
+                    "status": "stopped",
+                    "version": 5,
+                    "error": None,
+                    "start_pending": True,
+                }
+            )
+            for _ in range(10):
+                await drain()
+            assert not task.done()
+            assert detail.call_count == 0
+            ws.inject(
+                {"type": "event", "id": "abc-region-a", "status": "running", "version": 6, "error": None}
+            )
+            result = await task
+        assert result.state == "started"
+
+    async def test_a_start_that_ended_without_a_queue_timeout_is_a_terminal_state(self) -> None:
+        # Given a start that ended at rest for another reason.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
+                return_value=httpx.Response(
+                    200,
+                    json={
+                        **_sandbox_detail_payload("abc-region-a", "stopped"),
+                        "error": "the disk was not released",
+                        "start_pending": False,
+                        "version": 7,
+                    },
+                )
+            )
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(5), timeout=5))
+            await drain()
+            ws.inject(
+                {
+                    "type": "event",
+                    "id": "abc-region-a",
+                    "status": "stopped",
+                    "version": 7,
+                    "error": "the disk was not released",
+                    "start_pending": False,
+                }
+            )
+            with pytest.raises(SandboxTerminalStateError) as raised:
+                await asyncio.wait_for(task, timeout=2)
+        assert not isinstance(raised.value, QueueTimeoutError)
+        assert raised.value.reason == "the disk was not released"
+
+
+@pytest.mark.anyio
+async def test_a_frame_whose_version_is_a_boolean_is_dropped() -> None:
+    # ``True`` is no version 1 (TypeScript and Go drop such a frame too).
+    fc = FakeConnector()
+    hub = make_hub(fc)
+    with respx.mock:
+        ticket_mock("region-a")
+        ws = fc.prepare()
+        task = asyncio.create_task(
+            hub.wait(
+                "abc-region-a",
+                _TargetPredicate(states=frozenset({"stopped"}), terminal_states=frozenset()),
+                timeout=5,
+            )
+        )
+        await drain()
+        ws.inject({"type": "event", "id": "abc-region-a", "status": "stopped", "version": True})
+        await drain()
+        assert not task.done()
+        ws.inject({"type": "event", "id": "abc-region-a", "status": "stopped", "version": 2})
+        outcome = await asyncio.wait_for(task, timeout=1)
+    assert outcome.version == 2
+
+
+@pytest.mark.anyio
+class TestWakeFenceSparseConfirmingReads:
+    """A confirming read that omits the start's fields (the API's batched
+    items carry the version but not ``start_pending``/``last_error``)
+    confirms a fenced timeout report instead of refuting it."""
+
+    async def test_timeouts_confirmed_together_without_wake_fields_are_read_plainly(self) -> None:
+        # Given two fenced starts whose timeouts are reported in one confirm
+        # window, rows that moved on to a newer version (13) by the read, and
+        # an older server whose batch-wait items omit the wake fields.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        ids = ["abc-region-a", "def-region-a"]
+        sparse = {
+            sandbox_id: {
+                **_sandbox_detail_payload(sandbox_id, "stopped"),
+                "version": 13,
+                "error": "no runner",
+            }
+            for sandbox_id in ids
+        }
+
+        def batch(request: httpx.Request) -> httpx.Response:
+            asked = request.url.params["ids"].split(",")
+            return httpx.Response(200, json={"sandboxes": [sparse[i] for i in asked if i in sparse]})
+
+        with respx.mock:
+            ticket_mock("region-a")
+            batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+            plain = [_timed_out_detail(sandbox_id, version=13) for sandbox_id in ids]
+            ws = fc.prepare()
+            tasks = [asyncio.create_task(hub.wait(i, _wake_predicate(11), timeout=5)) for i in ids]
+            await drain()
+            for sandbox_id in ids:
+                ws.inject({**_start_timed_out_frame(), "id": sandbox_id, "version": 12})
+            # Then the batch-wait decides neither, each is confirmed by its own
+            # plain read, which carries the start's fields, and raises the
+            # queue timeout at once.
+            for task in tasks:
+                with pytest.raises(QueueTimeoutError):
+                    await asyncio.wait_for(task, timeout=1)
+            assert batched.call_count == 1
+            assert [route.call_count for route in plain] == [1, 1]
+
+    async def test_timeouts_confirmed_together_share_one_batch_wait_with_wake_fields(self) -> None:
+        # Given two fenced starts whose timeouts are reported in one confirm
+        # window, and batch-wait items that carry the wake fields.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        ids = ["abc-region-a", "def-region-a"]
+
+        def batch(request: httpx.Request) -> httpx.Response:
+            asked = request.url.params["ids"].split(",")
+            items = [
+                {
+                    **_sandbox_detail_payload(i, "stopped"),
+                    "version": 13,
+                    "start_pending": False,
+                    "start_timeout_at": None,
+                    "last_error": "QUEUE_TIMEOUT",
+                }
+                for i in asked
+            ]
+            return httpx.Response(200, json={"sandboxes": items})
+
+        with respx.mock:
+            ticket_mock("region-a")
+            batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+            plain = [_timed_out_detail(sandbox_id, version=13) for sandbox_id in ids]
+            ws = fc.prepare()
+            tasks = [asyncio.create_task(hub.wait(i, _wake_predicate(11), timeout=5)) for i in ids]
+            await drain()
+            for sandbox_id in ids:
+                ws.inject({**_start_timed_out_frame(), "id": sandbox_id, "version": 12})
+            # Then one unheld batch-wait confirms both from its items.
+            for task in tasks:
+                with pytest.raises(QueueTimeoutError):
+                    await asyncio.wait_for(task, timeout=1)
+            assert batched.call_count == 1
+            assert "timeout_ms" not in batched.calls[0].request.url.params
+            assert [route.call_count for route in plain] == [0, 0]
+
+    async def test_a_fenced_and_an_unfenced_sandbox_due_together_share_a_batch_wait(self) -> None:
+        # Given a fenced wait and an ordinary one whose reports fall due in
+        # the same confirm window, and items that carry the wake fields.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            items = [
+                {
+                    **_sandbox_detail_payload("abc-region-a", "stopped"),
+                    "version": 13,
+                    "start_pending": False,
+                    "last_error": "QUEUE_TIMEOUT",
+                },
+                {**_sandbox_detail_payload("def-region-a", "failed"), "version": 4, "start_pending": False},
+            ]
+            batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(
+                return_value=httpx.Response(200, json={"sandboxes": items})
+            )
+            fenced = _timed_out_detail("abc-region-a", version=13)
+            other = respx.get(f"{_API_URL}/sandboxes/def-region-a").mock(
+                return_value=httpx.Response(200, json=_sandbox_detail_payload("def-region-a", "failed"))
+            )
+            ws = fc.prepare()
+            first = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(11), timeout=5))
+            second = asyncio.create_task(hub.wait("def-region-a", _started_predicate(), timeout=5))
+            await drain()
+            ws.inject({**_start_timed_out_frame(), "id": "abc-region-a", "version": 12})
+            ws.inject({"type": "event", "id": "def-region-a", "status": "failed", "version": 4, "error": "x"})
+            with pytest.raises(QueueTimeoutError):
+                await asyncio.wait_for(first, timeout=1)
+            with pytest.raises(SandboxTerminalStateError):
+                await asyncio.wait_for(second, timeout=1)
+        assert batched.call_count == 1
+        assert (fenced.call_count, other.call_count) == (0, 0)
+
+    @staticmethod
+    def _resume_predicate() -> _TargetPredicate:
+        return _TargetPredicate(
+            states=frozenset({"started"}),
+            terminal_states=frozenset({"destroying", "destroyed", "error", "stopped"}),
+        )
+
+    async def _fenced_start_beside_a_batch(self, *, stored: bool) -> Tuple[respx.Route, respx.Route]:
+        """Two ordinary resumes (sandboxes A and B) confirm their `stopped@7`
+        timeout reports with one batch-wait, whose items come back `stopped@8`
+        without the start's fields; a fenced start on A (fence 5, budget
+        500 ms) gets the report while that batch is on the wire, or once it
+        answered (``stored``). The start must raise the queue timeout."""
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        ids = ["abc-region-a", "def-region-a"]
+        release = asyncio.Event()
+        sent: List[str] = []
+
+        async def batch(request: httpx.Request) -> httpx.Response:
+            sent.append(request.url.params["ids"])
+            await release.wait()
+            asked = request.url.params["ids"].split(",")
+            items = [{**_sandbox_detail_payload(i, "stopped"), "version": 8, "error": "no runner"} for i in asked]
+            return httpx.Response(200, json={"sandboxes": items})
+
+        ticket_mock("region-a")
+        batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+        plain = _timed_out_detail("abc-region-a", version=8)
+        ws = fc.prepare()
+        # Keeps A's subscription (and its stored read) after the resumes end;
+        # a `stopped` report is no terminal state of it.
+        keeper = asyncio.create_task(
+            hub.wait(
+                "abc-region-a",
+                _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"destroyed"})),
+                timeout=10,
+            )
+        )
+        resumes = [asyncio.create_task(hub.wait(i, self._resume_predicate(), timeout=10)) for i in ids]
+        await drain()
+        for sandbox_id in ids:
+            ws.inject({**_start_timed_out_frame(), "id": sandbox_id, "version": 7})
+        await asyncio.wait_for(_wait_for(lambda: len(sent) == 1), timeout=2)
+        if stored:
+            release.set()
+            for task in resumes:
+                with pytest.raises(SandboxTerminalStateError):
+                    await asyncio.wait_for(task, timeout=1)
+        start = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(5), timeout=0.5))
+        await drain()
+        release.set()
+        with pytest.raises(QueueTimeoutError):
+            await asyncio.wait_for(start, timeout=1)
+        if not stored:
+            for task in resumes:
+                with pytest.raises(SandboxTerminalStateError):
+                    await asyncio.wait_for(task, timeout=1)
+        keeper.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await keeper
+        return batched, plain
+
+    async def test_a_fenced_wait_joining_an_in_flight_batch_read_reads_itself(self) -> None:
+        with respx.mock:
+            batched, plain = await self._fenced_start_beside_a_batch(stored=False)
+        assert batched.call_count == 1
+        assert plain.call_count == 1
+
+    async def test_a_fenced_wait_joining_a_stored_batch_read_reads_itself(self) -> None:
+        with respx.mock:
+            batched, plain = await self._fenced_start_beside_a_batch(stored=True)
+        assert batched.call_count == 1
+        assert plain.call_count == 1
+
+    async def _fenced_start_beside_a_failed_batch(
+        self, *, stored: bool, answer: Literal["503", "omit"]
+    ) -> Tuple[respx.Route, respx.Route, WaitOutcome]:
+        """The resumes' batch-wait of ``_fenced_start_beside_a_batch`` fails
+        (503) or answers without A (``omit``), while a plain read shows A
+        `started@8`; the fenced start on A joins while it is on the wire, or
+        once it answered (``stored``), and returns the start's outcome."""
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        ids = ["abc-region-a", "def-region-a"]
+        release = asyncio.Event()
+        sent: List[str] = []
+
+        async def batch(request: httpx.Request) -> httpx.Response:
+            sent.append(request.url.params["ids"])
+            await release.wait()
+            if answer == "503":
+                return httpx.Response(503, json={"error": "unavailable"})
+            items = [{**_sandbox_detail_payload("def-region-a", "stopped"), "version": 8}]
+            return httpx.Response(200, json={"sandboxes": items})
+
+        ticket_mock("region-a")
+        batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+        plain = respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
+            return_value=httpx.Response(
+                200, json={**_sandbox_detail_payload("abc-region-a", "running"), "version": 8, "start_pending": False}
+            )
+        )
+        ws = fc.prepare()
+        keeper = asyncio.create_task(
+            hub.wait(
+                "abc-region-a",
+                _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"destroyed"})),
+                timeout=10,
+            )
+        )
+        resumes = [asyncio.create_task(hub.wait(i, self._resume_predicate(), timeout=10)) for i in ids]
+        await drain()
+        for sandbox_id in ids:
+            ws.inject({**_start_timed_out_frame(), "id": sandbox_id, "version": 7})
+        await asyncio.wait_for(_wait_for(lambda: len(sent) == 1), timeout=2)
+        if stored:
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*resumes, return_exceptions=True), timeout=1)
+        start = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(5), timeout=2))
+        await drain()
+        release.set()
+        outcome = await asyncio.wait_for(start, timeout=2)
+        await asyncio.wait_for(asyncio.gather(*resumes, return_exceptions=True), timeout=1)
+        keeper.cancel()
+        await asyncio.gather(keeper, return_exceptions=True)
+        return batched, plain, outcome
+
+    @pytest.mark.parametrize("stored", [False, True], ids=["in-flight", "stored"])
+    async def test_a_fenced_wait_takes_no_failed_batch_read(self, stored: bool) -> None:
+        with respx.mock:
+            batched, plain, outcome = await self._fenced_start_beside_a_failed_batch(stored=stored, answer="503")
+        assert outcome.state == "started"
+        assert (batched.call_count, plain.call_count) == (1, 1)
+
+    async def test_a_fenced_wait_takes_no_batch_answer_that_omits_it(self) -> None:
+        with respx.mock:
+            batched, plain, outcome = await self._fenced_start_beside_a_failed_batch(stored=False, answer="omit")
+        assert outcome.state == "started"
+        assert (batched.call_count, plain.call_count) == (1, 1)
+
+    async def test_a_sparse_read_of_another_status_still_refutes(self) -> None:
+        from daytona.v2._events import _with_report_wake
+
+        report = WaitOutcome(
+            "stopped",
+            "stopped",
+            version=12,
+            start_pending=False,
+            last_error="QUEUE_TIMEOUT",
+            cause="start_timed_out",
+        )
+        assert (
+            _with_report_wake(WaitOutcome("starting", "assigned", version=13), report).start_pending is None
+        )
+        assert _with_report_wake(WaitOutcome("stopped", "stopped", version=11), report).start_pending is None
+        assert _with_report_wake(WaitOutcome("stopped", "stopped"), report).start_pending is None
+        # A later version may be another start: it keeps only what it carries.
+        assert _with_report_wake(WaitOutcome("stopped", "stopped", version=13), report).start_pending is None
+        merged = _with_report_wake(WaitOutcome("stopped", "stopped", version=12), report)
+        assert (merged.start_pending, merged.last_error, merged.cause) == (
+            False,
+            "QUEUE_TIMEOUT",
+            "start_timed_out",
+        )
+
+    async def test_a_same_version_read_keeps_the_last_error_it_sent(self) -> None:
+        from daytona.v2._events import _read_outcome, _with_report_wake
+
+        report = WaitOutcome(
+            "stopped", "stopped", version=12, start_pending=False, last_error="QUEUE_TIMEOUT", cause="start_timed_out"
+        )
+        detail = {**_sandbox_detail_payload("abc-region-a", "stopped"), "version": 12}
+        # An explicit `last_error: null` is the read's own: no error.
+        merged = _with_report_wake(_read_outcome({**detail, "last_error": None}), report)
+        assert (merged.start_pending, merged.last_error) == (False, None)
+        # An omitted one is the report's; start_pending is merged on its own.
+        merged = _with_report_wake(_read_outcome({**detail, "start_pending": True}), report)
+        assert (merged.start_pending, merged.last_error) == (True, "QUEUE_TIMEOUT")
+
+    @pytest.mark.parametrize(
+        ("report_fields", "expected"),
+        [
+            ({}, (None, False)),
+            ({"last_error_sent": True}, (None, True)),
+            ({"last_error": "QUEUE_TIMEOUT", "last_error_sent": True}, ("QUEUE_TIMEOUT", True)),
+        ],
+        ids=["report-omitted", "report-null", "report-error"],
+    )
+    async def test_a_same_version_read_takes_the_last_error_only_when_the_report_sent_it(
+        self, report_fields: Dict[str, object], expected: Tuple[Optional[str], bool]
+    ) -> None:
+        from daytona.v2._events import _read_outcome, _with_report_wake
+
+        # Given a report frame that sent last_error, or omitted it, and a
+        # confirming read at its version that omits it.
+        report = WaitOutcome("stopped", "stopped", version=12, start_pending=False, **report_fields)  # type: ignore[arg-type]
+        detail = {**_sandbox_detail_payload("abc-region-a", "stopped"), "version": 12}
+
+        merged = _with_report_wake(_read_outcome(detail), report)
+
+        # Then the merged read says last_error only when the report did.
+        assert (merged.last_error, merged.last_error_sent) == expected
+
+
+def _wake_item(sandbox_id: str, status: str, version: int, **fields: object) -> Dict[str, object]:
+    """A batch-wait item as the API builds it now: with the wake fields."""
+    return {
+        **_sandbox_detail_payload(sandbox_id, status),
+        "version": version,
+        "start_pending": False,
+        "start_timeout_at": None,
+        "last_error": None,
+        **fields,
+    }
+
+
+@pytest.mark.anyio
+class TestWakeFenceBatchedReads:
+    """Where the socket cannot decide, a fenced wake is read with the other
+    waits' unheld batch-waits, whose items carry its wake fields; an item
+    without ``start_pending`` (an older server) or at version 0 moves it to
+    plain reads of its sandbox."""
+
+    async def test_a_fenced_wake_is_read_in_unheld_batches_when_the_ticket_is_refused(self) -> None:
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a", status=404)
+            batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(
+                return_value=httpx.Response(
+                    200,
+                    json={"sandboxes": [_wake_item("abc-region-a", "stopped", 9, last_error="QUEUE_TIMEOUT")]},
+                )
+            )
+            detail = _timed_out_detail(version=9)
+            with pytest.raises(QueueTimeoutError):
+                await asyncio.wait_for(
+                    hub.wait(
+                        "abc-region-a", _wake_predicate(5), timeout=5, read_query=lambda: ("wait", "running")
+                    ),
+                    timeout=4,
+                )
+        assert batched.call_count >= 1
+        assert all(
+            "wait" not in call.request.url.params and "timeout_ms" not in call.request.url.params
+            for call in batched.calls
+        )
+        assert detail.call_count == 0
+
+    @pytest.mark.parametrize(
+        "item",
+        [
+            {**_sandbox_detail_payload("abc-region-a", "stopped"), "version": 9},
+            _wake_item("abc-region-a", "stopped", 0, last_error="QUEUE_TIMEOUT"),
+            _wake_item("abc-region-a", "stopped", 9, start_pending=None, last_error="QUEUE_TIMEOUT"),
+        ],
+        ids=["no-start-pending", "version-0", "null-start-pending"],
+    )
+    async def test_an_item_without_the_wake_fields_falls_back_to_unheld_plain_reads(
+        self, item: Dict[str, object]
+    ) -> None:
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a", status=404)
+            batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(
+                return_value=httpx.Response(200, json={"sandboxes": [item]})
+            )
+            detail = _timed_out_detail(version=9)
+            with pytest.raises(QueueTimeoutError):
+                await asyncio.wait_for(
+                    hub.wait(
+                        "abc-region-a", _wake_predicate(5), timeout=5, read_query=lambda: ("wait", "running")
+                    ),
+                    timeout=4,
+                )
+        assert batched.call_count == 1
+        assert detail.call_count == 1
+        assert all("wait" not in call.request.url.params for call in [*batched.calls, *detail.calls])
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            httpx.Response(200, json={"sandboxes": []}),
+            httpx.Response(200, json={"sandboxes": []}, headers={"X-Daytona-Cells-Failed": "cell-b"}),
+            httpx.Response(501, json={"error": "not implemented"}),
+            httpx.Response(503, json={"error": "unavailable"}),
+            httpx.Response(400, json={"error": "bad request"}),
+        ],
+        ids=["omitted", "omitted-cells-failed", "501", "503", "400"],
+    )
+    async def test_a_failed_or_omitting_batch_falls_back_to_a_plain_read(self, answer: httpx.Response) -> None:
+        fc = FakeConnector()
+        hub = make_hub(fc, enabled=False)
+        with respx.mock:
+            batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(return_value=answer)
+            detail = _timed_out_detail(version=11)
+            with pytest.raises(QueueTimeoutError):
+                await asyncio.wait_for(hub.wait("abc-region-a", _wake_predicate(10), timeout=5), timeout=4)
+        assert batched.call_count == 1
+        assert detail.call_count == 1
+        assert "wait" not in detail.calls[0].request.url.params
+
+    async def test_an_unfenced_wait_still_reads_in_batches(self) -> None:
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a", status=404)
+            batched = batch_mock(lambda _sandbox_id: "running")
+            result = await asyncio.wait_for(
+                hub.wait("abc-region-a", _started_predicate(), timeout=5), timeout=4
+            )
+        assert result.state == "started"
+        assert batched.call_count >= 1
+
+
+@pytest.mark.anyio
+async def test_fenced_wakes_with_events_off_share_batch_wait_rounds() -> None:
+    # Given five fenced starts with events off, still waiting for capacity
+    # for two rounds, then timed out in the queue.
+    fc = FakeConnector()
+    hub = make_hub(fc, enabled=False)
+    ids = [f"sbx{n}-region-a" for n in range(5)]
+    rounds: List[List[str]] = []
+
+    def batch(request: httpx.Request) -> httpx.Response:
+        asked = request.url.params["ids"].split(",")
+        rounds.append(asked)
+        if len(rounds) < 3:
+            items = [_wake_item(i, "stopped", 6, start_pending=True) for i in asked]
+        else:
+            items = [_wake_item(i, "stopped", 7, last_error="QUEUE_TIMEOUT") for i in asked]
+        return httpx.Response(200, json={"sandboxes": items})
+
+    with respx.mock:
+        batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+        plain = [_timed_out_detail(sandbox_id, version=7) for sandbox_id in ids]
+        waits = [asyncio.create_task(hub.wait(i, _wake_predicate(5), timeout=10)) for i in ids]
+        # Then each round is one unheld batch-wait of all five, and the last
+        # one's items decide the queue timeout.
+        for wait in waits:
+            with pytest.raises(QueueTimeoutError):
+                await asyncio.wait_for(wait, timeout=8)
+    assert [sorted(r) for r in rounds] == [sorted(ids)] * 3
+    assert all("timeout_ms" not in call.request.url.params for call in batched.calls)
+    assert [route.call_count for route in plain] == [0] * 5

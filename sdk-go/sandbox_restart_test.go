@@ -139,6 +139,16 @@ type heldStateSource struct {
 	// each answers the subscribe (a snapshot), the rest follow it.
 	answers      [][]stateObservation
 	resubscribes int
+	latest       chan stateObservation
+}
+
+// deliver sends frames on the latest watch.
+func (s *heldStateSource) deliver(frames ...stateObservation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, frame := range frames {
+		s.latest <- frame
+	}
 }
 
 func (s *heldStateSource) watch(context.Context, string, string) (<-chan stateObservation, func(), events.WatchLiveness) {
@@ -152,6 +162,7 @@ func (s *heldStateSource) watch(context.Context, string, string) (<-chan stateOb
 	for _, frame := range frames {
 		channel <- frame
 	}
+	s.latest = channel
 	return channel, func() {}, events.WatchLiveness{
 		Jitter: func(d time.Duration) time.Duration { return d },
 		Resubscribe: func(time.Duration) {
@@ -235,13 +246,12 @@ func TestRestart_whenTheSourceHoldsStartedAndASnapshotContradictsIt_waits(t *tes
 }
 
 // heldStoppedAtTheLastPhase is a source that reports stopped to phase 1,
-// starting to phase 2 and, to phase 3, the stopped it held from the stop,
-// which a re-subscribe answers with answer.
-func heldStoppedAtTheLastPhase(after ...stateObservation) *heldStateSource {
+// starting to phase 2 and, to phase 3, the stopped it held from the stop.
+func heldStoppedAtTheLastPhase() *heldStateSource {
 	stopped := stateObservation{State: SandboxStateStopped, RawState: "stopped"}
 	held := stateObservation{State: SandboxStateStopped, RawState: "stopped", Held: true}
 	return &heldStateSource{
-		watches: [][]stateObservation{{stopped}, {{State: SandboxStateStarting, RawState: "booting"}}, append([]stateObservation{held}, after...)},
+		watches: [][]stateObservation{{stopped}, {{State: SandboxStateStarting, RawState: "booting"}}, {held}},
 	}
 }
 
@@ -278,13 +288,18 @@ func TestRestart_whenAHeldStopped(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var seen []string
+			source := heldStoppedAtTheLastPhase()
+			read := restartReads(t, &seen, test.read)
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
 				"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
-				"GET /sandboxes/sbx":          restartReads(t, &seen, test.read),
+				"GET /sandboxes/sbx": func(w http.ResponseWriter, r *http.Request) {
+					read(w, r)
+					// The socket reports what follows once the read is out.
+					source.deliver(test.after...)
+				},
 			})
 			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 			require.NoError(t, err)
-			source := heldStoppedAtTheLastPhase(test.after...)
 			sandbox.client.stateSource = source
 			// When
 			err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
@@ -780,6 +795,49 @@ func TestRestartInPlace_whenTheAPIStillRunsIt_returnsTheToolboxError(t *testing.
 			require.Equal(t, []string{"POST /sandboxes/sbx/restart", "GET /version", "GET /sandboxes/sbx"}, requestLines(fake))
 		})
 	}
+}
+
+// staleInPlaceServer accepts a reboot at version 4 and reads the sandbox at
+// version 2, from before it; its probes answer probes in turn.
+func staleInPlaceServer(t *testing.T, probes ...int) *fakeServer {
+	t.Helper()
+	stale := sandboxFixture("sbx")
+	stale["status"], stale["version"] = "booting", 2
+	return inPlaceServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]any{"id": "sbx", "status": "running", "version": 4}),
+		"GET /sandboxes/sbx":          jsonHandler(t, stale),
+	}, probes...)
+}
+
+func TestRestartInPlace_whenTheReadPredatesTheFence_probesAgain(t *testing.T) {
+	// Given a probe answered SANDBOX_NOT_RUNNING, a read from before the
+	// reboot, and a toolbox that then answers.
+	fake := staleInPlaceServer(t, http.StatusConflict, http.StatusOK)
+	sandbox := dockerVolumeSandbox(t, fake)
+	before := sandbox.State()
+	// When
+	err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
+	// Then the stale read decided nothing and was not taken: the toolbox
+	// was probed again.
+	require.NoError(t, err)
+	require.Equal(t, before, sandbox.State())
+	require.Equal(t, []string{"POST /sandboxes/sbx/restart", "GET /version", "GET /sandboxes/sbx", "GET /version"}, requestLines(fake))
+}
+
+func TestRestartInPlace_whenReadsKeepPredatingTheFence_timesOutWithTheProbeError(t *testing.T) {
+	// Given probes answered SANDBOX_NOT_RUNNING and reads from before the
+	// reboot.
+	fake := staleInPlaceServer(t, http.StatusConflict)
+	sandbox := dockerVolumeSandbox(t, fake)
+	before := sandbox.State()
+	// When
+	err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: time.Second})
+	// Then the budget runs out with the probe's answer as its cause.
+	require.ErrorIs(t, err, ErrRequestTimeout)
+	require.ErrorIs(t, err, ErrSandboxNotRunning)
+	var terminal *SandboxTerminalStateError
+	require.NotErrorAs(t, err, &terminal)
+	require.Equal(t, before, sandbox.State())
 }
 
 func TestRestartInPlace_whenTheToolboxRefuses_returnsAtOnce(t *testing.T) {

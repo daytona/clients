@@ -145,7 +145,7 @@ func (o *waitObserver) confirmTerminal(ctx context.Context, event stateObservati
 		// TypeScript do: a read refused (401, 403, a closed client) or a 404
 		// still leaves it showing what the stream reported. A repeat of a
 		// report a read refuted leaves it as that read showed it.
-		o.w.sandbox.observeWait(event)
+		o.w.observeWait(event)
 	}
 	o.report, o.reportKey = event, reportKey(event)
 	return o.confirmRead(ctx, false)
@@ -319,6 +319,16 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 			return o.reportDecides(ctx)
 		case stepShared:
 			r := s.report
+			if o.readsItself(r) {
+				o.plainRead = w.startConfirm(true)
+				fetch := o.plainRead
+				book.mu.Unlock()
+				decided, again, err := o.await(ctx, book, r, fetch)
+				if again {
+					continue
+				}
+				return decided, err
+			}
 			fresh, err, read := r.fresh, r.err, r.read
 			judgedBefore, readAt := o.judged == r && o.judgedReads == r.reads, r.lastAt
 			book.mu.Unlock()
@@ -342,7 +352,7 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 		r := s.report
 		// The read is the client's, not this wait's: it outlives the wait
 		// while another member waits for it.
-		r.fetch = w.startConfirm() //nolint:contextcheck // see above
+		r.fetch = w.startConfirm(false)
 		r.reads++
 		fetch := r.fetch
 		book.mu.Unlock()
@@ -352,6 +362,22 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 		}
 		return decided, err
 	}
+}
+
+// readsItself reports whether a fenced wait with budget left makes its own
+// plain read instead of taking r's stored read: a batch-wait request's
+// outcome that cannot decide its wake (unservedWake). A failed plain read
+// stands for it.
+func (o *waitObserver) readsItself(r *confirmReport) bool {
+	return o.unservedWake(r.read) && waitRemaining(o.w.deadline) != 0
+}
+
+// unservedWake reports whether read, a stored confirming read, cannot decide
+// this wait's fenced wake: a batch-wait item without start_pending or at
+// version 0, the request's failure, or an answer that omits the id
+// (confirmFetch.servesWake).
+func (o *waitObserver) unservedWake(read *confirmFetch) bool {
+	return o.w.wake != nil && read != nil && read.batched && !read.servesWake()
 }
 
 // sharedRead is a stored confirming read of a report: what it showed (or
@@ -370,6 +396,9 @@ func (o *waitObserver) takeShared(
 ) (bool, error) {
 	w := o.w
 	spent := waitRemaining(w.deadline) == 0
+	if o.unservedWake(shared.read) {
+		return o.unservedAtDeadline(ctx, r)
+	}
 	if spent && !judgedBefore && shared.at.After(w.deadline) {
 		// A read that ended after this wait's deadline: the report was still
 		// unconfirmed for it when its budget ran out, so it ends with the
@@ -419,6 +448,20 @@ func (o *waitObserver) takeShared(
 	return decided, outcomeErr
 }
 
+// unservedAtDeadline ends a fenced wait whose stored read of r cannot decide
+// its wake, reached with no budget for its own (readsItself): no read was
+// had for it, so the deadline decides as with the read on the wire. A report
+// this wait already refuted leaves it to time out; else the report decides.
+func (o *waitObserver) unservedAtDeadline(ctx context.Context, r *confirmReport) (bool, error) {
+	if stopped := o.w.ended(ctx); stopped != nil {
+		return true, stopped
+	}
+	if o.judged == r {
+		return o.atDeadline(ctx)
+	}
+	return o.reportDecides(ctx)
+}
+
 // await waits, as one of its members, for the read on the wire for r. The
 // first member to take its outcome records it in r for the waits that join
 // later; each member judges it against its own targets. again: no read was
@@ -427,9 +470,24 @@ func (o *waitObserver) takeShared(
 func (o *waitObserver) await(
 	ctx context.Context, book *confirmBook, r *confirmReport, fetch *confirmFetch,
 ) (decided, again bool, err error) {
-	fresh, answer, last, readErr := o.w.awaitConfirm(ctx, fetch)
+	onFrame := func(event stateObservation, ok bool) (bool, error) { return o.frameDuringRead(ctx, event, ok) }
+	fresh, answer, last, readErr := o.w.awaitConfirm(ctx, fetch, o.watch.events, onFrame)
 	book.mu.Lock()
 	switch answer {
+	case answerFrame:
+		if last && !o.w.sandbox.client.confirmBatches().taken(fetch) {
+			o.unread(r, fetch)
+		}
+		book.mu.Unlock()
+		return true, false, readErr
+	case answerUnserved:
+		// The read cannot decide this wait's fenced wake: it is stored for
+		// the other members, and this wait goes on to read the sandbox
+		// itself (readsItself), or, with no budget left, to the deadline
+		// (takeShared).
+		o.store(r, fetch, fresh, readErr)
+		book.mu.Unlock()
+		return false, true, nil
 	case answerEnded:
 		if last && !o.w.sandbox.client.confirmBatches().taken(fetch) {
 			// No member is left: the read is not had, and a wait on the report
@@ -455,16 +513,7 @@ func (o *waitObserver) await(
 		return false, true, nil
 	case answerRead:
 	}
-	if r.fetch == fetch {
-		// The back-off runs from when the request's answer arrived: a slow
-		// read does not bring the next one forward, and every report one
-		// request read falls due at the same instant, whenever its waits take
-		// the result.
-		r.has, r.fresh, r.err, r.factor = true, fresh, readErr, fetch.factor
-		r.lastAt = cmp.Or(fetch.answeredAt, time.Now())
-		r.read = fetch
-		r.fetch = nil
-	}
+	o.store(r, fetch, fresh, readErr)
 	book.mu.Unlock()
 	if o.reportSuperseded(r) {
 		// A state applied meanwhile, under another spelling of the sandbox,
@@ -481,8 +530,35 @@ func (o *waitObserver) await(
 	return decided, false, err
 }
 
+// store records a finished read of r (entered with the book locked): the
+// report's read on the wire, or this wait's own plain read (plainRead).
+func (o *waitObserver) store(r *confirmReport, fetch *confirmFetch, fresh stateObservation, readErr error) {
+	if r.fetch == fetch || o.plainRead == fetch {
+		// The back-off runs from when the request's answer arrived: a slow
+		// read does not bring the next one forward, and every report one
+		// request read falls due at the same instant, whenever its waits take
+		// the result. A fenced wait's own plain read (plainRead) is recorded
+		// too, so its re-reads keep the back-off; it counts as a read of the
+		// report, so the waits that judged the previous one take its answer
+		// instead of reading again.
+		r.has, r.fresh, r.err, r.factor = true, fresh, readErr, fetch.factor
+		r.lastAt = cmp.Or(fetch.answeredAt, time.Now())
+		r.read = fetch
+		if r.fetch == fetch {
+			r.fetch = nil
+		} else {
+			r.reads++
+		}
+	}
+	o.plainRead = nil
+}
+
 // unread takes back a read that was not had (entered with the book locked).
 func (o *waitObserver) unread(r *confirmReport, fetch *confirmFetch) {
+	if o.plainRead == fetch {
+		o.plainRead = nil
+		return
+	}
 	if r.fetch != fetch {
 		return
 	}
@@ -505,7 +581,27 @@ func (o *waitObserver) queuedTargetWins(ctx context.Context) (bool, error) {
 	earlier := len(o.queued)
 	pending := o.drainDelivered(ctx)
 	o.queued = pending[:earlier:earlier]
-	for _, event := range pending[earlier:] {
+	return o.targetWins(ctx, pending[earlier:])
+}
+
+// frameDuringRead takes a frame the watch delivered while this wait awaits a
+// confirming read (ok false: the watch ended, which the next step handles):
+// decided when it wins over the read (targetWins), else it is kept, in
+// order, for the steps after the read.
+func (o *waitObserver) frameDuringRead(ctx context.Context, event stateObservation, ok bool) (bool, error) {
+	o.watch.took(ok)
+	if !ok {
+		o.watch.events, o.watchEnded = nil, true
+		return false, nil
+	}
+	return o.targetWins(ctx, []stateObservation{event})
+}
+
+// targetWins judges frames taken off the watch during a confirming read, in
+// order, as queuedTargetWins describes: decided by the first that wins over
+// the read; the others are appended to o.queued.
+func (o *waitObserver) targetWins(ctx context.Context, events []stateObservation) (bool, error) {
+	for _, event := range events {
 		if event.NotFound && o.w.missingIsDestroyed {
 			// The sandbox is gone: a wait for destroyed has its target.
 			o.w.sandbox.observeGone()
@@ -515,7 +611,7 @@ func (o *waitObserver) queuedTargetWins(ctx context.Context) (bool, error) {
 		// version (another status).
 		newer := event.Version > o.report.Version ||
 			(event.Version == o.report.Version && event.RawState != o.report.RawState)
-		if !event.NotFound && newer && o.w.target(event.State) && !o.unconfirmedForStep(event) {
+		if !event.NotFound && newer && o.w.wakeTarget(event) && !o.unconfirmedForStep(event) {
 			return o.decide(ctx, event, true, slices.Contains(o.w.terminal, event.State))
 		}
 		o.queued = append(o.queued, event)
@@ -566,7 +662,7 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 	if decided, err := o.queuedTargetWins(ctx); decided {
 		return true, err
 	}
-	if o.queuedSupersedes() || o.w.target(o.report.State) || o.reportSuperseded(nil) {
+	if o.queuedSupersedes() || o.w.wakeTarget(o.report) || o.reportSuperseded(nil) {
 		// A newer state arrived meanwhile: the report no longer stands (as
 		// Python and TypeScript drop a confirmation when a frame with another
 		// status or a higher version is applied); or the report is this
@@ -582,7 +678,7 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 		}
 		return false, nil
 	}
-	return true, o.w.terminalError(o.w.observeEvent(o.report, false))
+	return true, o.w.reportError(o.w.observeEvent(o.report, false))
 }
 
 // queuedSupersedes reports whether a frame the watch delivered while this
@@ -616,9 +712,20 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	target := w.target(fresh.State)
 	lagFree := irreversibleState(fresh.State) || fresh.State == o.report.State
 	terminal := slices.Contains(w.terminal, fresh.State) && lagFree
+	fresh = o.withReportWake(fresh, own)
 	if !own {
 		// Another wait's read: the handle takes it too, whatever it decides.
-		w.sandbox.observeWait(fresh)
+		w.observeWait(fresh)
+	}
+	switch w.wakeVerdict(fresh) {
+	case wakeStale, wakePending:
+		target, terminal = false, false
+	case wakeSettled:
+		if handled, decided, queuedErr := o.queuedFirst(ctx); handled {
+			return decided, queuedErr
+		}
+		return true, w.wakeError(fresh)
+	case wakeOpen:
 	}
 	if !target && !terminal {
 		return false, nil
@@ -628,16 +735,33 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	}
 	if target {
 		// A confirming read that shows a target decides as any target does: a
-		// macOS sandbox coming up started reads once more after it (a batch
-		// item carries neither the boot mode nor the reservation), as Python
-		// and TypeScript read after whatever resolved the wait.
-		if w.needsReadAfterTarget(fresh.State) {
+		// macOS sandbox coming up started reads once more after a batch item,
+		// which carries neither the boot mode nor the reservation, but not
+		// after a plain GET, which carries both (Python's full_read,
+		// TypeScript's fullRead).
+		if !fresh.fullRead && w.needsReadAfterTarget(fresh.State) {
 			o.stopReading()
 			return o.readAfterTarget(ctx)
 		}
 		return true, nil
 	}
 	return true, w.terminalError(fresh)
+}
+
+// withReportWake is a confirming read of a fenced wake with the report's wake
+// fields it confirms (withReportWake). The handle takes them from this wait's
+// own read, so Info agrees with the outcome; another wait's read is taken
+// whole afterwards.
+func (o *waitObserver) withReportWake(fresh stateObservation, own bool) stateObservation {
+	w := o.w
+	if w.wake == nil {
+		return fresh
+	}
+	merged := withReportWake(fresh, o.report)
+	if own && merged.Wake != fresh.Wake && w.wakeVerdict(merged) != wakeStale {
+		w.sandbox.observeWake(merged)
+	}
+	return merged
 }
 
 // judgeFailed decides the wait by a confirming read that failed (judge).

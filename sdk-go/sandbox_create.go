@@ -28,8 +28,27 @@ import (
 // caller context, even if they outlast Wait;
 // ambiguous transport failures are never retried automatically.
 //
+// Waiting for capacity is normal: the API may accept the create as queued
+// (HTTP 202) and place it when capacity frees up, within CreateTimeout, whose
+// server default is the organization's default queue timeout when one is set,
+// otherwise one day (86400 seconds; Info().CreateTimeoutAt is the deadline,
+// when the API reports it). No queue position or estimate is reported. A short CreateTimeout
+// (for example 10 to 30 seconds) is the fail-fast choice for callers that fail
+// over to another region. A create never placed in time returns
+// *QueueTimeoutError (errors.Is ErrTimeout and ErrConflict; errors.As also
+// finds its *SandboxTerminalStateError, reason queue_timed_out); one that was
+// placed but did not boot in time returns *SandboxTerminalStateError with
+// reason boot_timed_out. A retry with the same idempotency key within one hour
+// of that failure returns the same failed sandbox and the same error: retry
+// elsewhere with a new key, or delete it first. Delete cancels a queued create.
+// LIMIT_EXCEEDED (429) is never retried; today it reports the running quota
+// (LimitName names it). Once above-quota work queues, it is returned only when
+// the queued backlog is also full (LimitName "max_queued_vms"), so do not rely
+// on it firing at the running quota.
+//
 // Once accepted, error, destroying or destroyed returns *SandboxTerminalStateError
-// with Operation "create", SandboxID, the raw status and any server reason.
+// with Operation "create", SandboxID, the raw status and any server reason, as
+// does a failed create other than the queue's timeout.
 // A terminal create response fails immediately, even with NoWait or a spent hold.
 // A sandbox not found during the wait reports destroyed with no raw status.
 // A wait that times out or otherwise fails a read returns the last observed
@@ -139,7 +158,8 @@ func prepareLinuxCreate(image string, options CreateOptions) (preparedCreate, er
 
 // CreateFromSnapshot restores a Linux sandbox from a snapshot name or ID.
 // Snapshot cannot be blank or invalid UTF-8. Wait and uncertain-request errors behave as on Create;
-// resource sizing is carried by the snapshot.
+// resource sizing is carried by the snapshot. Queueing, CreateTimeout and
+// *QueueTimeoutError behave as on Create.
 // Terminal states and a missing sandbox return *SandboxTerminalStateError and
 // the accepted handle, as on Create. Other read failures and a spent wait budget
 // return the handle with a nil error. Caller cancellation and deadline expiry remain errors.

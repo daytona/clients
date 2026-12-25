@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
@@ -186,6 +187,13 @@ func postImageDirect(ctx context.Context, client *api.Client, meta map[string]st
 	}
 	if arch := meta["cpu_arch"]; arch != "" {
 		build.CpuArch = &arch
+	}
+	if raw := meta["create_timeout_seconds"]; raw != "" {
+		seconds, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return created, cerr.Usage("invalid create timeout %q", raw)
+		}
+		build.CreateTimeoutSeconds = &seconds
 	}
 	err := client.Do(ctx, http.MethodPost, "/images", nil, build, &created)
 	return created, err

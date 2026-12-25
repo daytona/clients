@@ -16,6 +16,16 @@ import (
 type LifecycleWaitOptions struct {
 	// Timeout is the completion budget, not the ordinary HTTP request timeout.
 	Timeout time.Duration
+	// QueueTimeout is how long the server lets a Start, Resume or Restart
+	// wait for capacity before it sends the sandbox back to rest (stopped, or
+	// paused for a resume) and the wait returns *QueueTimeoutError. Nil omits
+	// it: the server default is one day, capped by the deployment. WaitForever
+	// selects the deployment's maximum; otherwise use whole seconds (1 to
+	// 86400; 0 is sent and refused by the server). It is sent only when set,
+	// is never derived from Timeout, and a short one (for example 10 to 30
+	// seconds) is the fail-fast choice for callers that fail over to another
+	// region. Stop, Pause and Delete refuse it with ErrBadRequest.
+	QueueTimeout *time.Duration
 }
 
 // WaitOptions selects the state and budget for Sandbox.Wait.
@@ -34,6 +44,9 @@ const (
 	waitReadSlack   = 5 * time.Second
 	waitMinInterval = 200 * time.Millisecond
 	waitMaxInterval = 2 * time.Second
+	// waitPendingInterval is the first spacing of a wake pending in the
+	// queue (pollSpacing).
+	waitPendingInterval = time.Second
 	// waitFinalCheck is the most of a wait's budget left when it subscribes
 	// again (contract client_rules.final_check).
 	waitFinalCheck = 15 * time.Second
@@ -48,10 +61,15 @@ const (
 // instead of one per waitMinInterval, however long each read takes, and the
 // read after a change still follows within waitMinInterval. The zero value is
 // ready to use.
+//
+// A read that shows a fenced wake still pending in the queue is spaced
+// waitPendingInterval after the first such read, then waitMaxInterval: the
+// queue is waiting for capacity, which frees up on no faster scale.
 type pollSpacing struct {
 	interval time.Duration
 	last     string
 	seen     bool
+	pending  bool
 }
 
 // current is the spacing due after the latest read.
@@ -65,12 +83,22 @@ func (p *pollSpacing) current() time.Duration {
 // observe records a read that answered state after elapsed and returns the
 // pause due before the next read (zero when none is).
 func (p *pollSpacing) observe(state string, elapsed time.Duration) time.Duration {
-	if p.seen && state == p.last {
+	return p.observeRead(state, false, elapsed)
+}
+
+// observeRead is observe for a read that may show a wake still pending.
+func (p *pollSpacing) observeRead(state string, pending bool, elapsed time.Duration) time.Duration {
+	switch {
+	case pending && p.pending:
+		p.interval = waitMaxInterval
+	case pending:
+		p.interval = waitPendingInterval
+	case p.seen && !p.pending && state == p.last:
 		p.interval = min(p.current()*2, waitMaxInterval)
-	} else {
+	default:
 		p.interval = waitMinInterval
 	}
-	p.last, p.seen = state, true
+	p.last, p.seen, p.pending = state, true, pending
 	return max(0, p.interval-elapsed)
 }
 
@@ -167,6 +195,10 @@ type sandboxWait struct {
 	// confirming read, as for any wait (sandbox_wait_confirm.go). A frame
 	// received after the wait registered is taken as for any wait.
 	confirmHeld bool
+	// versionedStarted: a fenced restart's first step, which a started ends
+	// only at a known version (at or above the fence): an unversioned one
+	// may be the started before the restart (wakeVerdict).
+	versionedStarted bool
 	// readAfterMacOSTarget follows a target report of started with one read
 	// when the handle's class is macOS as the report arrives (a read during
 	// the wait may have learned it). An event carries the state and the error
@@ -182,11 +214,27 @@ type sandboxWait struct {
 	lastRead time.Time
 	// spacing paces the single reads that follow a macOS target read.
 	spacing pollSpacing
+	// wake is the fence of a start, resume or restart whose 202 reported
+	// its version: every observation is judged by the wake rule first
+	// (wakeVerdict). Nil keeps every other wait, and a wake an older server
+	// accepted, as they were.
+	wake *wakeFence
+	// submitted is the handle's submission sequence number
+	// (Sandbox.noteSubmission) of the start, resume, restart or stop POST
+	// this wait sent. A capacity retry renumbers it before each attempt, so
+	// it holds the accepted attempt's number.
+	submitted uint64
 }
 
 func (w *sandboxWait) target(state SandboxState) bool { return slices.Contains(w.states, state) }
 
-func (w *sandboxWait) terminalError(outcome stateObservation) *SandboxTerminalStateError {
+// terminalError is the error for a terminal state the wait observed: a
+// create that was never placed before its deadline is a *QueueTimeoutError,
+// any other a *SandboxTerminalStateError.
+func (w *sandboxWait) terminalError(outcome stateObservation) error {
+	if w.operation == "create" && outcome.RawState == "failed" && outcome.Reason == createQueueTimedOut {
+		return createQueueTimeoutError(w.sandbox.id, w.sandbox.Info().CreateTimeoutAt)
+	}
 	message := w.operation + " did not complete: sandbox " + w.sandbox.id + " is " + string(outcome.State)
 	if outcome.Reason != "" {
 		message += ": " + outcome.Reason

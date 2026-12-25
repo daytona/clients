@@ -193,7 +193,7 @@ func newSandboxExecSubcommand() *cobra.Command {
 	cmd.Flags().BoolVar(&shell, "shell", false, "run the words after -- as one shell command line, joined with spaces as session run does, in the sandbox's shell (bash, else sh)")
 	cmd.Flags().BoolVar(&login, "login", false, "with --shell: run the command line in a login shell")
 	cmd.Flags().StringVar(&name, "name", "", "live name of the process while it runs ([A-Za-z0-9._-], 1-128 characters, not . or ..); other process commands accept it in place of the id")
-	cmd.Flags().StringVar(&tag, "tag", "", "tag the process ([A-Za-z0-9._-], 1-128 characters) so `sandbox process list --tag` finds it and `sandbox process kill-all --tag` kills it with everything it started")
+	cmd.Flags().StringVar(&tag, "tag", "", "tag the process ([A-Za-z0-9._-], 1-128 characters) so 'sandbox process list --tag' finds it and 'sandbox process kill-all --tag' kills it with everything it started")
 	cmd.Flags().DurationVar(&executionTimeout, "execution-timeout", 0, "server-side execution deadline (positive Go duration, rounded up to milliseconds)")
 	addTimeoutFlag(cmd, defaultWaitTimeout, "how long the command may run before the CLI stops waiting (Go duration; exit 8)")
 	return cmd

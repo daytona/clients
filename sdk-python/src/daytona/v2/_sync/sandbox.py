@@ -33,6 +33,7 @@ from ..types import (
     RunKeepLogs,
     SandboxAccessToken,
     SandboxHandleJSON,
+    SandboxLastError,
     SandboxLifecycle,
     SandboxSecretAttachment,
     SandboxSecretsInfo,
@@ -176,6 +177,11 @@ class Sandbox:
 
     def delete(self, *, timeout: float = 60) -> None:
         """Delete the sandbox and wait until it is ``destroyed``.
+
+        A delete also cancels a create that is still waiting for capacity or
+        booting, and releases its idempotency key. It deletes the sandbox and
+        its data even while a start or resume is waiting for capacity: to cancel
+        only that start and keep the data, call :meth:`stop` instead.
 
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
         value above about 24.8 days, = no deadline); running out raises :class:`RequestTimeoutError`, and an
@@ -445,7 +451,7 @@ class Sandbox:
     def reset_network_policy(self, *, if_match: str) -> NetworkPolicyInfo:
         return self._bridge.call(lambda: self._impl.reset_network_policy(if_match=if_match))
 
-    def restart(self, *, timeout: float = 60) -> None:
+    def restart(self, *, timeout: float = 60, queue_timeout_seconds: Optional[int] = None) -> None:
         """Restart a running sandbox and wait until it is up again.
 
         A persistent Linux or Windows sandbox stops, keeping its disk, then starts
@@ -494,6 +500,18 @@ class Sandbox:
         confirming read no longer finds the sandbox, that confirms the report
         and :class:`SandboxTerminalStateError` is raised.
 
+        The start after the stop waits for capacity as :meth:`start` does
+        (``queue_timeout_seconds``, :attr:`start_pending`): when the server
+        answers with the restart's version, observations older than the
+        restart are ignored, a ``stopped`` sandbox whose start is pending keeps
+        the wait going, and one whose start ended raises
+        :class:`QueueTimeoutError` when no runner took it in time (the sandbox
+        stays ``stopped``, its disk intact), or :class:`SandboxTerminalStateError`
+        with its reason otherwise. When ``timeout`` runs out first this raises
+        :class:`RequestTimeoutError` saying it is still waiting to start, and
+        :meth:`stop` cancels it. The rest of this paragraph describes a server
+        that does not answer with the version.
+
         Reaching ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`; so does a return to ``stopped`` or
         ``paused`` once the wait has seen the start begin. The wait runs out
@@ -517,9 +535,11 @@ class Sandbox:
         without a ``status`` string raises :class:`BadRequestError` (source ``SDK``)
         with nothing waited for.
         """
-        return self._bridge.call(lambda: self._impl.restart(timeout=timeout))
+        return self._bridge.call(
+            lambda: self._impl.restart(timeout=timeout, queue_timeout_seconds=queue_timeout_seconds)
+        )
 
-    def resume(self, *, timeout: float = 60) -> None:
+    def resume(self, *, timeout: float = 60, queue_timeout_seconds: Optional[int] = None) -> None:
         """Restore a paused sandbox's memory and processes and wait until it is ``started``.
 
         Unlike :meth:`start`, this preserves saved memory and requires a paused sandbox.
@@ -531,6 +551,13 @@ class Sandbox:
         remains, for its boot mode and reservation; a failed read keeps the
         observed success. Other fields, ``started_at``, ``spot_evicted_at`` and
         the ``lifecycle_policy`` deadlines included, are as of the last read.
+
+        A resume waits for capacity as :meth:`start` does
+        (``queue_timeout_seconds``, :attr:`start_pending`): when no runner takes
+        it in time, the sandbox returns to ``paused`` with its memory intact and
+        this raises :class:`QueueTimeoutError`; when ``timeout`` runs out first
+        this raises :class:`RequestTimeoutError` saying it is still waiting, and
+        :meth:`stop` cancels it.
 
         Whether the sandbox can resume is the API's decision; a refusal
         surfaces as its typed error. Capacity refusals retry exactly as on
@@ -549,7 +576,9 @@ class Sandbox:
         :class:`ProjectBudgetExceededError`, and a resume the platform cannot
         take now :class:`ServiceUnavailableError`.
         """
-        return self._bridge.call(lambda: self._impl.resume(timeout=timeout))
+        return self._bridge.call(
+            lambda: self._impl.resume(timeout=timeout, queue_timeout_seconds=queue_timeout_seconds)
+        )
 
     def rotate_signing_key(self) -> None:
         """Rotate the sandbox's signing key, invalidating existing pre-signed URLs.
@@ -606,16 +635,15 @@ class Sandbox:
         """
         return self._bridge.call(lambda: self._impl.set_labels(labels))
 
-    def start(self, *, timeout: float = 60) -> None:
+    def start(self, *, timeout: float = 60, queue_timeout_seconds: Optional[int] = None) -> None:
         """Submit a cold start immediately and wait until the sandbox is ``started``.
 
         Disk is retained, but saved memory and processes are discarded, including
         when the sandbox is paused. Use :meth:`resume` to restore paused memory.
 
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
-        value above about 24.8 days, = no deadline); running out raises :class:`RequestTimeoutError`, and a
-        terminal state raises :class:`SandboxTerminalStateError`; the wait's
-        other errors are as :meth:`wait` describes. Whether the
+        value above about 24.8 days, = no deadline); a terminal state raises :class:`SandboxTerminalStateError`;
+        the wait's other errors are as :meth:`wait` describes. Whether the
         sandbox can be started is the API's decision: a refusal surfaces as its
         typed error unchanged. Every call sends a start request without an
         initial read, regardless of cached state: it neither skips a running
@@ -624,20 +652,40 @@ class Sandbox:
         code) and HTTP 429 other than ``LIMIT_EXCEEDED`` are retried within
         ``timeout``, using the server's retry hint or 1-second backoff doubling
         to 10 seconds; ``timeout=0`` or above about 24.8 days leaves retries
-        and readiness unbounded.
-        The last refusal raises unchanged when another retry cannot fit.
-        Connection failures and client timeouts are never retried. An admitted
-        request keeps its ordinary request deadline and actual outcome; retry
-        time from refused attempts and pauses is deducted from readiness,
-        excluding the accepted request's duration. With no refusal, the full
-        wait budget starts at acceptance.
+        and readiness unbounded. The last refusal raises unchanged when another
+        retry cannot fit (:class:`ServiceUnavailableError` carries the server's
+        hint in ``retry_after_seconds``). Connection failures and client
+        timeouts are never retried. Retry time from refused attempts and pauses
+        is deducted from readiness, excluding the accepted request's duration;
+        with no refusal, the full wait budget starts at acceptance.
+
+        **Waiting for capacity.** The platform accepts the start even when no
+        runner has room now, and the start waits for one: the sandbox reports
+        :attr:`start_pending` (and :attr:`start_timeout_at`) meanwhile, in
+        whatever state it waits in (``stopped`` included). ``queue_timeout_seconds``
+        bounds that wait on the server (``-1`` the maximum; omitted, the
+        server's default of one day, capped by the deployment); it is sent
+        only when passed, never derived from ``timeout``. When no runner takes
+        the start in time, the sandbox returns to ``stopped`` with its disk
+        intact (:attr:`last_error` ``"QUEUE_TIMEOUT"``) and this raises
+        :class:`QueueTimeoutError`, a :class:`SandboxTerminalStateError`; call
+        :meth:`start` again, later or with a longer ``queue_timeout_seconds``.
+        When ``timeout`` runs out first this raises :class:`RequestTimeoutError`
+        saying the sandbox is still waiting to start: the start goes on (it is
+        not cancelled), and :meth:`stop` cancels it. A short
+        ``queue_timeout_seconds`` is the fail-fast choice for callers that try
+        another region instead of waiting. The platform exposes no queue
+        position or estimate.
+
         The wait after it is the wait every call makes (the README's "How
         waits work"), with one difference: a ``started`` the events stream
         already held before the request may be from before it, so it ends the
         wait only once the snapshot of a fresh subscribe (or a live event)
         shows it; a fresh target event ends the wait with no read, except for
-        the macOS read below. A sandbox that stays ``stopped`` or ``paused``
-        (a start the platform did not carry out) runs the budget out.
+        the macOS read below. When the server answers with the start's version,
+        any observation older than the start is ignored; against a server that
+        does not, a sandbox that stays ``stopped`` or ``paused`` (a start the
+        platform did not carry out) runs the budget out.
 
         A stopped or paused macOS sandbox starts with its disk and size on any Mac of the
         organization (the handle reads the sandbox once more after the events
@@ -656,7 +704,9 @@ class Sandbox:
         reservation limit, ``AUTO_RESERVE_LIMIT_REACHED``,
         ``NO_MAC_AVAILABLE``, ``INSUFFICIENT_BALANCE`` or ``CHARGE_FAILED``.
         """
-        return self._bridge.call(lambda: self._impl.start(timeout=timeout))
+        return self._bridge.call(
+            lambda: self._impl.start(timeout=timeout, queue_timeout_seconds=queue_timeout_seconds)
+        )
 
     def stop(self, *, timeout: float = 60) -> None:
         """Stop the sandbox and wait until it is ``stopped``.
@@ -670,6 +720,14 @@ class Sandbox:
         toolbox calls (process, files, git, …) and its preview URLs answer
         :class:`SandboxNotRunningError` (409, ``SANDBOX_NOT_RUNNING``);
         :meth:`start` it first.
+
+        A stop also cancels a start, resume or restart that is still waiting
+        for capacity (:attr:`start_pending`): the sandbox returns to where it
+        rested and keeps its data: ``stopped``, or, when the API answers the
+        stop with ``paused`` (a resume no runner had taken yet), ``paused``
+        with its memory, where the wait then ends. Abandoning a wait (a timeout, a cancelled task, a closed
+        client) never cancels anything on the server; :meth:`delete` deletes
+        the sandbox and its data instead.
         """
         return self._bridge.call(lambda: self._impl.stop(timeout=timeout))
 
@@ -964,6 +1022,17 @@ class Sandbox:
         return self._impl.labels
 
     @property
+    def last_error(self) -> Optional[SandboxLastError]:
+        """Why the last start or resume the sandbox accepted ended without
+        running it, or ``None``: ``"QUEUE_TIMEOUT"`` when no runner took it
+        before its queue deadline (the sandbox is back at rest, data intact);
+        ``"unknown"`` for a reason this SDK does not know (see
+        :attr:`raw_last_error`). Cleared when the next start or resume is
+        accepted.
+        """
+        return self._impl.last_error
+
+    @property
     def lifecycle_policy(self) -> Optional[SandboxLifecycle]:
         return self._impl.lifecycle_policy
 
@@ -1027,6 +1096,11 @@ class Sandbox:
     @property
     def pty(self) -> PtyService:
         return PtyService(self._bridge.call_sync(lambda: self._impl.pty), self._bridge)
+
+    @property
+    def raw_last_error(self) -> Optional[str]:
+        """:attr:`last_error` as the API sent it."""
+        return self._impl.raw_last_error
 
     @property
     def raw_sandbox_class(self) -> Optional[str]:
@@ -1098,6 +1172,22 @@ class Sandbox:
         :attr:`ssh_gateway_host`). A reported ``0`` is no port, ``None``.
         """
         return self._impl.ssh_gateway_port
+
+    @property
+    def start_pending(self) -> bool:
+        """Whether a start, resume or restart the sandbox accepted has not
+        reached ``started`` yet (it may be waiting for capacity, in any state
+        before ``started``, ``stopped`` included). :meth:`stop` cancels it. As of
+        the handle's last read or event.
+        """
+        return self._impl.start_pending
+
+    @property
+    def start_timeout_at(self) -> Optional[datetime]:
+        """The deadline of the pending start or resume (when it stops waiting
+        for capacity), or ``None`` when none is pending.
+        """
+        return self._impl.start_timeout_at
 
     @property
     def started_at(self) -> Optional[datetime]:

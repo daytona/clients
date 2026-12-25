@@ -98,6 +98,7 @@ from .errors import (
     ImageBuildFailedError,
     ImageBuildTimeoutError,
     NotFoundError,
+    QueueTimeoutError,
     SandboxCreateConnectionError,
     SandboxCreateRequestTimeoutError,
     SandboxTerminalStateError,
@@ -145,6 +146,7 @@ from .types import (
     SandboxClass,
     SandboxEventsConfig,
     SandboxSecretAttachment,
+    SandboxState,
     SearchOrder,
     SearchResult,
     SearchSandboxesOptions,
@@ -376,9 +378,25 @@ class AsyncDaytona:
         A retry that cannot fit raises the last refusal unchanged.
         Connection failures and client timeouts are never retried.
         ``create_timeout_seconds`` is the server's own budget for reaching
-        ``started`` before it deletes the sandbox. A response or wait reporting
+        ``started`` (``-1`` the maximum; omitted, the organization's default
+        queue timeout when one is set, otherwise one day). The platform accepts a create even when no runner has room now
+        (a ``202`` with status ``queued`` is normal) and the sandbox waits for
+        one; a short ``create_timeout_seconds`` (10 to 30 seconds, say) is the
+        way to fail fast, for example to try another region. A sandbox never
+        placed in time raises :class:`QueueTimeoutError` (its state is
+        ``error``, reason ``queue_timed_out``); one placed but not booted in
+        time raises :class:`SandboxTerminalStateError` with reason
+        ``boot_timed_out``. Either stays readable for a day, until deleted.
+        :meth:`AsyncSandbox.delete` cancels a create that is still waiting.
+        A response or wait reporting
         ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`, even with ``wait_seconds=0``.
+        :class:`LimitExceededError` (429 ``LIMIT_EXCEEDED``) is never retried:
+        ``limit`` names the limit reached, today the running quota. Once
+        queueing of work above the running quota is enabled for the
+        organization, it is returned only when the queued backlog
+        (``limit == "max_queued_vms"``) is full too, so do not rely on it at
+        the running quota. The platform exposes no queue position or estimate.
         A sandbox no longer found during the wait raises the same error with
         state ``destroyed``. Its ``sandbox_id`` permits recovery.
         A spent budget or a failed state read still returns the handle — check
@@ -395,7 +413,13 @@ class AsyncDaytona:
         sandbox comes back, not a second one — until the first is deleted,
         which releases the key. A failed sandbox keeps the key until deleted;
         repeating the same request (same options) at the same regional API
-        endpoint raises again while it remains terminal.
+        endpoint raises again while it remains terminal. A create that timed
+        out keeps its key for an hour: a retry with the same key within that
+        hour returns the same timed-out sandbox (and raises again), so retry
+        with a new key, or delete the sandbox first. After a
+        :class:`SandboxCreateRequestTimeoutError` or
+        :class:`SandboxCreateConnectionError`, retry with the error's
+        ``idempotency_key``.
         This is permanent behaviour of ``name=``. The
         guarantee is scoped to a regional API endpoint (creates of one end user
         that reach two regional API endpoints make two sandboxes; pin them to
@@ -1069,6 +1093,18 @@ class AsyncDaytona:
                     pause = min(pause, deadline - _clock.monotonic())
                 if pause > 0:
                     await asyncio.sleep(pause)
+        if image.status in ("failed", "error") and image.error == "queue_timed_out":
+            # The server gave up waiting for a builder: the image is failed,
+            # not building.
+            raise ImageBuildTimeoutError(
+                f"image build of {image.id} timed out waiting for a builder (queue_timed_out); "
+                "no sandbox was created",
+                status_code=408,
+                code="REQUEST_TIMEOUT",
+                source="SDK",
+                image_id=image.id,
+                reason="queue_timed_out",
+            )
         if image.status in ("failed", "error"):
             raise ImageBuildFailedError(
                 image.error or f"image build {image.id} failed",
@@ -1199,13 +1235,13 @@ class AsyncDaytona:
         state = sandbox_state(raw_status)
         response_error = data.get("error")
         response_reason = response_error if isinstance(response_error, str) else None
+        raw_create_timeout_at = data.get("create_timeout_at")
+        create_timeout_at = (
+            parse_timestamp(raw_create_timeout_at) if rfc3339_timestamp(raw_create_timeout_at) else None
+        )
         if state in ("error", "destroying", "destroyed"):
-            raise SandboxTerminalStateError(
-                sandbox_id,
-                state,
-                raw_state=raw_status,
-                reason=response_reason,
-                operation="create",
+            raise _create_terminal_error(
+                sandbox_id, state, raw_state=raw_status, reason=response_reason, timeout_at=create_timeout_at
             )
         # The handle holds what the response carries, falling back to requested
         # persistence (always false for create_gpu), plus an `img_` /
@@ -1282,8 +1318,12 @@ class AsyncDaytona:
         try:
             await sandbox._wait_for_state(["started"], timeout=remaining, read_after_target=sandbox._is_macos)
         except SandboxTerminalStateError as error:
-            raise SandboxTerminalStateError(
-                sandbox_id, error.state, raw_state=error.raw_state, reason=error.reason, operation="create"
+            raise _create_terminal_error(
+                sandbox_id,
+                error.state,
+                raw_state=error.raw_state,
+                reason=error.reason,
+                timeout_at=create_timeout_at,
             ) from error.__cause__
         except NotFoundError as error:
             if not is_batch_request_failure(error):
@@ -1752,28 +1792,51 @@ class AsyncDaytona:
         async for item in iter_pages(fetch_page, cursor):
             yield item
 
-    async def start(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
+    async def start(
+        self,
+        sandbox: Union[AsyncSandbox, str],
+        /,
+        *,
+        timeout: float = 60,
+        queue_timeout_seconds: Optional[int] = None,
+    ) -> None:
         """Submit a cold start without a preflight read, by handle or id; see :meth:`AsyncSandbox.start`."""
-        await self._resolve_with_hub(sandbox).start(timeout=timeout)
+        await self._resolve_with_hub(sandbox).start(timeout=timeout, queue_timeout_seconds=queue_timeout_seconds)
 
     async def stop(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
-        """Stop a sandbox by handle or id and wait until it is stopped; see :meth:`AsyncSandbox.stop`."""
+        """Stop a sandbox by handle or id and wait until it is stopped (also cancels a start
+        still waiting for capacity, keeping data); see :meth:`AsyncSandbox.stop`."""
         await self._resolve_with_hub(sandbox).stop(timeout=timeout)
 
     async def pause(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
         """Pause a sandbox by handle or id; see :meth:`AsyncSandbox.pause`."""
         await self._resolve_with_hub(sandbox).pause(timeout=timeout)
 
-    async def resume(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
+    async def resume(
+        self,
+        sandbox: Union[AsyncSandbox, str],
+        /,
+        *,
+        timeout: float = 60,
+        queue_timeout_seconds: Optional[int] = None,
+    ) -> None:
         """Restore paused memory by handle or id; see :meth:`AsyncSandbox.resume`."""
-        await self._resolve_with_hub(sandbox).resume(timeout=timeout)
+        await self._resolve_with_hub(sandbox).resume(timeout=timeout, queue_timeout_seconds=queue_timeout_seconds)
 
-    async def restart(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
+    async def restart(
+        self,
+        sandbox: Union[AsyncSandbox, str],
+        /,
+        *,
+        timeout: float = 60,
+        queue_timeout_seconds: Optional[int] = None,
+    ) -> None:
         """Restart a sandbox by handle or id; see :meth:`AsyncSandbox.restart`."""
-        await self._resolve_with_hub(sandbox).restart(timeout=timeout)
+        await self._resolve_with_hub(sandbox).restart(timeout=timeout, queue_timeout_seconds=queue_timeout_seconds)
 
     async def delete(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
-        """Delete a sandbox by handle or id and wait until it is destroyed; see :meth:`AsyncSandbox.delete`."""
+        """Delete a sandbox by handle or id and wait until it is destroyed (also cancels a queued
+        create); see :meth:`AsyncSandbox.delete`."""
         await self._resolve_with_hub(sandbox).delete(timeout=timeout)
 
     def _resolve(self, sandbox: Union[AsyncSandbox, str]) -> AsyncSandbox:
@@ -2717,6 +2780,26 @@ def _is_volume_mount(item: object) -> bool:
         and bool(item.mount_path.strip())
         and (item.subpath is None or isinstance(item.subpath, str))
         and (item.read_only is None or isinstance(item.read_only, bool))
+    )
+
+
+def _create_terminal_error(
+    sandbox_id: str,
+    state: SandboxState,
+    *,
+    raw_state: Optional[str],
+    reason: Optional[str],
+    timeout_at: Optional[datetime],
+) -> SandboxTerminalStateError:
+    """The error a create raises for a terminal sandbox: :class:`QueueTimeoutError`
+    when it was never placed before its create timeout (``failed`` with
+    ``queue_timed_out``; also the replay of one with the same key)."""
+    if raw_state == "failed" and reason == "queue_timed_out":
+        return QueueTimeoutError(
+            sandbox_id, state, raw_state=raw_state, reason=reason, operation="create", timeout_at=timeout_at
+        )
+    return SandboxTerminalStateError(
+        sandbox_id, state, raw_state=raw_state, reason=reason, operation="create"
     )
 
 

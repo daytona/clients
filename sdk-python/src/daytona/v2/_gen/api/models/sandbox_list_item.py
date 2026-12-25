@@ -28,6 +28,7 @@ from daytona.v2._gen.api.models.imported_from import ImportedFrom
 from daytona.v2._gen.api.models.lifecycle_policy import LifecyclePolicy
 from daytona.v2._gen.api.models.port_assignment import PortAssignment
 from daytona.v2._gen.api.models.sandbox_class import SandboxClass
+from daytona.v2._gen.api.models.sandbox_last_error import SandboxLastError
 from daytona.v2._gen.api.models.snapshot_reference import SnapshotReference
 from typing import Optional, Set
 from typing_extensions import Self
@@ -48,14 +49,14 @@ class SandboxListItem(BaseModel):
     var_class: SandboxClass = Field(alias="class")
     cores_max: Union[StrictFloat, StrictInt] = Field(description="Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots at, a multiple of 0.5.")
     cpu: Union[StrictFloat, StrictInt] = Field(description="Reserved CPU, in cores (1 core = 2 vCPUs).")
-    create_timeout_at: Optional[datetime] = Field(default=None, description="Create deadline; absent after the sandbox reaches its target status.")
+    create_timeout_at: Optional[datetime] = Field(default=None, description="Create deadline; absent after the sandbox reaches its target status. A create that timed out keeps the deadline that passed.")
     created_at: Optional[datetime] = Field(default=None, description="When the sandbox was created.")
     data_policy: Optional[DataPolicy] = None
     deleted_at: Optional[datetime] = Field(default=None, description="When the sandbox was deleted. Present only on `GET /sandboxes/{id}`, and only when the status is `deleted`; omitted from batch-wait (`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays readable for a while after its deletion; after that, reading it returns 404.")
     desktop: Optional[DesktopSettings] = None
     disk_max_mib: Optional[StrictInt] = Field(default=None, description="Maximum writable disk size in MiB.")
     disk_mib: StrictInt = Field(description="Writable disk size in MiB.")
-    error: Optional[StrictStr] = Field(default=None, description="Failure detail, or null when no failure is recorded.")
+    error: Optional[StrictStr] = Field(default=None, description="Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started.")
     forked_from: Optional[StrictStr] = Field(default=None, description="Source sandbox ID when this sandbox is a fork.")
     gpu_count: Optional[StrictInt] = Field(default=None, description="Number of attached GPUs.")
     gpu_type: Optional[StrictStr] = Field(default=None, description="The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.")
@@ -67,6 +68,7 @@ class SandboxListItem(BaseModel):
     kvm: Optional[StrictBool] = Field(default=None, description="Whether the sandbox was created with nested virtualization (`kvm`), so it has `/dev/kvm`.")
     labels: Optional[Dict[str, StrictStr]] = Field(default=None, description="User-defined sandbox labels.")
     last_activity_at: Optional[datetime] = Field(default=None, description="When activity was last observed.")
+    last_error: Optional[SandboxLastError] = Field(default=None, description="Why the last start, resume or restart this sandbox accepted ended without running it, or null. `QUEUE_TIMEOUT`: it was not placed before `start_timeout_at`. Cleared when the next start, resume or restart is accepted.")
     lifecycle_policy: Optional[LifecyclePolicy] = Field(default=None, description="Automatic timeout and idle-expiry behavior.")
     mac_boot_mode: Optional[StrictStr] = Field(default=None, description="How a macOS sandbox resumed; absent when it has not resumed.")
     memory_max_mib: Optional[StrictInt] = Field(default=None, description="Maximum memory in MiB.")
@@ -81,16 +83,18 @@ class SandboxListItem(BaseModel):
     spot_evicted_at: Optional[datetime] = Field(default=None, description="When discounted capacity reclaimed the sandbox; absent when it has not been reclaimed.")
     ssh_gateway_host: Optional[StrictStr] = Field(default=None, description="SSH gateway host for the sandbox region.")
     ssh_gateway_port: Optional[Annotated[int, Field(strict=True, ge=0)]] = Field(default=None, description="SSH gateway port for the sandbox region.")
-    start_pending: Optional[StrictBool] = Field(default=None, description="Whether a start this sandbox accepted has not run yet: the start of a paused macOS sandbox, which stops it and boots its disk once the disk is saved, or a restart. The start runs without another call; `POST /sandboxes/{sandbox_id}/stop` cancels it.")
+    start_pending: Optional[StrictBool] = Field(default=None, description="Whether a start, resume or restart this sandbox accepted has not reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.")
+    start_timeout_at: Optional[datetime] = Field(default=None, description="Deadline of the pending start, resume or restart; absent when none is pending.")
     started_at: Optional[datetime] = Field(default=None, description="When the sandbox most recently started.")
     status: StrictStr = Field(description="Current lifecycle status.")
     stopped_at: Optional[datetime] = Field(default=None, description="When the sandbox most recently stopped.")
     toolbox_proxy_url: Optional[StrictStr] = Field(default=None, description="Base URL for sandbox tools.")
     updated_at: Optional[datetime] = Field(default=None, description="When the sandbox was last updated.")
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
+    version: Optional[StrictInt] = Field(default=None, description="Counter that increases with every change to this sandbox. Compare it with the `version` of a start, resume or restart response to ignore older reads.")
     cursor: StrictStr = Field(description="Opaque token that resumes immediately after this sandbox.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["ca_certificate_fingerprints", "class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "start_pending", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "cursor"]
+    __properties: ClassVar[List[str]] = ["ca_certificate_fingerprints", "class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "last_error", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "start_pending", "start_timeout_at", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "version", "cursor"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -222,6 +226,11 @@ class SandboxListItem(BaseModel):
         if self.last_activity_at is None and "last_activity_at" in self.model_fields_set:
             _dict['last_activity_at'] = None
 
+        # set to None if last_error (nullable) is None
+        # and model_fields_set contains the field
+        if self.last_error is None and "last_error" in self.model_fields_set:
+            _dict['last_error'] = None
+
         # set to None if lifecycle_policy (nullable) is None
         # and model_fields_set contains the field
         if self.lifecycle_policy is None and "lifecycle_policy" in self.model_fields_set:
@@ -337,6 +346,7 @@ class SandboxListItem(BaseModel):
             **({"kvm": obj["kvm"]} if "kvm" in obj else {}),
             **({"labels": obj["labels"]} if "labels" in obj else {}),
             **({"last_activity_at": obj["last_activity_at"]} if "last_activity_at" in obj else {}),
+            **({"last_error": obj["last_error"]} if "last_error" in obj else {}),
             **({"lifecycle_policy": LifecyclePolicy.from_dict(obj["lifecycle_policy"]) if obj["lifecycle_policy"] is not None else None} if "lifecycle_policy" in obj else {}),
             **({"mac_boot_mode": obj["mac_boot_mode"]} if "mac_boot_mode" in obj else {}),
             **({"memory_max_mib": obj["memory_max_mib"]} if "memory_max_mib" in obj else {}),
@@ -352,12 +362,14 @@ class SandboxListItem(BaseModel):
             **({"ssh_gateway_host": obj["ssh_gateway_host"]} if "ssh_gateway_host" in obj else {}),
             **({"ssh_gateway_port": obj["ssh_gateway_port"]} if "ssh_gateway_port" in obj else {}),
             **({"start_pending": obj["start_pending"]} if "start_pending" in obj else {}),
+            **({"start_timeout_at": obj["start_timeout_at"]} if "start_timeout_at" in obj else {}),
             **({"started_at": obj["started_at"]} if "started_at" in obj else {}),
             "status": obj.get("status"),
             **({"stopped_at": obj["stopped_at"]} if "stopped_at" in obj else {}),
             **({"toolbox_proxy_url": obj["toolbox_proxy_url"]} if "toolbox_proxy_url" in obj else {}),
             **({"updated_at": obj["updated_at"]} if "updated_at" in obj else {}),
             **({"user": obj["user"]} if "user" in obj else {}),
+            **({"version": obj["version"]} if "version" in obj else {}),
             "cursor": obj.get("cursor")
         })
         # store additional fields in additional_properties

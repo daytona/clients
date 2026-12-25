@@ -58,8 +58,12 @@ with Daytona(DaytonaConfig(api_key="dtn_...")) as d:
 `images.pull()` waits until ready by default. Set `wait=False` to skip the
 readiness wait, or `timeout=120` for a 120-second budget (`None`, `0` or a
 value above about 24.8 days is unbounded). A failed import raises `ImageBuildFailedError` with the server's
-error message. `images.build()` remains non-waiting. Both take the same image
-options (`name`, `region`, `cpu_arch`, `idle_expiry_seconds`), and their
+error message, except one that no builder started in time (`error ==
+"queue_timed_out"`), which raises `ImageBuildTimeoutError` with `reason ==
+"queue_timed_out"`. `images.build()` remains non-waiting. Both take the same image
+options (`name`, `region`, `cpu_arch`, `idle_expiry_seconds`) and
+`create_timeout_seconds` (the server-side budget for the wait for a builder;
+see [Waiting for capacity](#waiting-for-capacity)), and their
 submission is an ordinary request, bounded by `request_timeout`.
 
 Image names may not start with a resource id prefix (`img_`, `snap_`, `sbx_`,
@@ -323,7 +327,69 @@ original parameters. Keys are scoped to the project and the API
 endpoint that served the create, not checked across regions;
 changing regions requires a new operation and key. Deleting a sandbox releases
 its key at delete intent, so the same key (or the same name) creates a fresh
-sandbox afterwards.
+sandbox afterwards. A create that timed out waiting for capacity keeps its key
+for an hour: retrying it with the same key within that hour returns the same
+timed-out sandbox and raises `QueueTimeoutError` again. To try again at once,
+use a new key (for example in another region) or delete the sandbox first.
+
+### Waiting for capacity
+
+Creates, starts, resumes and restarts are accepted even when no runner has
+room right now, and wait for one, on servers that queue them. A server that
+refuses instead answers 503: `create*()`, `start()` and `resume()` retry it as
+described below, while `restart()` raises it. A limit can still refuse a
+request (see the end of this section). A create's answer with status `queued` is
+normal. Each kind of request has a server-side budget for that wait:
+`create_timeout_seconds` on every `create*()` (by default the organization's
+default queue timeout when one is set, otherwise one day, 86400 s) and on
+`images.build()` (the build's wait for a builder, one day by default), and
+`queue_timeout_seconds` on `start()`, `resume()` and `restart()` (one day by
+default), sent only when you pass them (`-1` asks for the maximum). When the
+budget runs out:
+
+- a create that was never placed raises `QueueTimeoutError` (a
+  `SandboxTerminalStateError`; the sandbox reads `error` with reason
+  `queue_timed_out`, and stays readable for a day or until deleted); one that
+  was placed but did not boot in time raises `SandboxTerminalStateError` with
+  reason `boot_timed_out`;
+- a start, resume or restart raises `QueueTimeoutError`, and the sandbox is
+  back at rest (`stopped`, or `paused` after a resume) with its data intact
+  and `sandbox.last_error == "QUEUE_TIMEOUT"`. Call it again to retry.
+
+While a start waits, `sandbox.start_pending` is `True` and
+`sandbox.start_timeout_at` is its deadline, in whatever state the sandbox waits
+in. When the call's own `timeout` runs out first it raises
+`RequestTimeoutError` saying the sandbox is still waiting to start: the start
+goes on. Nothing you do on the client side (a timeout, a cancelled task, a
+closed client) cancels work on the server. To cancel, call `delete()` for a
+create (it deletes the sandbox) and `stop()` for a start, resume or restart (it
+keeps the sandbox and its data; `delete()` would delete them).
+
+To fail fast, for example to try another region instead of waiting, pass a
+short budget (`create_timeout_seconds=30` on a sandbox create,
+`queue_timeout_seconds=30` on a start) and catch `QueueTimeoutError`. An image
+build that no builder started in time is different: the image ends `failed`
+with `error == "queue_timed_out"`, and `create_from_build()` raises
+`ImageBuildTimeoutError` with `reason == "queue_timed_out"`.
+`LimitExceededError` (429 `LIMIT_EXCEEDED`) is never
+retried; its `limit` names the limit reached, today the organization's running
+quota. Once queueing of work above the running quota is enabled for your
+organization, it is returned only when the queued backlog
+(`limit == "max_queued_vms"`) is full as well, so do not build on it firing at
+the running quota. The platform exposes no queue position or estimated wait,
+and `d.v2.get_limits()` reports queued work (`sandboxes.queued`) apart from
+`sandboxes.concurrent`; the two are never summed. Lists can hold up to the
+running quota plus ten times that in queued work plus a day of timed-out
+creates: follow `next_cursor` rather than expecting one page.
+
+```python
+from daytona.v2 import QueueTimeoutError
+
+try:
+    sandbox.start(timeout=120, queue_timeout_seconds=60)
+except QueueTimeoutError:
+    ...  # no capacity within a minute: the sandbox is stopped again, data intact
+```
 
 Sandbox `create*()`, `start()` and `resume()` retry only explicit HTTP 503
 refusals (any code) and HTTP 429 except `LIMIT_EXCEEDED`. They use the server's
@@ -333,7 +399,10 @@ raises the last refusal unchanged. Only refused attempts and retry pauses are
 deducted from readiness, not the accepted request's duration. Without a refusal,
 the existing readiness budget is unchanged.
 Create's zero wait disables retries and readiness; lifecycle's zero timeout
-leaves both unbounded, as do values above about 24.8 days.
+leaves both unbounded, as do values above about 24.8 days. A refusal that is
+raised carries the server's retry hint: `retry_after_ms` when the body gives
+milliseconds, `retry_after_seconds` when it gives seconds, else
+`retry_after_seconds` from the `Retry-After` header, rounded up.
 An admitted POST keeps the same request timeout it would have without retries,
 and its actual outcome.
 Connection failures and client timeouts are never retried automatically.
@@ -1129,9 +1198,11 @@ carry the idempotency key because a sandbox may exist). Caller cancellation
 and unexpected non-SDK errors during the wait still propagate. Retry
 those two with their `idempotency_key`; a cancelled create may already have
 created a sandbox. `create_timeout_seconds` is the server-side
-queue/boot budget in whole seconds: `-1` asks the server to apply its maximum,
-and any other value must be from 1 to that maximum, which the deployment sets
-(a day by default); the API refuses `0`, and values above that maximum, with 400.
+queue/boot budget in whole seconds (when omitted, the organization's default
+queue timeout when one is set, otherwise one day): `-1` asks the server
+to apply its maximum, and any other value must be from 1 to that maximum, which
+the deployment sets (a day by default); the API refuses `0`, and values above
+that maximum, with 400. See [Waiting for capacity](#waiting-for-capacity).
 
 Linux/GPU sizing uses one `resources=Resources(cpu=, cpu_max=, memory_mib=,
 memory_max_mib=, disk_mib=, disk_max_mib=)` entry: CPU in cores, memory and disk
@@ -1176,10 +1247,22 @@ How the wait ends:
   start (`SandboxStartFailedError`, the answer after a reboot that failed) is
   checked with one read of the sandbox: a state other than `started` (a
   reboot that failed leaves it `error`) raises `SandboxTerminalStateError`
-  with the sandbox's reason, else the toolbox's error is raised. Any other
-  failure is raised at once.
+  with the sandbox's reason, else the toolbox's error is raised. A read
+  older than the restart (below the version the API answered it with) or
+  than one the handle already took is no answer and is not taken: the
+  toolbox is asked again at the same half-second pace within the budget,
+  and a timeout then carries the toolbox's error as its cause. Any other
+  failure is raised at once. The restart's answer is the handle's, as a
+  start's is: a read from before it does not bring back an earlier
+  `last_error`.
 - An answer without a `status` string raises `BadRequestError` (source `SDK`) before
   any wait: it does not say which restart was accepted.
+- The start after the stop waits for capacity as `start()` does
+  (`queue_timeout_seconds`, `QueueTimeoutError`; see
+  [Waiting for capacity](#waiting-for-capacity)). When the server answers
+  with the restart's version, observations from before the restart are
+  ignored and `start_pending` tells a waiting start from one that ended; the
+  rest of this list describes a server that does not.
 - For a stop and a start, it counts `started` only after it has seen the sandbox leave it
   (`stopping`, `stopped` or a start state), so the `started` before the
   restart never ends it.
@@ -2160,6 +2243,20 @@ sandbox for recovery on every operation, even when create returns no handle.
 Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
 `create*()` and `fork()`) follows these rules; the rest of this README points here.
 
+- **A start, resume or restart** that the server answers with the sandbox's
+  version ignores every observation older than that version (a read or a
+  frame from before the server accepted it), keeps waiting while the sandbox
+  says its start is pending (`start_pending`, even when it rests `stopped`),
+  and ends when a resting sandbox says its start is no longer pending:
+  `QueueTimeoutError` when no runner took it in time (`last_error`
+  `QUEUE_TIMEOUT`), else `SandboxTerminalStateError` with its reason. The
+  events stream, plain reads and batched reads carry these fields, so such a
+  wait is read in the same unheld batches as other waits and raises
+  `QueueTimeoutError` as soon as a read shows the timeout, with or without
+  the stream. A batched read from a server that omits `start_pending` (or
+  sends it as null), or at version 0, is followed by a plain read of that
+  sandbox instead.
+
 - **A target state** the sandbox events stream reports ends the wait with no
   further request. When `start()`, `resume()`, `create*()` or `fork()` sees a sandbox reach
   `started`, and the handle knows the sandbox is macOS when that target
@@ -2416,7 +2513,9 @@ leaves the wait to time out, with that failure as its cause.
 
 `start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` take `timeout=`
 (seconds) with the same default and unbounded form. They wait for
-completion: `stop()` returns at `stopped`, and `delete()` returns at
+completion: `stop()` returns at `stopped` (at `paused` when it cancels a
+resume still waiting for capacity, which the API answers `paused`: the
+sandbox keeps its memory), and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
 `start()` cold-boots a stopped or paused sandbox from disk, discarding saved
 memory and processes. Every call submits start immediately, without first
@@ -2429,9 +2528,13 @@ budget starts at acceptance.
 The wait is the one [How waits work](#how-waits-work)
 describes, with one difference: a `started` the events stream already held
 before the request may be from before it, so it ends the wait only once the
-snapshot of a fresh subscribe (or a live event) shows it. `stopped` and
-`paused` are no failures of a start: a sandbox that stays in one runs the
-budget out.
+snapshot of a fresh subscribe (or a live event) shows it. When the API
+answers the start without its version, `stopped` and `paused` are no
+failures of it: a sandbox that stays in one runs the budget out. When it
+answers with the version, a sandbox back at rest whose start is no longer
+pending (`start_pending` false) ends the wait: `QueueTimeoutError` when no
+runner took it in time, else `SandboxTerminalStateError` with its reason (see
+[Waiting for capacity](#waiting-for-capacity)).
 To preserve paused memory and processes, call `resume()`
 instead; it requires a paused sandbox. This also applies to the client methods
 that accept a handle or id.
@@ -2565,8 +2668,9 @@ budget: build-context uploads (each part and the completion request, up to 3
 attempts each), process waits (a long poll cut by a connection
 failure or a client timeout), page walks (`iter()`, below), and the build-log followers and sandbox events
 stream (they reconnect). An error's `retry_after_seconds` comes from the
-`retry_after_seconds` field of the error body; a bare `Retry-After` response
-header does not set it. A client-side timeout ends the SDK's wait, not the
+`retry_after_seconds` field of the error body; when the body gives no hint
+(neither `retry_after_seconds` nor `retryAfterMs`), a `Retry-After` response
+header sets it, in whole seconds rounded up. A client-side timeout ends the SDK's wait, not the
 work it started in the sandbox or on the platform.
 
 Every `iter()` (and `ports.iter_endpoints()`) reads a page again after a

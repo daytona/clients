@@ -23,12 +23,6 @@ func (r *waitReadRetry) missed(err error) bool {
 	return r.missedIf(err, readRetryable)
 }
 
-// missedBatch is missed for a batch-wait request, whose every 429 is
-// transient (batchReadRetryable).
-func (r *waitReadRetry) missedBatch(err error) bool {
-	return r.missedIf(err, batchReadRetryable)
-}
-
 func (r *waitReadRetry) missedIf(err error, transient func(error) bool) bool {
 	// A request's timeout can precede the wait deadline. The caller checks the
 	// actual wait/context deadline before classifying that read as retryable.
@@ -65,10 +59,13 @@ func (r *waitReadRetry) finish(err error) error {
 	return err
 }
 
+// waitSDKTimeout reports whether err is the wait's own budget timeout. Only
+// the outer error counts: a budget timeout keeps its last failed read as
+// cause, which may be a client read timeout.
 func waitSDKTimeout(err error) bool {
 	var detail *Error
 	return errors.As(err, &detail) && detail.Code == CodeRequestTimeout &&
-		detail.Source == SourceSDK && !errors.Is(err, ErrClientTimeout)
+		detail.Source == SourceSDK && !detail.Is(ErrClientTimeout)
 }
 
 func (w *sandboxWait) retryReadError(ctx context.Context, err error, retry *waitReadRetry) error {

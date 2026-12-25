@@ -36,7 +36,7 @@ func (w *sandboxWait) readRequest(ctx context.Context, options waitReadOptions) 
 	if options.longPoll && (budget <= 0 || budget > waitSlice) {
 		budget = waitSlice
 	}
-	if options.longPoll && len(targets) == 1 {
+	if options.longPoll && len(targets) == 1 && w.readsHeld() {
 		target, err := waitWireState(targets[0])
 		if err != nil {
 			return apiRequest{}, err
@@ -107,16 +107,27 @@ func (w *sandboxWait) accept(result waitReadResult) (stateObservation, error) {
 	if err != nil {
 		return stateObservation{}, err
 	}
+	if outcome, stale := w.staleRead(result.detail); stale {
+		return outcome, nil
+	}
 	s := w.sandbox
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	before := s.info
 	s.replaceInfo(result.detail.info)
+	if s.staleWakeFields(result.detail.wake) {
+		keepWakeFields(&s.info, before)
+	} else {
+		s.noteObservedWake(result.detail.wake)
+	}
 	s.reasonFromRead = true
 	s.info.ID = s.id
 	if !s.explicitToolboxURL && endpoint != "" {
 		s.toolboxURL = endpoint
 	}
-	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error}, nil
+	outcome := s.observed(result.detail.wake)
+	outcome.takenAt, outcome.fullRead = s.observations, true
+	return outcome, nil
 }
 
 // acceptBatchItem takes a batched read's item: its state, wire status and
@@ -131,15 +142,27 @@ func (w *sandboxWait) acceptBatchItem(item sandboxObservation) (stateObservation
 			return stateObservation{}, err
 		}
 	}
+	if outcome, stale := w.staleRead(item); stale {
+		return outcome, nil
+	}
 	s := w.sandbox
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	before := s.info
 	s.info = mergeBatchItem(s.info, item)
+	if s.staleWakeFields(item.wake) {
+		keepWakeFields(&s.info, before)
+	} else {
+		s.noteObservedWake(item.wake)
+	}
+	s.observations++
 	s.reasonFromRead = true
 	if !s.explicitToolboxURL && endpoint != "" {
 		s.toolboxURL = endpoint
 	}
-	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error}, nil
+	outcome := s.observed(item.wake)
+	outcome.takenAt = s.observations
+	return outcome, nil
 }
 
 // mergeBatchItem is current with the item's state and wire status, its error
@@ -197,6 +220,7 @@ func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
 	take("stopped_at", func() { out.StoppedAt, out.stoppedAtWire = fresh.StoppedAt, fresh.stoppedAtWire })
 	take("last_activity_at", func() { out.LastActivityAt = fresh.LastActivityAt })
 	take("create_timeout_at", func() { out.CreateTimeoutAt = fresh.CreateTimeoutAt })
+	mergeBatchWake(&out, item)
 	take("spot_evicted_at", func() {
 		out.SpotEvictedAt, out.spotEvictedAtWire = fresh.SpotEvictedAt, fresh.spotEvictedAtWire
 	})
@@ -237,6 +261,9 @@ func (w *sandboxWait) read(ctx context.Context, options waitReadOptions) (stateO
 }
 
 func (w *sandboxWait) readOutcome(outcome stateObservation) (bool, error) {
+	if decided, ruled, err := w.wakeRead(outcome); ruled {
+		return decided, err
+	}
 	if w.target(outcome.State) {
 		return true, nil
 	}
@@ -262,17 +289,6 @@ func (s *Sandbox) rawState() string {
 	return s.info.RawState
 }
 
-// observeWait records a wait observation. Its error message is taken
-// verbatim: an event without one means the sandbox has none, so it clears the
-// handle's.
-func (s *Sandbox) observeWait(outcome stateObservation) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.info.State, s.info.RawState = outcome.State, outcome.RawState
-	s.info.Error = outcome.Reason
-	s.reasonFromRead = false
-}
-
 // observeGone records a 404 during a delete as destroyed. A 404 carries no
 // error information, so the handle keeps a message only when it already holds
 // it with destroyed / deleted, from a read or an event (as Python and
@@ -287,6 +303,7 @@ func (s *Sandbox) observeGone() stateObservation {
 	}
 	s.info.State, s.info.RawState = gone.State, gone.RawState
 	s.info.Error = ""
+	s.observations++
 	s.reasonFromRead = false
 	return gone
 }

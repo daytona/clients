@@ -25,8 +25,15 @@ type Image struct {
 	CreatedAt time.Time
 	// UpdatedAt is the last update time.
 	UpdatedAt time.Time
-	// Error is the recorded build failure.
+	// Error is the recorded build failure; "queue_timed_out" when no
+	// builder took the build within its CreateTimeout.
 	Error string
+	// BuildStartedAt is when a builder took the build; zero while queued or
+	// when unreported.
+	BuildStartedAt time.Time
+	// QueueWait is how long the build waited for a builder, measured once a
+	// builder took it; nil while queued or when unreported.
+	QueueWait *time.Duration
 	// ExpiresAt is zero when expiry is unreported.
 	ExpiresAt time.Time
 	// LayerCount is nil when unreported.
@@ -72,7 +79,10 @@ type ImageStatus string
 const (
 	// ImageStatusUnknown identifies a future server status.
 	ImageStatusUnknown ImageStatus = "unknown"
-	// ImageStatusPending means the build is queued.
+	// ImageStatusQueued means the build waits for a builder; CreateTimeout
+	// bounds that wait.
+	ImageStatusQueued ImageStatus = "queued"
+	// ImageStatusPending means the build is accepted and not yet running.
 	ImageStatusPending ImageStatus = "pending"
 	// ImageStatusBuilding means the build is running.
 	ImageStatusBuilding ImageStatus = "building"

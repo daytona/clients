@@ -12,7 +12,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { WaitHub, targetPredicate } from '../src/v2/events'
 import { createHttpClient } from '../src/v2/http'
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, ProjectBudgetExceededError, RequestTimeoutError, SandboxNotRunningError, SandboxStartFailedError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
+import { BadRequestError, ClientClosedError, ConflictError, QueueTimeoutError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, ProjectBudgetExceededError, RequestTimeoutError, SandboxNotRunningError, SandboxStartFailedError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
 import type { SandboxState } from '../src/v2/types'
 import { DEFAULT_SANDBOX_TERMINAL_STATES, RESTART_START_STATES, RESTART_START_TERMINAL_STATES } from '../src/v2/sandboxWait'
 import { createSandbox } from './helpers/sandbox'
@@ -371,6 +371,73 @@ it('confirms a live terminal event with one read', async () => {
   }
 })
 
+describe('a restart the API answered with a version', () => {
+  const QUEUE_TIMED_OUT = 'start was not placed on any runner within 300 s; the sandbox is stopped again, retry the start'
+
+  it('throws QueueTimeoutError when the events stream reports the start timed out in the queue', async () => {
+    const id = 'abc-regiona'
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
+      if (url.endsWith('/ticket')) return { data: { ticket: 't0k3n', expires_in_ms: 30_000, subprotocol: 'daytona.events.v1' }, headers: {} }
+      return { data: { id, status: 'stopping', version: 2, start_pending: true }, headers: {} }
+    })
+    const get = jest.spyOn(api, 'get').mockResolvedValue({
+      data: { ...detail('stopped'), id, region_id: 'regiona', version: 4, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT },
+      headers: {},
+    })
+    const socket = new FakeSocket()
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, (() => socket) as never, api, { clientPingAfterMs: 60_000, subscribeFlushMs: 1, staleSweepTickMs: 0 })
+    const background = hub
+      .wait(id, targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>()), { timeout: 0 })
+      .catch(() => undefined)
+    try {
+      while (socket.subscribes() < 1) await drain()
+      socket.inject({ type: 'snapshot', id, status: 'running', version: 1, error: null })
+      await drain()
+      const sandbox = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      const restart = sandbox.restart({ timeoutSeconds: 20 }).then(() => undefined, (failure: unknown) => failure)
+      const frames = [
+        { status: 'stopping', version: 2 },
+        { status: 'stopped', version: 3, start_pending: true },
+        { status: 'stopped', version: 4, start_pending: false, last_error: 'QUEUE_TIMEOUT', cause: 'start_timed_out', error: QUEUE_TIMED_OUT },
+      ]
+      for (const frame of frames) {
+        await drain()
+        socket.inject({ type: 'event', id, error: null, ...frame })
+      }
+      const error = await restart
+
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(error).toMatchObject({ operation: 'restart', state: 'stopped', reason: QUEUE_TIMED_OUT })
+      expect(sandbox).toMatchObject({ startPending: false, lastError: 'QUEUE_TIMEOUT' })
+      expect(get.mock.calls.map((call) => call[0])).toEqual([`/sandboxes/${id}`])
+    } finally {
+      await hub.detach()
+      await background
+    }
+  })
+
+  it('throws SandboxTerminalStateError when its start returns to stopped in reads that carry no wake fields', async () => {
+    // Without the events stream; the reads carry the version but not
+    // start_pending or last_error: once the start began, stopped is its failure.
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'stopping', version: 2, start_pending: true }, headers: {} })
+    const reads = [['running', 1], ['stopping', 3], ['booting', 4], ['stopped', 5]] as const
+    let next = 0
+    jest.spyOn(api, 'get').mockImplementation(async () => {
+      const [status, version] = reads[Math.min(next++, reads.length - 1)]!
+      return { data: { ...detail(status), version, error: status === 'stopped' ? 'the boot failed' : null } }
+    })
+    const sandbox = createSandbox('sbx', api)
+
+    const error = await sandbox.restart({ timeoutSeconds: 20 }).catch((failure: unknown) => failure)
+
+    expect(error).toBeInstanceOf(SandboxTerminalStateError)
+    expect(error).not.toBeInstanceOf(QueueTimeoutError)
+    expect(error).toMatchObject({ operation: 'restart', state: 'stopped', reason: 'the boot failed' })
+  })
+})
+
 /**
  * A start accepted while the events hub holds `running` from before it
  * (another wait keeps the subscription): the held target may predate the
@@ -536,6 +603,88 @@ describe('a restart in place', () => {
     try {
       await expect(sandbox.restart({ timeoutSeconds: 30 })).rejects.toBeInstanceOf(errorClass)
       expect(paths()).toEqual(['POST /sandboxes/sbx/restart', 'GET /toolbox/version', 'GET /sandboxes/sbx'])
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('asks the toolbox again after a read older than the restart\'s answer', async () => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'running', version: 4 } },
+      proxyError(409, 'SANDBOX_NOT_RUNNING'),
+      // A read from before the restart: it decides nothing and is not taken.
+      { status: 200, body: { ...detail('booting'), version: 2 } },
+      VERSION,
+    ])
+    const sandbox = createSandbox({ ...detail('running'), version: 1 } as never, createHttpClient(api.url, 'key'), undefined, 'key', undefined, { toolboxUrl: `${api.url}/toolbox`, accessToken: 'tok' })
+    try {
+      await sandbox.restart({ timeoutSeconds: 30 })
+      expect(api.requests.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /sandboxes/sbx/restart', 'GET /toolbox/version', 'GET /sandboxes/sbx', 'GET /toolbox/version'])
+      expect(sandbox.state).toBe('started')
+    } finally {
+      await api.close()
+    }
+  })
+
+  it.each([
+    ['', []],
+    // An earlier transient failure is not the latest answer.
+    [' after a transient failure', [proxyError(503, 'SERVICE_UNAVAILABLE')]],
+  ] as const)('times out with the toolbox\'s answer when every read is older than the restart\'s%s', async (_kind, first) => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'running', version: 4 } },
+      ...first,
+      ...Array.from({ length: 10 }, () => [proxyError(409, 'SANDBOX_NOT_RUNNING'), { status: 200, body: { ...detail('booting'), version: 2 } }]).flat(),
+    ])
+    const sandbox = createSandbox({ ...detail('running'), version: 1 } as never, createHttpClient(api.url, 'key'), undefined, 'key', undefined, { toolboxUrl: `${api.url}/toolbox`, accessToken: 'tok' })
+    try {
+      const error = await sandbox.restart({ timeoutSeconds: 1 }).catch((failure: unknown) => failure)
+      expect(error).toBeInstanceOf(RequestTimeoutError)
+      expect((error as { cause?: unknown }).cause).toBeInstanceOf(SandboxNotRunningError)
+      expect(sandbox.state).toBe('started')
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('takes no read older than one the handle took, with an unversioned answer', async () => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'running' } },
+      proxyError(409, 'SANDBOX_NOT_RUNNING'),
+      // Below the version 3 the handle already took: no answer.
+      { status: 200, body: { ...detail('booting'), version: 2 } },
+      VERSION,
+    ])
+    const sandbox = createSandbox({ ...detail('running'), version: 3 } as never, createHttpClient(api.url, 'key'), undefined, 'key', undefined, { toolboxUrl: `${api.url}/toolbox`, accessToken: 'tok' })
+    try {
+      await sandbox.restart({ timeoutSeconds: 30 })
+      expect(api.requests.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /sandboxes/sbx/restart', 'GET /toolbox/version', 'GET /sandboxes/sbx', 'GET /toolbox/version'])
+      expect([sandbox.state, sandbox.rawState]).toEqual(['started', 'running'])
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('ends at once when the client closes while it waits to ask the toolbox again', async () => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'running', version: 4 } },
+      proxyError(409, 'SANDBOX_NOT_RUNNING'),
+      { status: 200, body: { ...detail('booting'), version: 2 } },
+      VERSION,
+    ])
+    const closing = new AbortController()
+    const ensureOpen = (): void => { if (closing.signal.aborted) throw new ClientClosedError() }
+    const sandbox = createSandbox({ ...detail('running'), version: 1 } as never, createHttpClient(api.url, 'key'), undefined, 'key', undefined, { toolboxUrl: `${api.url}/toolbox`, accessToken: 'tok' }, undefined, { closed: closing.signal, ensureOpen })
+    try {
+      const outcome = sandbox.restart({ timeoutSeconds: 30 }).catch((failure: unknown) => failure)
+      // The read older than the answer is in: the wait now paces its next probe.
+      for (let i = 0; i < 200 && api.requests.length < 3; i++) await new Promise((r) => setTimeout(r, 2))
+      expect(api.requests).toHaveLength(3)
+      const closedAt = Date.now()
+      closing.abort()
+      expect(await outcome).toBeInstanceOf(ClientClosedError)
+      expect(Date.now() - closedAt).toBeLessThan(200)
+      expect(api.requests).toHaveLength(3)
     } finally {
       await api.close()
     }

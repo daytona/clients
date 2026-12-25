@@ -183,3 +183,18 @@ async def test_a_reservation_timestamp_that_is_not_rfc_3339_is_refused(field: st
         service = AsyncReservationsService(AsyncTransport("https://api.test", client=http))
         with pytest.raises(BadRequestError, match=f"has a {field} that is not an RFC 3339 timestamp"):
             await service.get("region-a:reservation-1")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("term_days", [2**31, -(2**31) - 1])
+async def test_a_term_days_outside_32_bits_is_refused(term_days: int) -> None:
+    from daytona.v2 import BadRequestError
+
+    payload = {**WIRE, "term_days": term_days}
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
+    ) as http:
+        service = AsyncReservationsService(AsyncTransport("https://api.test", client=http))
+        with pytest.raises(BadRequestError, match="term_days") as raised:
+            await service.get("region-a:reservation-1")
+    assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")

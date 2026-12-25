@@ -20,7 +20,7 @@ func TestSandboxStart_postsOnce_whenResolvedInAnyStatus(t *testing.T) {
 			id := testMacSandboxID
 			requests := []expectedRequest{
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", status)},
-				{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
+				{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: wakeAck(id)},
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "pending")},
 			}
 
@@ -68,7 +68,7 @@ func TestSandboxStart_surfacesConflict_whenAPIRefusesResolvedStatus(t *testing.T
 func TestSandboxStart_preservesAcceptedOperation_whenNoWaitDetailReadFails(t *testing.T) {
 	// Given
 	id := testMacSandboxID
-	ack := `{"status":"pending","id":"` + id + `"}`
+	ack := wakeAck(id)
 	requests := []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "running")},
 		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: ack},
@@ -88,7 +88,7 @@ func TestSandboxStart_waitsAfterAcceptance_whenAlreadyStarting(t *testing.T) {
 	id := testMacSandboxID
 	requests := []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "booting")},
-		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
+		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: wakeAck(id)},
 		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(id, "linux", "running")},
 	}
 

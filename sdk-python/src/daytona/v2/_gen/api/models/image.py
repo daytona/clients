@@ -43,6 +43,7 @@ class Image(BaseModel):
     anonymous: StrictBool = Field(description="Whether the image has no permanent name.")
     base_image: Optional[StrictStr] = Field(default=None, description="The base image reference of the final stage of the Dockerfile, as written in its `FROM`, with any global `ARG` default substituted. Null for an image that was not built from a Dockerfile, for a Dockerfile image built before this field existed, and for a base reference that the API does not store.")
     billed_bytes: Optional[StrictInt] = Field(default=None, description="The storage size the image is billed at, in bytes: its own recorded size plus, for an image captured from a sandbox (`origin` is `capture`), the measured data of the captured disk it boots from. A missing part counts as 0, and the sum saturates at the largest 64-bit value. Null when neither part is recorded; `bytes` can still show a size then, summed from the image's layers, which is not billed. This is the size an image is charged at, not whether it is charged: for example, platform images, images that are not `ready`, and images in a region your organization runs are not charged.")
+    build_started_at: Optional[datetime] = Field(default=None, description="When a builder started the build; null before.")
     bytes: Optional[StrictInt] = Field(default=None, description="The image size in bytes, or null until the build completes.")
     var_class: StrictStr = Field(description="The sandbox class supported by the image.", alias="class")
     created_at: datetime = Field(description="When the image was created.")
@@ -61,6 +62,7 @@ class Image(BaseModel):
     name: Optional[StrictStr] = Field(default=None, description="The image name, or null for an anonymous image.")
     origin: StrictStr = Field(description="How the image was created.")
     platform: StrictBool = Field(description="Whether the platform publishes this image for every project. A project's own image with the same name takes precedence for that project, and platform images cannot be renamed, converted, or deleted.")
+    queue_wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds the build waited for a builder; null before it started.")
     region_id: StrictStr = Field(description="The home region.")
     region_ids: List[StrictStr] = Field(description="Every region where the image is available.")
     retention: ImageRetention
@@ -68,7 +70,7 @@ class Image(BaseModel):
     status: StrictStr = Field(description="The build status.")
     updated_at: datetime = Field(description="When the image was last updated.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["anonymous", "base_image", "billed_bytes", "bytes", "class", "created_at", "default", "deprecated", "disk_mib", "disk_sizes", "error", "expires_at", "format_outdated", "format_version", "id", "imported_from", "last_build", "layer_count", "name", "origin", "platform", "region_id", "region_ids", "retention", "source", "status", "updated_at"]
+    __properties: ClassVar[List[str]] = ["anonymous", "base_image", "billed_bytes", "build_started_at", "bytes", "class", "created_at", "default", "deprecated", "disk_mib", "disk_sizes", "error", "expires_at", "format_outdated", "format_version", "id", "imported_from", "last_build", "layer_count", "name", "origin", "platform", "queue_wait_seconds", "region_id", "region_ids", "retention", "source", "status", "updated_at"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -144,6 +146,11 @@ class Image(BaseModel):
         if self.billed_bytes is None and "billed_bytes" in self.model_fields_set:
             _dict['billed_bytes'] = None
 
+        # set to None if build_started_at (nullable) is None
+        # and model_fields_set contains the field
+        if self.build_started_at is None and "build_started_at" in self.model_fields_set:
+            _dict['build_started_at'] = None
+
         # set to None if bytes (nullable) is None
         # and model_fields_set contains the field
         if self.bytes is None and "bytes" in self.model_fields_set:
@@ -184,6 +191,11 @@ class Image(BaseModel):
         if self.name is None and "name" in self.model_fields_set:
             _dict['name'] = None
 
+        # set to None if queue_wait_seconds (nullable) is None
+        # and model_fields_set contains the field
+        if self.queue_wait_seconds is None and "queue_wait_seconds" in self.model_fields_set:
+            _dict['queue_wait_seconds'] = None
+
         # set to None if source (nullable) is None
         # and model_fields_set contains the field
         if self.source is None and "source" in self.model_fields_set:
@@ -204,6 +216,7 @@ class Image(BaseModel):
             "anonymous": obj.get("anonymous"),
             **({"base_image": obj["base_image"]} if "base_image" in obj else {}),
             **({"billed_bytes": obj["billed_bytes"]} if "billed_bytes" in obj else {}),
+            **({"build_started_at": obj["build_started_at"]} if "build_started_at" in obj else {}),
             **({"bytes": obj["bytes"]} if "bytes" in obj else {}),
             "class": obj.get("class"),
             "created_at": obj.get("created_at"),
@@ -222,6 +235,7 @@ class Image(BaseModel):
             **({"name": obj["name"]} if "name" in obj else {}),
             "origin": obj.get("origin"),
             "platform": obj.get("platform"),
+            **({"queue_wait_seconds": obj["queue_wait_seconds"]} if "queue_wait_seconds" in obj else {}),
             "region_id": obj.get("region_id"),
             "region_ids": obj.get("region_ids"),
             "retention": obj.get("retention"),

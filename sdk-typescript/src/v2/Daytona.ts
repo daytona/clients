@@ -32,7 +32,7 @@ import type { SandboxClientContext } from './clientSandboxes.js'
 import type * as api from './gen/api-types.js'
 import { attachHub, detachHub, eventsHubConfig } from './events.js'
 import type { EventsHubConfig, WaitHub } from './events.js'
-import type { AuditActionList, ProjectApiKey, CreateFromBuildOptions, FindByNameOptions, LifecycleWaitOptions, CreateMacosSandboxOptions, CreateGpuSandboxOptions, GpuType, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, DaytonaConfig, GetLimitsOptions, ListResult, ListSandboxesOptions, OrganizationLimits, ProjectBudget, SandboxConnectOptions, SandboxInfo, SearchResult, SearchSandboxesOptions, SandboxDto } from './types.js'
+import type { AuditActionList, ProjectApiKey, CreateFromBuildOptions, FindByNameOptions, LifecycleWaitOptions, WakeOptions, CreateMacosSandboxOptions, CreateGpuSandboxOptions, GpuType, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, DaytonaConfig, GetLimitsOptions, ListResult, ListSandboxesOptions, OrganizationLimits, ProjectBudget, SandboxConnectOptions, SandboxInfo, SearchResult, SearchSandboxesOptions, SandboxDto } from './types.js'
 import { isBlank } from './pyText.js'
 import { iterPages } from './pages.js'
 
@@ -260,6 +260,19 @@ export class Daytona {
    * same holds for {@link createFromSnapshot}, {@link createFromBuild},
    * {@link createMacos} and {@link createGpu}.
    *
+   * An accepted create may wait queued for capacity (a `queued` status is
+   * normal; no queue position or estimate is exposed) for up to
+   * `createTimeoutSeconds` (server default: the organization's default queue
+   * timeout when one is set, otherwise one day). A create never placed in
+   * time throws `QueueTimeoutError` (a `SandboxTerminalStateError` with
+   * `reason: 'queue_timed_out'`), also with `waitSeconds: 0` once the response
+   * or an idempotent replay reports it; one placed but not booted in time
+   * throws `SandboxTerminalStateError` with `reason: 'boot_timed_out'`. A
+   * retry with the same idempotency key within one hour returns the same
+   * failed sandbox: retry with a new key, or delete it first. `429`
+   * `LIMIT_EXCEEDED` (`LimitExceededError`) is never retried; see that class
+   * for which limit it names.
+   *
    * When Linux sandboxes are not enabled for the organization, the API answers
    * `403` `FEATURE_NOT_ENABLED` (thrown as `FeatureNotEnabledError`).
    */
@@ -456,6 +469,13 @@ export class Daytona {
     return listSandboxes(this.sandboxContext, options)
   }
 
+  /**
+   * Every sandbox, reading page by page. The total scales with the
+   * organization's running quota plus up to ten times that in queued creates,
+   * plus about a day of creates that timed out in the queue (they stay
+   * listed as `error` until deleted): consume it as a stream rather than
+   * collecting it whole.
+   */
   public async *iter(options: ListSandboxesOptions = {}): AsyncIterable<Sandbox> {
     options = snapshotOptions('ListSandboxesOptions', options, LIST_KEYS) ?? {}
     yield* iterPages((cursor) => this.list({ ...options, cursor }), options.cursor)
@@ -536,20 +556,27 @@ export class Daytona {
    * whether running or transitioning sandboxes can start; typed refusals propagate.
    * HTTP 503 and 429 except `LIMIT_EXCEEDED` retry as {@link Sandbox.start}
    * describes; only refused attempts and pauses reduce readiness (0 is unlimited).
+   * The accepted start waits for capacity up to `queueTimeoutSeconds` and
+   * throws `QueueTimeoutError` when none was found in time, as
+   * {@link Sandbox.start} describes.
    */
-  public async start(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).start(options) }
+  public async start(sandbox: Sandbox | string, options: WakeOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).start(options) }
+  /** Stop and wait for `stopped`; also cancels a pending start, resume or restart (see {@link Sandbox.stop}). */
   public async stop(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).stop(options) }
   public async pause(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).pause(options) }
   /**
    * Resume a paused sandbox with its saved memory and running processes.
    * Capacity refusals retry as {@link Sandbox.resume} describes, sharing
-   * `timeoutSeconds` with readiness (0 leaves both unlimited).
+   * `timeoutSeconds` with readiness (0 leaves both unlimited); the accepted
+   * resume waits for capacity up to `queueTimeoutSeconds`.
    */
-  public async resume(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).resume(options) }
-  public async restart(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).restart(options) }
+  public async resume(sandbox: Sandbox | string, options: WakeOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).resume(options) }
+  /** Restart and wait until it is up again; the start waits for capacity up to `queueTimeoutSeconds` (see {@link Sandbox.restart}). */
+  public async restart(sandbox: Sandbox | string, options: WakeOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).restart(options) }
   /**
-   * Delete and wait for completion. Deleting the sandbox's image or snapshot
-   * right afterwards may still be refused with 409 for a while; see `Sandbox.delete()`.
+   * Delete and wait for completion; also cancels a queued or booting create.
+   * Deleting the sandbox's image or snapshot right afterwards may still be
+   * refused with 409 for a while; see `Sandbox.delete()`.
    */
   public async delete(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).delete(options) }
 

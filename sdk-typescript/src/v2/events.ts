@@ -24,6 +24,7 @@ import {
   ForbiddenError,
   NotFoundError,
   RequestTimeoutError,
+  QueueTimeoutError,
   SandboxTerminalStateError,
   ServiceUnavailableError,
   createDaytonaError,
@@ -252,24 +253,135 @@ export interface Predicate {
   readonly kind: 'target'
   readonly states: ReadonlySet<SandboxState>
   readonly terminalStates: ReadonlySet<SandboxState>
+  /** Set for the wait after an accepted start, resume or restart that answered with a version. */
+  readonly wake?: WakeFence
+}
+
+/** The wake a wait follows: the sandbox version the server answered the start, resume or restart with. */
+export interface WakeFence {
+  /** Observations of an older version predate the accepted wake and decide nothing. */
+  readonly fence: number
+  /**
+   * States an observation without a version does not decide: it may predate
+   * the wake (restart's first step, whose `started` is also the state before
+   * the restart).
+   */
+  readonly versionedStates?: ReadonlySet<SandboxState>
 }
 
 export function targetPredicate(
   states: ReadonlySet<SandboxState>,
   terminalStates: ReadonlySet<SandboxState>,
+  wake?: WakeFence,
 ): Predicate {
-  return { kind: 'target', states, terminalStates }
+  return wake === undefined ? { kind: 'target', states, terminalStates } : { kind: 'target', states, terminalStates, wake }
 }
 
 type EvalResult = 'resolve' | 'reject' | 'keep'
 
-function evaluate(predicate: Predicate, state: SandboxState): EvalResult {
+/** The wire fields of the wake an observation shows: a frame's own, else those of the sandbox a read returned. */
+function wakeFields(outcome: WaitOutcome, version?: number): { version?: number; startPending?: boolean; lastError?: string; cause?: string } {
+  const detail = outcome.detail as (SandboxDto & { version?: unknown; start_pending?: unknown; last_error?: unknown }) | undefined
+  const detailVersion = detail?.version
+  const detailPending = detail?.start_pending
+  const detailLastError = detail?.last_error
+  return {
+    version: version ?? outcome.version ?? (typeof detailVersion === 'number' && Number.isSafeInteger(detailVersion) ? detailVersion : undefined),
+    startPending: outcome.startPending ?? (typeof detailPending === 'boolean' ? detailPending : undefined),
+    lastError: outcome.lastError ?? (typeof detailLastError === 'string' && detailLastError !== '' ? detailLastError : undefined),
+    cause: outcome.cause,
+  }
+}
+
+const AT_REST: ReadonlySet<SandboxState> = new Set<SandboxState>(['stopped', 'paused'])
+
+/**
+ * Whether an observation predates the accepted wake a wait follows: its
+ * version is known and below the fence. It decides nothing, and the handle
+ * keeps what it knew. An observation without a version is never stale.
+ */
+export function staleForWake(predicate: Predicate, outcome: WaitOutcome, version?: number): boolean {
+  if (predicate.wake === undefined) return false
+  const seen = wakeFields(outcome, version).version
+  return seen !== undefined && seen < predicate.wake.fence
+}
+
+/**
+ * Judge an observation against a wait. `version` is the observation's
+ * sandbox version when the caller knows it apart from the observation (a
+ * frame's); a read's comes from its sandbox. Without a wake fence on the
+ * predicate only the state counts.
+ */
+export function evaluate(predicate: Predicate, outcome: WaitOutcome, version?: number): EvalResult {
+  const state = outcome.state
   // `unknown` — a status this SDK does not recognize — is neither a match nor terminal:
   // every wait keeps waiting through it.
   if (state === 'unknown') return 'keep'
+  const wake = predicate.wake
+  if (wake !== undefined) {
+    const fields = wakeFields(outcome, version)
+    // Older than the accepted wake: the previous attempt's state.
+    if (staleForWake(predicate, outcome, version)) return 'keep'
+    if (fields.version === undefined && wake.versionedStates?.has(state) === true) return 'keep'
+    if (AT_REST.has(state)) {
+      // At rest with the wake over: it timed out in the queue, or was
+      // cancelled. Still pending: the sandbox has not been placed yet.
+      if (fields.startPending === false) return 'reject'
+      if (fields.startPending === true) return 'keep'
+    }
+  }
   if (predicate.states.has(state)) return 'resolve'
   if (predicate.terminalStates.has(state)) return 'reject'
   return 'keep'
+}
+
+interface Observation {
+  readonly version?: number
+  /** The `last_error` it named (`null` when it named none), or `undefined` when it left the field out. */
+  readonly lastError?: string | null
+}
+
+const observations = new WeakMap<Error, Observation>()
+
+/** The version of the observation a wait's terminal error was built from, when it had one. */
+export function observationVersion(error: Error): number | undefined {
+  return observations.get(error)?.version
+}
+
+/** The `last_error` the observation a wait's terminal error was built from named: `null` for an explicit none, `undefined` when it left it out. */
+export function observedLastError(error: Error): string | null | undefined {
+  return observations.get(error)?.lastError
+}
+
+function namedLastError(outcome: WaitOutcome): string | null | undefined {
+  if (outcome.lastError !== undefined) return outcome.lastError
+  if (outcome.lastErrorSent === true) return null
+  const detail = outcome.detail as Record<string, unknown> | undefined
+  const named = detail?.['last_error']
+  return typeof named === 'string' || named === null ? named : undefined
+}
+
+/**
+ * The error a wait rejected by `outcome` throws: a `QueueTimeoutError` when
+ * a fenced wake came back to rest because no runner took it in time,
+ * otherwise a `SandboxTerminalStateError`.
+ */
+export function terminalError(sandboxId: string, predicate: Predicate, outcome: WaitOutcome): SandboxTerminalStateError {
+  const error = buildTerminalError(sandboxId, predicate, outcome)
+  // A frame carries its version on the outcome, a read in its detail.
+  observations.set(error, { version: wakeFields(outcome).version, lastError: namedLastError(outcome) })
+  return error
+}
+
+function buildTerminalError(sandboxId: string, predicate: Predicate, outcome: WaitOutcome): SandboxTerminalStateError {
+  const options = { rawState: outcome.rawState || undefined, reason: outcome.reason }
+  if (predicate.wake !== undefined && AT_REST.has(outcome.state)) {
+    const fields = wakeFields(outcome)
+    if (fields.startPending === false && (fields.lastError === 'QUEUE_TIMEOUT' || fields.cause === 'start_timed_out')) {
+      return new QueueTimeoutError(sandboxId, outcome.state, { ...options, reason: outcome.reason ?? 'QUEUE_TIMEOUT' })
+    }
+  }
+  return new SandboxTerminalStateError(sandboxId, outcome.state, options)
 }
 
 // ---------------------------------------------------------------------------
@@ -600,11 +712,80 @@ const IRREVERSIBLE: ReadonlySet<SandboxState> = new Set<SandboxState>(['destroyi
 /**
  * Whether a confirming read's terminal state decides a wait: one no lag can
  * show, or the reported state itself, shown again (an operation's own failure
- * state). Another terminal state may be the read lagging behind.
+ * state). Another terminal state may be the read lagging behind, except, for
+ * a fenced wait, a read at or above the report's version that shows the wake
+ * ended at rest (either resting state): it is no older than the report.
  */
-function lagFree(read: WaitOutcome, report: WaitOutcome): boolean {
-  return IRREVERSIBLE.has(read.state) || read.state === report.state
+function lagFree(predicate: Predicate, read: WaitOutcome, report: WaitOutcome, reportVersion: number): boolean {
+  if (IRREVERSIBLE.has(read.state) || read.state === report.state) return true
+  if (predicate.wake === undefined || !AT_REST.has(read.state)) return false
+  const fields = wakeFields(read)
+  return fields.startPending === false && fields.version !== undefined && fields.version >= reportVersion
 }
+/** Whether a wait takes no part of a confirmation's latest read, answered or failed: a fenced wait takes no batch-wait item that cannot serve it (`servesWake`), and no failed batch-wait (an omitted id included). */
+function awaitsPlainRead(w: Waiter, confirm: Confirm): boolean {
+  if (w.predicate.wake === undefined) return false
+  if (confirm.read !== undefined) return !servesWake(confirm.read)
+  return confirm.failed !== undefined && confirm.failedBatched === true
+}
+
+/**
+ * The confirming read `read` of `report`, as a wait judges it. A read shows
+ * no frame's `cause`: the report's carries over to the state it confirms.
+ * For a fenced wait, only a read at the reported status and the report's
+ * very version takes the report's wake fields (its `cause`, and each of
+ * `start_pending` and `last_error` the read leaves out; a `last_error` it
+ * names, null included, stands, and a `start_pending` that is not a boolean
+ * counts as left out): a read at another version may follow a newer wake
+ * the report says nothing of.
+ */
+function confirmedWake(predicate: Predicate, read: WaitOutcome, report: WaitOutcome, reportVersion: number): WaitOutcome {
+  if (read.rawState !== report.rawState) return read
+  if (predicate.wake !== undefined && wakeFields(read).version !== reportVersion) return read
+  const outcome = withReportCause(read, report)
+  return predicate.wake === undefined ? outcome : withReportWake(outcome, read, report)
+}
+
+/**
+ * The confirming read as every wait on it observes it, merged once: a read
+ * at the reported status and the report's very version takes the report's
+ * cause and the wake fields it leaves out, whichever wait judges it.
+ */
+function observedRead(read: WaitOutcome, report: WaitOutcome, reportVersion: number): WaitOutcome {
+  if (read.rawState !== report.rawState || wakeFields(read).version !== reportVersion) return read
+  return withReportWake(withReportCause(read, report), read, report)
+}
+
+function withReportCause(read: WaitOutcome, report: WaitOutcome): WaitOutcome {
+  return report.cause !== undefined && read.cause === undefined ? { ...read, cause: report.cause } : read
+}
+
+/** `merged` with each of the report's wake fields the read leaves out. */
+function withReportWake(merged: WaitOutcome, read: WaitOutcome, report: WaitOutcome): WaitOutcome {
+  let outcome = merged
+  if (report.startPending !== undefined && !readNames(read, 'startPending', 'start_pending')) {
+    outcome = { ...outcome, startPending: report.startPending, detail: withField(outcome.detail, 'start_pending', report.startPending) }
+  }
+  // The report's explicit null (no error recorded) carries over too.
+  if ((report.lastError !== undefined || report.lastErrorSent === true) && !readNames(read, 'lastError', 'last_error')) {
+    outcome = { ...outcome, lastError: report.lastError, lastErrorSent: true, detail: withField(outcome.detail, 'last_error', report.lastError ?? null) }
+  }
+  return outcome
+}
+
+/** The read's sandbox with a wake field the report filled in: a handle takes the read through it. */
+function withField(detail: SandboxDto | undefined, field: 'start_pending' | 'last_error', value: boolean | string | null): SandboxDto | undefined {
+  return detail === undefined ? undefined : { ...detail, [field]: value }
+}
+
+/** Whether a read names a wake field: `last_error` null included, `start_pending` only as a boolean. */
+function readNames(read: WaitOutcome, field: 'startPending' | 'lastError', wireField: 'start_pending' | 'last_error'): boolean {
+  if (read[field] !== undefined || (field === 'lastError' && read.lastErrorSent === true)) return true
+  const detail = read.detail as Record<string, unknown> | undefined
+  const named = detail?.[wireField]
+  return field === 'startPending' ? typeof named === 'boolean' : named !== undefined
+}
+
 /**
  * While a refuted report keeps repeating it is read again after these pauses
  * (each lengthened by 0-20%), then every `CONFIRM_REREAD_MAX_MS`: the first read may have been
@@ -641,6 +822,10 @@ interface Confirm {
   read?: WaitOutcome
   /** When the latest read failed, its error: a wait registering later is handed it the same way. */
   failed?: unknown
+  /** The read under way (or the latest) went out as a batch-wait. */
+  readBatched?: boolean
+  /** The failed latest read was a batch-wait. */
+  failedBatched?: boolean
   /** Set once the reads have stopped (a read decided, every wait left, or every client read through refused it). */
   done: boolean
   /** The back-off lengthening (1.0-1.2) for the next re-read, taken from the window that read the report (ConfirmWindow.factor). */
@@ -652,6 +837,8 @@ interface Confirm {
   /** The waits that judged the latest read for themselves: a read belongs to the report, and each wait judges it once against its own targets. */
   judged: Set<Waiter>
   timer?: ReturnType<typeof setTimeout>
+  /** While the reads wait out a back-off: ends the pause and reads at once. */
+  readNow?: () => void
   cancelled: boolean
 }
 
@@ -847,16 +1034,44 @@ export interface WaitOutcome {
   readonly rawState: string
   /** The sandbox's error message as of this observation; absent when it has none. */
   readonly reason?: string
-  /** The sandbox as a read returned it (unlike a frame, which carries only the state and the error message): a batched read's item, or with `fullRead` the plain read that confirmed a terminal report. */
+  /** The sandbox as a read returned it (unlike a frame, which carries only the state and the error message): a batched read's item, or with `fullRead` a plain read (one that confirmed a terminal report, or a wake-fenced wait's read of a sandbox whose batch-wait item could not serve it). */
   readonly detail?: SandboxDto
   readonly fullRead?: boolean
+  /** A frame's `start_pending`, when it carried one (a read's is on `detail`). */
+  readonly startPending?: boolean
+  /** A frame's `last_error`, when it carried one (a read's is on `detail`). */
+  readonly lastError?: string
+  /** The frame carried `last_error`: with no `lastError`, a null that clears it. */
+  readonly lastErrorSent?: boolean
+  /** An event frame's `cause`, when it carried one. */
+  readonly cause?: string
+  /** The sandbox version a handle's own read showed, or, on an observation the hub hands a wait, its frame's (a batched read's is on `detail`). */
+  readonly version?: number
 }
+
+/** The wake fields a frame carried, held with its state. */
+type FrameWakeFields = Pick<WaitOutcome, 'startPending' | 'lastError' | 'lastErrorSent' | 'cause'>
 
 /** What a batched read holds for: the query key and the wire status, or none for an unheld read. */
 export type ReadQuery = readonly ['wait' | 'wait_exact', string] | undefined
 
 function withReason(outcome: WaitOutcome, reason: string | undefined): WaitOutcome {
   return reason === undefined ? outcome : { ...outcome, reason }
+}
+
+function withWakeFields(outcome: WaitOutcome, fields: FrameWakeFields | undefined): WaitOutcome {
+  return fields === undefined ? outcome : { ...outcome, ...fields }
+}
+
+/** The wake fields a frame carries, each only when well-formed (unknown fields and values are ignored). */
+function frameWakeFields(frame: Record<string, unknown>): FrameWakeFields | undefined {
+  const fields: { startPending?: boolean; lastError?: string; lastErrorSent?: boolean; cause?: string } = {}
+  if (typeof frame['start_pending'] === 'boolean') fields.startPending = frame['start_pending']
+  const lastError = frame['last_error']
+  if (typeof lastError === 'string') fields.lastError = lastError
+  if (typeof lastError === 'string' || lastError === null) fields.lastErrorSent = true
+  if (typeof frame['cause'] === 'string' && frame['cause'] !== '') fields.cause = frame['cause']
+  return Object.keys(fields).length === 0 ? undefined : fields
 }
 
 interface Waiter {
@@ -885,6 +1100,8 @@ interface Waiter {
   stopSubscribeWatch: (() => void) | undefined
   /** The batch the waiter is read in, when it is. */
   slot: BatchSlot | undefined
+  /** A fenced wait a batch-wait item could not serve (`servesWake`): it reads its sandbox plainly from then on. */
+  plainReads?: boolean
   readOnce: boolean
   /** The last failed batched read: the cause of the wait's timeout. */
   lastError: DaytonaError | undefined
@@ -944,11 +1161,30 @@ interface BatchSlot {
   readonly gather: boolean
   readonly createdAt: number
   joinedAt: number
+  /** Reads its one sandbox with plain `GET /sandboxes/{id}`: for a wake-fenced wait whose batch-wait item could not serve it (`servesWake`). */
+  readonly plain: boolean
+}
+
+/**
+ * Whether a batch-wait item can decide a wake-fenced wait: it carries
+ * `start_pending` and a positive `version` (an older server omits the wake
+ * fields; version 0 marks an item the server could not version). A plain
+ * read always can.
+ */
+function servesWake(outcome: WaitOutcome): boolean {
+  if (outcome.fullRead === true) return true
+  return itemServesWake(outcome.detail)
+}
+
+function itemServesWake(detail: SandboxDto | undefined): boolean {
+  const item = detail as (SandboxDto & { version?: unknown; start_pending?: unknown }) | undefined
+  return typeof item?.start_pending === 'boolean' && typeof item.version === 'number' && item.version > 0
 }
 
 /** The id bytes `waiter` adds to `slot` (`0` when it already reads the sandbox), or `undefined` when it does not fit. */
 function slotCost(slot: BatchSlot, waiter: Waiter): number | undefined {
   if (slot.ids.has(sandboxIdentity(waiter.sandboxId))) return 0
+  if (slot.plain) return undefined
   const cost = idCost(waiter.sandboxId)
   return slot.ids.size >= BATCH_MAX_IDS || slot.idBytes + cost > BATCH_MAX_ID_BYTES ? undefined : cost
 }
@@ -1078,6 +1314,8 @@ interface SocketState {
   readonly rawStates: Map<string, string>
   /** The error message the latest frame carried, per id; absent when it carried none. */
   readonly reasons: Map<string, string>
+  /** The wake fields (`start_pending`, `last_error`, `cause`) the frame of the state held carried. */
+  readonly wakes: Map<string, FrameWakeFields>
   /** Pending `idleCloseMs` close; undefined when the knob is off or a
    *  waiter is live. */
   idleTimer: ReturnType<typeof setTimeout> | undefined
@@ -1505,6 +1743,7 @@ export class WaitHub {
           destination.states.delete(sid)
           destination.rawStates.delete(sid)
           destination.reasons.delete(sid)
+          destination.wakes.delete(sid)
         }
       } else if (preserveState) {
         const sourceState = source.states.get(sid)
@@ -1516,6 +1755,9 @@ export class WaitHub {
         const sourceReason = source.reasons.get(sid)
         if (sourceReason !== undefined) destination.reasons.set(sid, sourceReason)
         else if (sourceState !== undefined) destination.reasons.delete(sid)
+        const sourceWake = source.wakes.get(sid)
+        if (sourceWake !== undefined) destination.wakes.set(sid, sourceWake)
+        else if (sourceState !== undefined) destination.wakes.delete(sid)
       }
       if (source.refusedRetryIds.has(sid)) destination.refusedRetryIds.add(sid)
     }
@@ -1527,6 +1769,7 @@ export class WaitHub {
     source.states.clear()
     source.rawStates.clear()
     source.reasons.clear()
+    source.wakes.clear()
     source.versions.clear()
     source.snapshotPending.clear()
     source.refusedRetryIds.clear()
@@ -1603,6 +1846,7 @@ export class WaitHub {
         versions: new Map(),
         rawStates: new Map(),
         reasons: new Map(),
+        wakes: new Map(),
         idleTimer: undefined,
         closeGraceTimer: undefined,
         clientPingTimer: undefined,
@@ -1719,8 +1963,8 @@ export class WaitHub {
         held = undefined
       }
       if (held !== undefined) {
-        const verdict = evaluate(predicate, held)
-        const outcome = withReason({ state: held, rawState: sock.rawStates.get(sandboxId) ?? '' }, sock.reasons.get(sandboxId))
+        const outcome = withWakeFields(withReason({ state: held, rawState: sock.rawStates.get(sandboxId) ?? '', version: sock.versions.get(sandboxId) }, sock.reasons.get(sandboxId)), sock.wakes.get(sandboxId))
+        const verdict = evaluate(predicate, outcome, sock.versions.get(sandboxId))
         if (verdict === 'resolve' && !confirmHeld) {
           this.dropWaiter(waiter)
           return outcome
@@ -1733,7 +1977,12 @@ export class WaitHub {
         } else if (verdict === 'reject') {
           // A held terminal state, `destroyed` included, may be provisional
           // even when a fresh snapshot repeats it: one read decides (none for
-          // a report a read already refuted).
+          // a report a read already refuted). The wait observes it first, as
+          // it does a live report: a failed read leaves the report deciding.
+          if (!staleForWake(predicate, outcome)) {
+            waiter.lastRaw = outcome.rawState || waiter.lastRaw
+            waiter.observe?.(outcome)
+          }
           this.reportTerminal(sock, sandboxId, outcome, sock.versions.get(sandboxId) ?? -1)
         }
       } else if (confirmHeld && sock.subscriptions.has(sandboxId) && sock.snapshotPending.has(sandboxId)) {
@@ -1866,7 +2115,7 @@ export class WaitHub {
       waiter.resolve(outcome)
       return
     }
-    waiter.reject(new SandboxTerminalStateError(waiter.sandboxId, outcome.state, { rawState: outcome.rawState || undefined, reason: outcome.reason }))
+    waiter.reject(terminalError(waiter.sandboxId, waiter.predicate, outcome))
   }
 
   private failWaiter(waiter: Waiter, error: Error): void {
@@ -2079,6 +2328,9 @@ export class WaitHub {
   }
 
   private place(waiter: Waiter, query: ReadQuery): void {
+    // A fenced wake's reads are never held: a held read answers no resting
+    // state, which can end the wake. It shares unheld batch-wait rounds.
+    if (waiter.predicate.wake !== undefined) query = undefined
     const cost = idCost(waiter.sandboxId)
     if (cost > BATCH_MAX_ID_BYTES) {
       // No batch can carry it, and the API refuses the query string: the wait
@@ -2088,18 +2340,21 @@ export class WaitHub {
     }
     // One request never holds sandboxes of two socket endpoints.
     const [endpoint] = this.socketKeyFor(waiter.sandboxId, waiter.regionHint)
-    const key = `${readerId(waiter.reader)}:${JSON.stringify(endpoint)}:${JSON.stringify(query ?? null)}`
+    const plain = waiter.predicate.wake !== undefined && waiter.plainReads === true
+    const identity = sandboxIdentity(waiter.sandboxId)
+    // A plain read carries one sandbox: its slot is keyed by it, so finding
+    // it costs nothing however many fenced waits read other sandboxes.
+    const key = `${readerId(waiter.reader)}:${JSON.stringify(endpoint)}:${JSON.stringify(query ?? null)}${plain ? `:plain:${identity}` : ''}`
     const slots = this.slots.get(key) ?? []
     this.slots.set(key, slots)
     // A batch on the wire takes newcomers too: they join its next round,
     // which re-issues the read with them (runBatch), so waits that register at
     // different times still share one request per query.
     // A wait on a sandbox a batch already reads joins that batch at no cost.
-    const identity = sandboxIdentity(waiter.sandboxId)
     let slot = slots.find((each) => each.ids.has(identity)) ?? slots.find((each) => slotCost(each, waiter) !== undefined)
     if (slot === undefined) {
       const now = Date.now()
-      slot = { key, endpoint, reader: waiter.reader, query, waiters: [], ids: new Map(), asked: new Set(), riders: new Set(), holdMs: 0, idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map(), joinedDuringRound: false, gather: waiter.readOnce, createdAt: now, joinedAt: now }
+      slot = { key, endpoint, reader: waiter.reader, query, waiters: [], ids: new Map(), asked: new Set(), riders: new Set(), holdMs: 0, idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map(), joinedDuringRound: false, gather: waiter.readOnce, createdAt: now, joinedAt: now, plain }
       slots.push(slot)
     }
     slotAdd(slot, waiter)
@@ -2331,12 +2586,18 @@ export class WaitHub {
             continue
           }
           const failure: DaytonaError = error
+          // A fenced wait reads its sandbox plainly instead of a failed batch-wait.
+          if (!slot.plain) {
+            for (const waiter of members) if (waiter.predicate.wake !== undefined) this.readPlainly(waiter, failure)
+          }
           // Annotated, so the check does not narrow `failure` in the branch after it.
           // Every 429 from batch-wait is transient (contract fallback.rule;
-          // the route never answers LIMIT_EXCEEDED).
-          const retryable: boolean = error.statusCode === 429 || isRetryableReadError(failure)
+          // the route never answers LIMIT_EXCEEDED); a plain read's
+          // LIMIT_EXCEEDED is a refusal, as for any read.
+          const retryable: boolean = (!slot.plain && error.statusCode === 429) || isRetryableReadError(failure)
           if (retryable) {
             for (const waiter of members) {
+              if (waiter.slot !== slot) continue
               waiter.lastError = failure
               // The final check's one read is not retried.
               if (waiter.readOnce) this.endReadOnce(waiter)
@@ -2357,7 +2618,7 @@ export class WaitHub {
           // the final check's included, never as a not-found (a delete must
           // not report `destroyed`).
           batchRequestFailures.add(failure)
-          for (const waiter of members) this.failWaiter(waiter, failure)
+          for (const waiter of members) if (waiter.slot === slot) this.failWaiter(waiter, failure)
           continue
         }
         slot.sentAt = undefined
@@ -2381,6 +2642,12 @@ export class WaitHub {
             continue
           }
           const detail = found.get(identity)
+          if (!slot.plain && waiter.predicate.wake !== undefined && !itemServesWake(detail)) {
+            // An item without the wake fields (or none at all) cannot decide
+            // the fence: the wait reads its sandbox plainly.
+            this.readPlainly(waiter)
+            continue
+          }
           if (detail === undefined && partial) {
             // Some endpoints went unread: the id is unknown, read again next
             // round (the final check's one read ends here). A read that was
@@ -2398,7 +2665,7 @@ export class WaitHub {
           if (slot.statuses.get(waiter.sandboxId) !== raw) changed = true
           slot.statuses.set(waiter.sandboxId, raw)
           try {
-            this.observeRead(waiter, detail)
+            this.observeRead(waiter, detail, slot.plain)
           } catch (error) {
             // A sandbox the handle cannot take (a field that breaks the
             // contract) fails its own wait, not the batch.
@@ -2429,6 +2696,17 @@ export class WaitHub {
     }
   }
 
+  /** Move a fenced wait out of its batch-wait to plain reads of its sandbox (its next read at once). */
+  private readPlainly(waiter: Waiter, cause?: DaytonaError): void {
+    if (waiter.settled) return
+    const readOnce = waiter.readOnce
+    this.stopReading(waiter)
+    waiter.plainReads = true
+    if (cause !== undefined) waiter.lastError = cause
+    waiter.readOnce = readOnce
+    this.place(waiter, undefined)
+  }
+
   /**
    * Fold the waiters of idle batches of the same transport and query into
    * `slot` before it reads, up to its size, so batches that formed while
@@ -2436,6 +2714,8 @@ export class WaitHub {
    * interval ago stays where it is.
    */
   private absorbSiblings(slot: BatchSlot): void {
+    // A plain read takes no other sandbox, and its key is its own sandbox's.
+    if (slot.plain) return
     const now = Date.now()
     for (const sibling of [...(this.slots.get(slot.key) ?? [])]) {
       if (sibling === slot || sibling.inFlight) continue
@@ -2468,7 +2748,59 @@ export class WaitHub {
       const identity = sandboxIdentity(waiter.sandboxId)
       if (!ids.has(identity)) ids.set(identity, slot.ids.get(identity)?.spelling ?? waiter.sandboxId)
     }
+    if (slot.plain) return this.plainRequest(slot.reader, [...ids.values()][0]!, slot.query, { holdMs, signal, onSend })
     return this.batchRequest(slot.reader, [...ids.values()], slot.query, { holdMs, signal, onSend })
+  }
+
+  /** The request options of a read held for `query` (at most `holdMs`), or unheld (undefined) with `timeoutMs`. */
+  private readConfig(
+    query: ReadQuery | undefined,
+    options: { readonly holdMs?: number; readonly timeoutMs?: number; readonly signal: AbortSignal; readonly onSend?: () => void },
+    params: Record<string, string | number>,
+  ): { params?: Record<string, string | number>; timeout?: number; signal: AbortSignal; daytona?: { onSend: () => void } } {
+    const { signal, onSend } = options
+    let holdMs: number | undefined
+    if (query !== undefined) {
+      const [key, wire] = query
+      params[key] = wire
+      holdMs = Math.min(BATCH_HOLD_MS, options.holdMs ?? BATCH_HOLD_MS)
+      params['timeout_ms'] = holdMs
+    }
+    // `daytona.onSend` is called by the SDK's adapter as the request goes out.
+    const config: { params?: Record<string, string | number>; timeout?: number; signal: AbortSignal; daytona?: { onSend: () => void } } = { signal }
+    if (Object.keys(params).length > 0) config.params = params
+    if (onSend !== undefined) config.daytona = { onSend }
+    if (holdMs !== undefined) config.timeout = holdMs + BATCH_READ_SLACK_MS
+    else if (options.timeoutMs !== undefined) config.timeout = options.timeoutMs
+    return config
+  }
+
+  /** One plain `GET /sandboxes/{id}` of `id`, answered as `batchRequest` answers: a 404 is a missing sandbox. */
+  private async plainRequest(
+    reader: AxiosInstance,
+    id: string,
+    query: ReadQuery | undefined,
+    options: { readonly holdMs?: number; readonly timeoutMs?: number; readonly signal: AbortSignal; readonly onSend?: () => void },
+  ): Promise<{ found: Map<string, SandboxDto>; partial: boolean; refused: Map<string, Error> }> {
+    const found = new Map<string, SandboxDto>()
+    const refused = new Map<string, Error>()
+    let item: SandboxDto
+    try {
+      item = (await reader.get<SandboxDto>(`/sandboxes/${strictUriEncode(id)}`, this.readConfig(query, options, {}))).data
+    } catch (error) {
+      if (error instanceof NotFoundError) return { found, partial: false, refused }
+      throw error
+    }
+    const identity = sandboxIdentity(id)
+    try {
+      // The whole sandbox, as a handle takes it.
+      assertSandboxResponse(item)
+      metadataFromSandbox(item)
+      found.set(identity, item)
+    } catch (error) {
+      refused.set(identity, error instanceof Error ? error : new ConnectionError(String(error), { cause: error }))
+    }
+    return { found, partial: false, refused }
   }
 
   /** One `GET /sandboxes/batch-wait` of `ids`: held for `query` (at most `holdMs`), or unheld (undefined) with `timeoutMs`. Returns what `batchRead` does. */
@@ -2478,20 +2810,7 @@ export class WaitHub {
     query: ReadQuery | undefined,
     options: { readonly holdMs?: number; readonly timeoutMs?: number; readonly signal: AbortSignal; readonly onSend?: () => void },
   ): Promise<{ found: Map<string, SandboxDto>; partial: boolean; refused: Map<string, Error> }> {
-    const { signal, onSend } = options
-    const params: Record<string, string | number> = { ids: ids.join(',') }
-    let holdMs: number | undefined
-    if (query !== undefined) {
-      const [key, wire] = query
-      params[key] = wire
-      holdMs = Math.min(BATCH_HOLD_MS, options.holdMs ?? BATCH_HOLD_MS)
-      params['timeout_ms'] = holdMs
-    }
-    // `daytona.onSend` is called by the SDK's adapter as the request goes out.
-    const config: { params: Record<string, string | number>; timeout?: number; signal: AbortSignal; daytona?: { onSend: () => void } } = { params, signal }
-    if (onSend !== undefined) config.daytona = { onSend }
-    if (holdMs !== undefined) config.timeout = holdMs + BATCH_READ_SLACK_MS
-    else if (options.timeoutMs !== undefined) config.timeout = options.timeoutMs
+    const config = this.readConfig(query, options, { ids: ids.join(',') })
     let response: { data: unknown; headers: unknown }
     try {
       response = await reader.get<unknown>('/sandboxes/batch-wait', config)
@@ -2542,13 +2861,15 @@ export class WaitHub {
     return { found, partial, refused }
   }
 
-  private observeRead(waiter: Waiter, detail: SandboxDto): void {
+  private observeRead(waiter: Waiter, detail: SandboxDto, fullRead = false): void {
     const raw = String(detail.status ?? '')
     const reason = typeof detail.error === 'string' && detail.error !== '' ? detail.error : undefined
-    const outcome: WaitOutcome = withReason({ state: sandboxState(raw), rawState: raw, detail }, reason)
-    waiter.lastRaw = raw
-    waiter.observe?.(outcome)
-    const verdict = evaluate(waiter.predicate, outcome.state)
+    const outcome: WaitOutcome = withReason(fullRead ? { state: sandboxState(raw), rawState: raw, detail, fullRead } : { state: sandboxState(raw), rawState: raw, detail }, reason)
+    if (!staleForWake(waiter.predicate, outcome)) {
+      waiter.lastRaw = raw
+      waiter.observe?.(outcome)
+    }
+    const verdict = evaluate(waiter.predicate, outcome)
     if (verdict !== 'keep') {
       this.settle(waiter, outcome, verdict)
       return
@@ -2561,8 +2882,9 @@ export class WaitHub {
     let query = waiter.readQuery()
     // The server would answer a read held for this query at once while the
     // sandbox stays like this: the id moves to the unheld reads, so one
-    // sandbox does not turn its held batch into polling.
-    if (answeredAtOnce(query, raw)) query = undefined
+    // sandbox does not turn its held batch into polling. A fenced wake's
+    // reads are unheld throughout (`place`).
+    if (answeredAtOnce(query, raw) || waiter.predicate.wake !== undefined) query = undefined
     const slot = waiter.slot
     if (slot !== undefined && JSON.stringify(slot.query ?? null) !== JSON.stringify(query ?? null)) {
       // A held read follows what the waiter last saw (`wait_exact` once a
@@ -2865,6 +3187,7 @@ export class WaitHub {
       sock.states.delete(sid)
       sock.rawStates.delete(sid)
       sock.reasons.delete(sid)
+      sock.wakes.delete(sid)
     }
   }
 
@@ -3017,7 +3340,7 @@ export class WaitHub {
             if (answered !== undefined && sock.subscriptions.has(sid) && heldState !== undefined) {
               // An older snapshot still answers the subscribe: the newer
               // state the socket holds is current.
-              this.dispatchState(sock, sid, withReason({ state: heldState, rawState: sock.rawStates.get(sid) ?? '' }, sock.reasons.get(sid)), answered, held, true)
+              this.dispatchState(sock, sid, withWakeFields(withReason({ state: heldState, rawState: sock.rawStates.get(sid) ?? '' }, sock.reasons.get(sid)), sock.wakes.get(sid)), answered, held, true)
             }
             return
           }
@@ -3034,7 +3357,10 @@ export class WaitHub {
           const reason = typeof frame['error'] === 'string' && frame['error'] !== '' ? frame['error'] : undefined
           if (reason === undefined) sock.reasons.delete(sid)
           else sock.reasons.set(sid, reason)
-          this.dispatchState(sock, sid, withReason({ state: decoded, rawState: wireState }, reason), answered, version)
+          const wake = frameWakeFields(frame)
+          if (wake === undefined) sock.wakes.delete(sid)
+          else sock.wakes.set(sid, wake)
+          this.dispatchState(sock, sid, withWakeFields(withReason({ state: decoded, rawState: wireState }, reason), wake), answered, version)
           return
         }
 
@@ -3159,9 +3485,12 @@ export class WaitHub {
    * answers went out (undefined for an event); `replay` re-evaluates the
    * state the socket holds for an older snapshot that answered a subscribe.
    */
-  private dispatchState(sock: SocketState, sandboxId: string, outcome: WaitOutcome, answered: number | undefined, version: number, replay = false): void {
+  private dispatchState(sock: SocketState, sandboxId: string, frameOutcome: WaitOutcome, answered: number | undefined, version: number, replay = false): void {
     const list = this.waiters.get(sandboxId)
     if (!list) return
+    // The frame's version travels with what a wait observes or settles on:
+    // a handle keeps the fields of a newer wake it accepted.
+    const outcome: WaitOutcome = { ...frameOutcome, version }
     const identity = sandboxIdentity(sandboxId)
     if (sock.refuted.get(identity) === reportKey(outcome.rawState, version)) {
       // The report a read refuted, repeated (a stale sweep, a final check, a
@@ -3182,13 +3511,15 @@ export class WaitHub {
     }
     let report = false
     for (const w of [...list]) {
-      if (!replay) {
+      const stale = staleForWake(w.predicate, outcome, version)
+      if (!replay && !stale) {
         w.lastRaw = outcome.rawState || w.lastRaw
         w.observe?.(outcome)
       }
-      const verdict = evaluate(w.predicate, outcome.state)
-      if (w.confirmSince !== undefined && answered !== undefined && answered >= w.confirmSince) {
-        // The snapshot of a subscribe sent since the confirmation began.
+      const verdict = evaluate(w.predicate, outcome, version)
+      if (!stale && w.confirmSince !== undefined && answered !== undefined && answered >= w.confirmSince) {
+        // The snapshot of a subscribe sent since the confirmation began; one
+        // older than the wake fence settles nothing, so it confirms nothing.
         w.confirmSince = undefined
         if (replay && verdict !== 'keep') w.observe?.(outcome)
         if (verdict === 'reject') report = true
@@ -3228,6 +3559,7 @@ export class WaitHub {
       if (!current.ids.includes(sandboxId)) current.ids.push(sandboxId)
       if (current.read !== undefined) this.applyRead(current, this.unjudged(current))
       else this.applyFailure(current, this.unjudged(current))
+      this.readForFenced(sock, sandboxId, current)
       // A wait the refuted report would end or fail depends on its re-reads
       // (a commit sends no new frame): they go on (on the back-off) if they
       // had stopped.
@@ -3247,6 +3579,7 @@ export class WaitHub {
         // The latest read failed: that failed read is the outcome for the
         // waits since, too.
         this.applyFailure(current, this.unjudged(current))
+        this.readForFenced(sock, sandboxId, current)
         return
       }
       if (current.read !== undefined) {
@@ -3259,6 +3592,7 @@ export class WaitHub {
           sock.refuted.set(identity, key)
           if (current.done && !current.cancelled) this.runConfirmReads(sock, sandboxId, current)
         }
+        this.readForFenced(sock, sandboxId, current)
         return
       }
       if (!current.done) {
@@ -3280,14 +3614,14 @@ export class WaitHub {
   }
 
   /** Run a confirmation's reads (the first, then the back-off re-reads) in the background. */
-  private runConfirmReads(sock: SocketState, sandboxId: string, confirm: Confirm): void {
+  private runConfirmReads(sock: SocketState, sandboxId: string, confirm: Confirm, atOnce = false): void {
     confirm.done = false
-    void this.confirmReads(sock, sandboxId, confirm)
+    void this.confirmReads(sock, sandboxId, confirm, atOnce)
       .catch((error: unknown) => {
         // Never a floating rejection: the report's remaining waits take it.
         const failure = error instanceof Error ? error : new ConnectionError(String(error), { cause: error })
         for (const w of this.confirmWaiters(confirm)) {
-          if (evaluate(w.predicate, confirm.report.state) === 'reject') this.failWaiter(w, failure)
+          if (evaluate(w.predicate, confirm.report, confirm.version) === 'reject') this.failWaiter(w, failure)
         }
       })
       .finally(() => {
@@ -3297,12 +3631,12 @@ export class WaitHub {
 
   /** Whether a wait still waiting on `confirm` has the report's state as its target: the report was refuted, and only a re-read can show the platform committed it (a commit of a status the stream already shows sends no frame), so the back-off goes on for it. */
   private awaitsReport(confirm: Confirm): boolean {
-    return this.confirmWaiters(confirm).some((w) => evaluate(w.predicate, confirm.report.state) === 'resolve')
+    return this.confirmWaiters(confirm).some((w) => evaluate(w.predicate, confirm.report, confirm.version) === 'resolve')
   }
 
   /** Whether the report is a target or a terminal state of a wait still waiting on `confirm`: only such a wait needs its re-reads. */
   private concernsAWait(confirm: Confirm): boolean {
-    return this.confirmWaiters(confirm).some((w) => evaluate(w.predicate, confirm.report.state) !== 'keep')
+    return this.confirmWaiters(confirm).some((w) => evaluate(w.predicate, confirm.report, confirm.version) !== 'keep')
   }
 
   /** Drop every confirmation of a socket, as dropConfirm does one: the reports they were confirming are pending for no wait any more. */
@@ -3324,7 +3658,7 @@ export class WaitHub {
   /** Mark the waits a report is pending for: they throw it if their budget runs out before the confirming read decides. */
   private cover(confirm: Confirm): void {
     for (const w of this.confirmWaiters(confirm)) {
-      if (evaluate(w.predicate, confirm.report.state) === 'reject') w.pendingReport = confirm.report
+      if (evaluate(w.predicate, confirm.report, confirm.version) === 'reject') w.pendingReport = confirm.report
     }
   }
 
@@ -3346,8 +3680,8 @@ export class WaitHub {
    * stop when the report changes (`dropConfirm`), a read decides, or the last
    * wait the report concerns leaves.
    */
-  private async confirmReads(sock: SocketState, sandboxId: string, confirm: Confirm): Promise<void> {
-    let retryAtOnce = false
+  private async confirmReads(sock: SocketState, sandboxId: string, confirm: Confirm, atOnce = false): Promise<void> {
+    let retryAtOnce = atOnce
     const began = Date.now()
     for (;;) {
       if (confirm.reads > 0 && !retryAtOnce) {
@@ -3358,11 +3692,20 @@ export class WaitHub {
         // after they stopped count from the restart.
         const answeredAt = confirm.answeredAtMs
         const from = answeredAt === undefined ? Date.now() : Math.max(answeredAt, began)
+        let early = false
         await new Promise<void>((resolve) => {
           confirm.timer = setTimeout(resolve, Math.max(0, from + base * confirm.factor - Date.now()))
           unrefTimer(confirm.timer)
+          confirm.readNow = (): void => {
+            early = true
+            clearTimeout(confirm.timer)
+            resolve()
+          }
         })
         confirm.timer = undefined
+        confirm.readNow = undefined
+        // A read brought forward keeps the back-off where it was.
+        if (early) retryAtOnce = true
         if (confirm.cancelled || this.closed || sock.confirms.get(sandboxIdentity(sandboxId)) !== confirm) return
         // Only waits the report is neither a target nor a terminal state of
         // remain: the stream decides them.
@@ -3404,8 +3747,11 @@ export class WaitHub {
       // joins later (reportTerminal).
       confirm.read = undefined
       confirm.failed = error
+      confirm.failedBatched = confirm.readBatched === true
       confirm.judged = new Set()
       this.applyFailure(confirm, this.unjudged(confirm))
+      // A fenced wait a batch-wait could not serve is read at once, plainly.
+      if (this.fencedUnread(confirm)) return 'retry'
       // A failed read decides nothing for a wait whose target is the
       // (refuted) report: its re-reads go on.
       return this.awaitsReport(confirm) ? 'refuted' : 'done'
@@ -3419,11 +3765,13 @@ export class WaitHub {
     const refuted = this.applyRead(confirm, this.confirmWaiters(confirm))
     const identity = sandboxIdentity(sandboxId)
     if (refuted && sock.confirms.get(identity) === confirm) sock.refuted.set(identity, confirm.key)
+    // A fenced wait a batch-wait could not serve is read at once, plainly.
+    if (this.fencedUnread(confirm)) return 'retry'
     return refuted ? 'refuted' : 'done'
   }
 
   /**
-   * One confirming read of `sandboxId`: the sandbox and whether a plain read gave it. Reads that fall due within one collection window for the ids of one socket, through one transport, go out together as one unheld batch-wait request (a lone id keeps its plain read), first reads and back-off re-reads alike.
+   * One confirming read of `sandboxId`: the sandbox and whether a plain read gave it. Reads that fall due within one collection window for the ids of one socket, through one transport, go out together as one unheld batch-wait request (a lone id, or one whose latest batch-wait could not serve a wake-fenced wait on it, keeps its plain read), first reads and back-off re-reads alike.
    */
   private confirmFetch(sock: SocketState, sandboxId: string, reader: AxiosInstance, confirm: Confirm): Promise<readonly [SandboxDto, boolean]> {
     let byReader = this.confirmWindows.get(reader)
@@ -3502,8 +3850,7 @@ export class WaitHub {
       for (const id of members) window.entries.get(id)!.boundAtMs = boundAtMs
       return boundAtMs
     }
-    if (spellings.size === 1) {
-      const members = [...spellings.values()][0]!
+    const plainRead = async (members: readonly string[]): Promise<void> => {
       const group = members.map((id) => window.entries.get(id)!)
       const signal = this.confirmRequestSignal(group)
       const timeout = boundTimeoutMs(bind(members))
@@ -3519,11 +3866,20 @@ export class WaitHub {
         answered(group)
         for (const entry of group) entry.reject(error)
       }
-      return
+    }
+    // A sandbox whose latest batch-wait item (or failed batch-wait) could not
+    // serve a wake-fenced wait on it is read on its own.
+    const fenced = (members: readonly string[]): boolean =>
+      members.some((id) => this.fencedUnread(window.entries.get(id)!.confirm))
+    const plain = [...spellings.values()].filter(fenced)
+    const batched = [...spellings.values()].filter((members) => !fenced(members))
+    if (batched.length === 1) plain.push(batched.pop()!)
+    for (const [members, isBatched] of [...plain.map((m) => [m, false] as const), ...batched.map((m) => [m, true] as const)]) {
+      for (const id of members) window.entries.get(id)!.confirm.readBatched = isBatched
     }
     const chunks: string[][][] = [[]]
     let idBytes = 0
-    for (const group of spellings.values()) {
+    for (const group of batched) {
       const cost = idCost(group[0]!)
       const chunk = chunks[chunks.length - 1]!
       if (chunk.length >= BATCH_MAX_IDS || (chunk.length > 0 && idBytes + cost > BATCH_MAX_ID_BYTES)) {
@@ -3533,12 +3889,13 @@ export class WaitHub {
       chunks[chunks.length - 1]!.push(group)
       idBytes += cost
     }
-    await Promise.all(
-      chunks.map((chunk) => {
+    await Promise.all([
+      ...plain.map(plainRead),
+      ...chunks.filter((chunk) => chunk.length > 0).map((chunk) => {
         const members = chunk.flat()
         return this.confirmBatch(window, chunk.map((group) => group[0]!), members, boundTimeoutMs(bind(members)))
       }),
-    )
+    ])
   }
 
   /** The latest budget among the waits on a confirmation (every spelling's) now, an epoch-ms deadline (`Infinity`: one of them has none). */
@@ -3582,13 +3939,31 @@ export class WaitHub {
     return this.confirmWaiters(confirm).filter((w) => !confirm.judged.has(w))
   }
 
+  /** Whether a fenced wait on `confirm` waits for a plain read: its latest read, answered or failed, was a batch-wait that cannot serve it (`awaitsPlainRead`). */
+  private fencedUnread(confirm: Confirm): boolean {
+    return this.confirmWaiters(confirm).some((w) => awaitsPlainRead(w, confirm))
+  }
+
+  /** Read at once for a fenced wait on a report whose latest read was a batch-wait that cannot serve it (a read under way handles it when it answers). */
+  private readForFenced(sock: SocketState, sandboxId: string, confirm: Confirm): void {
+    if (confirm.cancelled || !this.fencedUnread(confirm)) return
+    if (confirm.readNow !== undefined) confirm.readNow()
+    else if (confirm.done) this.runConfirmReads(sock, sandboxId, confirm, true)
+  }
+
   /** Each wait takes the report's failed latest read. */
   private applyFailure(confirm: Confirm, waiters: readonly Waiter[]): void {
     const error = confirm.failed
     const report = confirm.report
     for (const w of waiters) {
+      const verdict = evaluate(w.predicate, report, confirm.version)
+      if (awaitsPlainRead(w, confirm)) {
+        // A batch-wait's failure is no read of its own: it reads plainly
+        // (readForFenced); until then the report stays pending for it.
+        if (verdict === 'reject') w.pendingReport = report
+        continue
+      }
       confirm.judged.add(w)
-      const verdict = evaluate(w.predicate, report.state)
       if (error instanceof BadRequestError && error.source === 'SDK') {
         // A response that breaks the contract is that error for every wait
         // sharing the read, as for any other response.
@@ -3615,12 +3990,21 @@ export class WaitHub {
     const outcome = confirm.read
     if (outcome === undefined) return false
     const report = confirm.report
+    // Every wait's handle takes the same read: with the report's wake fields
+    // where it confirms the report and leaves them out.
+    const observed = observedRead(outcome, report, confirm.version)
     let refuted = false
     for (const w of waiters) {
+      if (awaitsPlainRead(w, confirm)) {
+        // It is judged by its own plain read (readForFenced); until then the
+        // report stays pending for it.
+        if (evaluate(w.predicate, report, confirm.version) === 'reject') w.pendingReport = report
+        continue
+      }
       confirm.judged.add(w)
       try {
-        w.observe?.(outcome)
-        const reported = evaluate(w.predicate, report.state)
+        if (!staleForWake(w.predicate, observed)) w.observe?.(observed)
+        const reported = evaluate(w.predicate, report, confirm.version)
         if (reported !== 'reject') {
           // The report was no terminal state for this wait; the read still
           // decides it by the wait's own predicate, as any confirming read
@@ -3628,12 +4012,12 @@ export class WaitHub {
           // (`judge`'s guard). When the report is its target (a repeat of a
           // refuted report), any other read refutes it for this wait too: the
           // re-reads go on, so a commit with no new frame is still seen.
-          const verdict = evaluate(w.predicate, outcome.state)
-          if (verdict === 'resolve' || (verdict === 'reject' && lagFree(outcome, report))) this.settle(w, outcome, verdict)
+          const verdict = evaluate(w.predicate, outcome)
+          if (verdict === 'resolve' || (verdict === 'reject' && lagFree(w.predicate, outcome, report, confirm.version))) this.settle(w, outcome, verdict)
           else if (reported === 'resolve') refuted = true
           continue
         }
-        refuted = this.judge(w, outcome, report) || refuted
+        refuted = this.judge(w, outcome, report, confirm.version) || refuted
       } catch (error) {
         // A read this wait's handle cannot take fails this wait only.
         this.failWaiter(w, error instanceof Error ? error : new ConnectionError(String(error), { cause: error }))
@@ -3643,15 +4027,17 @@ export class WaitHub {
   }
 
   /** Decide a wait by a confirming read; whether the read refuted the report for it (it waits on). */
-  private judge(w: Waiter, outcome: WaitOutcome, report: WaitOutcome): boolean {
-    const verdict = evaluate(w.predicate, outcome.state)
+  private judge(w: Waiter, read: WaitOutcome, report: WaitOutcome, reportVersion: number): boolean {
+    const outcome = confirmedWake(w.predicate, read, report, reportVersion)
+    const verdict = evaluate(w.predicate, outcome)
     if (verdict === 'resolve') {
       this.settle(w, outcome, verdict)
       return false
     }
-    if (verdict === 'reject' && lagFree(outcome, report)) {
-      // A terminal state no lag can show, or the reported one again (an
-      // operation's own failure state): the read's state and reason decide.
+    if (verdict === 'reject' && lagFree(w.predicate, outcome, report, reportVersion)) {
+      // A terminal state no lag can show, the reported one again (an
+      // operation's own failure state), or a fenced wake that a read no
+      // older than the report shows ended: the read's state and reason decide.
       this.settle(w, outcome, verdict)
       return false
     }
@@ -4008,6 +4394,7 @@ export class WaitHub {
     sock.states.delete(sandboxId)
     sock.rawStates.delete(sandboxId)
     sock.reasons.delete(sandboxId)
+    sock.wakes.delete(sandboxId)
     sock.versions.delete(sandboxId)
     sock.snapshotPending.delete(sandboxId)
     sock.sentAt.delete(sandboxId)
@@ -4219,6 +4606,7 @@ export class WaitHub {
     sock.states.clear()
     sock.rawStates.clear()
     sock.reasons.clear()
+    sock.wakes.clear()
     sock.versions.clear()
     sock.snapshotPending.clear()
     sock.sentAt.clear()

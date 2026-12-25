@@ -71,6 +71,8 @@ context ends the wait with an error. Delete the non-nil handle or keep it;
 cleanup needs a context that has not been cancelled.
 An accepted `Create*` that reports `error`, `destroying` or `destroyed` also
 returns `*daytona.SandboxTerminalStateError`, even with `daytona.NoWait`.
+A create may wait for capacity (see [Capacity and queueing](#capacity-and-queueing)):
+one never placed before its `CreateTimeout` returns `*daytona.QueueTimeoutError`.
 The caller's cancellation or context deadline is returned instead if it ends
 the call.
 It carries `SandboxID`, `Operation` (`"create"`), `State`, `RawState` and
@@ -165,6 +167,26 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   `Stop` requires persistence, including on macOS, and is unavailable on GPU.
 - `Pause` / `Resume` preserve disk, memory and processes.
   `Resume` requires a paused sandbox; the API refuses other states.
+- `Start`, `Resume` and `Restart` may wait for capacity: the API accepts the
+  call and the sandbox stays at rest (stopped, or paused for a resume) with
+  `Info().StartPending` set until capacity frees up, for up to
+  `LifecycleWaitOptions.QueueTimeout` (server default one day, capped by the
+  deployment; `Info().StartTimeoutAt` is the deadline). When the queue gives
+  up, the sandbox is back at rest with its data intact and the wait returns
+  `*daytona.QueueTimeoutError`. `Stop` cancels a pending start, resume or
+  restart and clears `StartPending` (a start the handle has seen pending at
+  a version newer than the stop's, which came after it, stays); for a resume
+  no runner took, the API
+  answers the stop with paused, the sandbox stays paused with its memory,
+  and `Stop` waits for paused instead of stopped. Once the handle knows an
+  accepted wake's or stop's version, an observation (a frame, a read, a
+  batched item or `Refresh`) older than it, or carrying no version, leaves
+  `StartPending`, `StartTimeoutAt` and `LastError` as they are. With no
+  such version known (a server that sends none), no observation is fenced
+  off: a read or `Refresh` sets all three, and a frame or batched item
+  replaces the ones it carries and keeps any it omits. Cancelling the context, closing the client or a wait running out
+  never cancels anything on the server. See
+  [Capacity and queueing](#capacity-and-queueing).
 - `Restart` stops a running persistent Linux or Windows sandbox, keeping its
   disk (not its running processes or memory), starts it again and waits until
   it is started. `LifecycleWaitOptions.Timeout` is the wait budget, counted
@@ -185,14 +207,21 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
     (`ErrSandboxStartFailed`, the answer after a reboot that failed) is
     checked with one read of the sandbox: a state other than started (a
     reboot that failed leaves it error) returns `*SandboxTerminalStateError`
-    with the sandbox's reason, else the toolbox's error is returned. Any other
-    failure returns at once.
+    with the sandbox's reason, else the toolbox's error is returned. A read
+    older than the version the restart's answer reported (or than one the
+    handle already took) is from before the reboot and is no answer: the
+    handle keeps its state, the toolbox is asked again at the usual pace
+    within the budget, and a timeout then wraps the toolbox's answer. Any
+    other failure returns at once.
   - A waiting call refuses an answer without a `status` string with
     `ErrBadRequest` (source SDK): it does not say which restart was accepted.
-    With `NoWait` the answer is not read.
+    With `NoWait` its status is not checked; the wake fields it reports
+    (`StartPending`, `StartTimeoutAt`) still reach `Info()`.
   - For a stop and a start, it counts started only after it has seen the
     sandbox leave it (stopping, stopped or a start state), so the started
-    before the restart never ends it.
+    before the restart never ends it. When the API's answer reports the
+    version its acceptance wrote, observations older than it are ignored, so
+    a started at or after that version ends the wait.
   - Each step waits as [How waits work](#how-waits-work) describes (a
     terminal report is confirmed by one read while budget remains, and a
     skipped or failed read ends the wait with the reported state, except the
@@ -506,9 +535,18 @@ A suspended organization (`ErrOrgSuspended`) or a project at its monthly budget
 is not refused (only the sandbox create can refuse it).
 An exhausted `BuildTimeout` returns `*ImageBuildTimeoutError` (it matches
 `ErrRequestTimeout`), whose `ImageID` names the image that keeps building.
-Spending the create budget while the image is pending, or finding less than
-one second left when it is ready, also returns `*ImageBuildTimeoutError` with
-`ImageID` and creates no sandbox.
+Spending the create budget while the image is queued or pending, or finding
+less than one second left when it is ready, also returns
+`*ImageBuildTimeoutError` with `ImageID` and creates no sandbox.
+A build no builder took before the image's own create timeout fails with the
+error `queue_timed_out`: the wait returns `*ImageBuildTimeoutError` with
+`Reason` `"queue_timed_out"` and the message `image build of <id> timed out
+waiting for a builder (queue_timed_out)`, to which `CreateFromBuild` adds
+`; no sandbox was created`. `BuildImageOptions.CreateTimeout` sets that
+timeout on `Images().Build` and the calls built on it (`BuildAndWait`,
+`BuildFromContext`, `BuildFromContextReader`); it is sent only when set, and an
+explicit zero returns `ErrBadRequest` before a request. `Image.BuildStartedAt` and `Image.QueueWait` report when a
+builder took the build and how long it waited.
 Anonymous images expire under their idle-retention policy.
 
 For a Dockerfile build, an explicit positive `CreateTimeout` is one budget for
@@ -846,6 +884,49 @@ Transport failures and other statuses are not retried by this policy.
 Create attempts reuse an identical body and idempotency key and retain their
 server hold; the response's hold cap also reduces readiness. Image building
 uses its separate budget and is never resubmitted by this retry policy.
+`Start` and `Resume` attempts send the same `QueueTimeout`; the wait follows
+the attempt the API accepted. `Restart` is never retried.
+
+### Capacity and queueing
+
+Waiting for capacity is normal. A create may be accepted as `queued` (HTTP
+202) and placed when capacity frees up, within `CreateTimeout`, whose server
+default is the organization's default queue timeout when one is set,
+otherwise one day; a start, resume or restart waits within
+`LifecycleWaitOptions.QueueTimeout` (server default one day) the same way. No queue position or
+estimate is reported. A short timeout (for example 10 to 30 seconds) is the
+fail-fast choice for callers that fail over to another region.
+
+Work the queue gave up on returns `*daytona.QueueTimeoutError`. It embeds
+`*daytona.SandboxTerminalStateError`, so `errors.As` finds either, and
+`errors.Is` matches both `ErrConflict` and `ErrTimeout`; `TimeoutAt` is the
+deadline that passed.
+
+```go
+var queued *daytona.QueueTimeoutError
+if errors.As(err, &queued) { /* no capacity in time: retry, or try another region */ }
+```
+
+- A create never placed in time: `create of sandbox <id> timed out in the
+  queue (queue_timed_out)`. The sandbox stays readable as failed for a day; a
+  retry with the same idempotency key within one hour returns that same
+  failed sandbox and the same error, so retry elsewhere with a new key, or
+  delete it first. A create placed but not booted in time returns
+  `*SandboxTerminalStateError` with `Reason` `boot_timed_out` instead.
+  `Delete` cancels a queued create.
+- A start, resume or restart no capacity took in time: `<operation> of
+  sandbox <id> timed out in the queue; the sandbox is <state>`, with the
+  sandbox back at rest and `Info().LastError` `SandboxLastErrorQueueTimeout`.
+  A wait whose own budget runs out first returns `ErrRequestTimeout` with
+  `sandbox <id> is still waiting to start; it will start when capacity frees
+  up, or call Stop to cancel`.
+- `LIMIT_EXCEEDED` (429) is never retried. Today it reports the running quota
+  (`LimitName` names it). Once work above the quota queues, it is returned only
+  when the queued backlog is also full (`LimitName` `max_queued_vms`), so do
+  not rely on it firing at the running quota.
+- `ListAll` and `SearchAll` of sandboxes return up to the running quota plus
+  ten times that in queued sandboxes, plus a day of creates that timed out in
+  the queue.
 
 ## Durations and waits
 
@@ -868,9 +949,36 @@ Every duration is a `time.Duration`:
   stopped or paused, keeps the wait polling until the deadline). `Start`'s
   wait differs in one way: a started the events stream already held before
   the request may predate it, so it ends the wait only once the snapshot of
-  a fresh subscribe (or a live event) shows it. An accepted `Start` with a
-  finite wait budget that stays stopped or paused runs out that budget,
-  counted from acceptance less refused attempts and retry pauses, instead of
+  a fresh subscribe (or a live event) shows it. When the API's answer to a
+  `Start`, `Resume` or `Restart` reports the version its acceptance wrote,
+  the wait ignores older observations, keeps going while the sandbox is at
+  rest with `StartPending` set, and ends when the server sends it back to
+  rest (`*daytona.QueueTimeoutError` for the queue's timeout, else
+  `*daytona.SandboxTerminalStateError`). An events frame saying so is
+  provisional: one read of the sandbox confirms it and decides instead. The
+  read decides by what it shows, at whatever version: started ends the wait
+  with success, back at rest with no start pending ends it as above, and
+  the start still pending (or a read from before the wake) leaves the wait
+  going on the events and reads that follow. A read that fails leaves the
+  frame to decide, and so does a budget spent before the read can be made.
+  When no events stream decides such a wait, it joins the batched reads
+  described in [How waits work](#how-waits-work), in rounds that are never
+  held (a hold for started need not end when the sandbox goes back to
+  rest). A batched item decides it by its own `StartPending`, `LastError`
+  and `StartTimeoutAt` only when it carries `start_pending` at a version
+  above 0; an item without `start_pending` (an older server) or at version
+  0, a failed batched read, and an answer that omits the sandbox decide
+  nothing, and the wait reads the sandbox on its own with one
+  `GET /sandboxes/{id}` that is not held, which decides instead (a failed
+  one is retried after the next batched answer, once its backoff or the
+  server's `RetryAfter` has passed). The same holds for the confirming
+  reads of an events frame: such a wait takes a batched confirming read
+  only when its item carries those fields, else it reads the sandbox
+  itself, and with no budget left for that read the frame decides (or, if
+  the wait's own read already refuted it, the wait times out). Without that version (an older
+  server, or an answer at version 0), an accepted `Start` with a finite wait budget that stays stopped
+  or paused runs out that budget, counted from acceptance less refused
+  attempts and retry pauses, instead of
   reporting either as a terminal failure. A failed `Pause` (the sandbox returns to
   started) returns `*daytona.SandboxTerminalStateError` once that state is
   confirmed, as [How waits work](#how-waits-work) describes (up to one
@@ -953,7 +1061,9 @@ Every duration is a `time.Duration`:
   described next; for the reads after a macOS sandbox was seen reaching
   started, 200 ms doubling to 2 s; 500 ms for Docker; 1 s for image and
   snapshot readiness). Sandbox waits that no events stream can decide (the
-  stream off or unavailable) are read together, up to 200 sandboxes and
+  stream off or unavailable) are read together (a `Start`, `Resume` or
+  `Restart` whose answer reported its version only in rounds that are not
+  held; see above), up to 200 sandboxes and
   11,000 bytes of URL-encoded ids per request (each id counted with its
   3-byte `%2C` separator, under the API's 12,288-byte query limit);
   successive batched reads start at least 1 s apart;
@@ -1036,6 +1146,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   `Fork` keep the accepted handle, with their error rules below. A wait whose
   target is `destroyed` (`Delete`) ends on a reported `destroyed` with no
   read, and `destroying` is not terminal for it.
+  A wait keeps taking frames while its confirming read is out: a target
+  newer than the report, or one that corrects it at its own version, ends
+  the wait at once, without waiting for the read or the budget.
   Confirming reads that fall due within 20 ms of each other for sandboxes on
   one stream (first reads and re-reads alike) go out together as one
   `GET /sandboxes/batch-wait` that is not held, up to 200 sandboxes and
@@ -1191,7 +1304,8 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   lifecycle call before any request: such an id never shares a batched read
   with other waits.
 - **`Create*`** return the accepted handle and `*daytona.SandboxTerminalStateError`
-  when the create response or wait reports `error`, `destroying` or `destroyed`.
+  when the create response or wait reports `error`, `destroying` or `destroyed`
+  (`*daytona.QueueTimeoutError` for a create the queue gave up on).
   A terminal response fails at once, even with `NoWait` or a spent server hold,
   unless the caller's cancellation or context deadline ends the call; that
   context error is returned instead.

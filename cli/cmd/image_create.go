@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	gen "github.com/daytona/clients/cli/gen/api"
@@ -21,6 +22,7 @@ import (
 func newImageImportCommand() *cobra.Command {
 	ref := ""
 	idle := newIdleExpiryFlag()
+	createTimeout := &secondsFlag{}
 	cmd := &cobra.Command{
 		Use:   "create [name]",
 		Short: "Import an image from a registry ref",
@@ -56,9 +58,13 @@ func newImageImportCommand() *cobra.Command {
 				body.Set("region_id", a.Globals.Region)
 			}
 			workload.SetIfChanged(body, cmd.Flags(), "ref", "source", map[string]any{"type": string(gen.PublicImageSource0TypeRegistry), "ref": ref})
+			workload.SetIfChanged(body, cmd.Flags(), "create-timeout", "create_timeout_seconds", createTimeout.seconds)
 			req, err := workload.DecodeBody[gen.CreateImageRequest](body)
 			if err != nil {
 				return err
+			}
+			if seconds := req.CreateTimeoutSeconds; seconds != nil && (*seconds == 0 || *seconds < -1) {
+				return cerr.Usage("create_timeout_seconds must be greater than zero, or -1 for the deployment's maximum (got %d)", *seconds)
 			}
 			if source, ok := body["source"]; !ok || source == nil {
 				return cerr.Usage("--ref is required")
@@ -76,6 +82,7 @@ func newImageImportCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&ref, "ref", "", "registry ref to import")
 	addSecondsFlag(cmd.Flags(), idle, "idle-expiry", "", imageIdleExpiryHelp)
+	addImageCreateTimeoutFlag(cmd, createTimeout)
 	// Not MarkFlagRequired: `source` may come from --file (the RunE checks
 	// the merged body).
 	addRegionFlag(cmd, "region to create the image in (default: the project's, then the organization's, then the platform's)")
@@ -87,6 +94,7 @@ func newImageImportCommand() *cobra.Command {
 func newImageBuildCommand() *cobra.Command {
 	dockerfilePath := ""
 	contextPath := ""
+	createTimeout := &secondsFlag{}
 	cmd := &cobra.Command{
 		Use:   "build <name>",
 		Short: "Build an image from a Dockerfile context",
@@ -102,6 +110,9 @@ func newImageBuildCommand() *cobra.Command {
 			meta, dockerfile, contextFile, err := buildImageMultipartMeta(cmd, a, args[0], dockerfilePath, contextPath)
 			if err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("create-timeout") {
+				meta["create_timeout_seconds"] = strconv.FormatInt(createTimeout.seconds, 10)
 			}
 			if err := checkImageDockerfile(contextFile, dockerfile); err != nil {
 				return err
@@ -119,12 +130,21 @@ func newImageBuildCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&dockerfilePath, "dockerfile", "", "path to the Dockerfile inside the context (default Dockerfile)")
 	cmd.Flags().StringVar(&contextPath, "context", "", "path to the build context tar or directory")
+	addImageCreateTimeoutFlag(cmd, createTimeout)
 	// Not MarkFlagRequired: both may come from --file
 	// (buildImageMultipartMeta checks the merged values).
 	addFileFlag(cmd, `JSON object {"name", "region_id", "cpu_arch", "dockerfile", "context"} (strings) from a file (or - for stdin); explicit flags override its fields`)
 	addRegionFlag(cmd, "region to build the image in (default: the project's, then the organization's, then the platform's)")
 	addWaitFlags(cmd)
 	return cmd
+}
+
+// addImageCreateTimeoutFlag registers --create-timeout, sent as
+// create_timeout_seconds only when given.
+func addImageCreateTimeoutFlag(cmd *cobra.Command, target *secondsFlag) {
+	target.keywords = map[string]int64{"max": -1}
+	addSecondsFlag(cmd.Flags(), target, "create-timeout", "", "how long the build may wait for a builder (Go duration; max = the deployment's maximum); server default one day, capped by the deployment. "+
+		"When it passes the image ends failed with queue_timed_out (exit code 8); once a builder starts, the build's own limits apply")
 }
 
 func buildImageMultipartMeta(cmd *cobra.Command, a *app.App, name, dockerfilePath, contextPath string) (map[string]string, string, string, error) {

@@ -277,6 +277,8 @@ from daytona.v2._gen.api.models.registry_kind import RegistryKind as RegistryKin
 from daytona.v2._gen.api.models.registry_page import RegistryPage as RegistryPage
 from daytona.v2._gen.api.models.reservation_page import ReservationPage as ReservationPage
 from daytona.v2._gen.api.models.resize_sandbox_request import ResizeSandboxRequest as ResizeSandboxRequest
+from daytona.v2._gen.api.models.restart_sandbox_request import RestartSandboxRequest as RestartSandboxRequest
+from daytona.v2._gen.api.models.resume_sandbox_request import ResumeSandboxRequest as ResumeSandboxRequest
 from daytona.v2._gen.api.models.role import Role as Role
 from daytona.v2._gen.api.models.role_change_impact import RoleChangeImpact as RoleChangeImpact
 from daytona.v2._gen.api.models.role_list import RoleList as RoleList
@@ -294,6 +296,7 @@ from daytona.v2._gen.api.models.sandbox_identity_fetch_audience import SandboxId
 from daytona.v2._gen.api.models.sandbox_identity_settings import SandboxIdentitySettings as SandboxIdentitySettings
 from daytona.v2._gen.api.models.sandbox_identity_token import SandboxIdentityToken as SandboxIdentityToken
 from daytona.v2._gen.api.models.sandbox_labels import SandboxLabels as SandboxLabels
+from daytona.v2._gen.api.models.sandbox_last_error import SandboxLastError as SandboxLastError
 from daytona.v2._gen.api.models.sandbox_lifecycle_policy import SandboxLifecyclePolicy as SandboxLifecyclePolicy
 from daytona.v2._gen.api.models.sandbox_limits import SandboxLimits as SandboxLimits
 from daytona.v2._gen.api.models.sandbox_list import SandboxList as SandboxList
@@ -311,6 +314,7 @@ from daytona.v2._gen.api.models.sandbox_secret_binding import SandboxSecretBindi
 from daytona.v2._gen.api.models.sandbox_secrets import SandboxSecrets as SandboxSecrets
 from daytona.v2._gen.api.models.sandbox_status import SandboxStatus as SandboxStatus
 from daytona.v2._gen.api.models.sandbox_timeout_limits import SandboxTimeoutLimits as SandboxTimeoutLimits
+from daytona.v2._gen.api.models.sandbox_wake_operation import SandboxWakeOperation as SandboxWakeOperation
 from daytona.v2._gen.api.models.search_total_relation import SearchTotalRelation as SearchTotalRelation
 from daytona.v2._gen.api.models.secret import Secret as Secret
 from daytona.v2._gen.api.models.secret_page import SecretPage as SecretPage
@@ -351,6 +355,7 @@ from daytona.v2._gen.api.models.ssh_gateway_config import SshGatewayConfig as Ss
 from daytona.v2._gen.api.models.sso_connection import SsoConnection as SsoConnection
 from daytona.v2._gen.api.models.sso_connection_page import SsoConnectionPage as SsoConnectionPage
 from daytona.v2._gen.api.models.sso_setup_link import SsoSetupLink as SsoSetupLink
+from daytona.v2._gen.api.models.start_sandbox_request import StartSandboxRequest as StartSandboxRequest
 from daytona.v2._gen.api.models.storage_limits import StorageLimits as StorageLimits
 from daytona.v2._gen.api.models.timeout_source import TimeoutSource as TimeoutSource
 from daytona.v2._gen.api.models.token_exchange import TokenExchange as TokenExchange
@@ -387,6 +392,7 @@ from daytona.v2._gen.api.models.v2_image_created_webhook import V2ImageCreatedWe
 from daytona.v2._gen.api.models.v2_image_deleted_webhook import V2ImageDeletedWebhook as V2ImageDeletedWebhook
 from daytona.v2._gen.api.models.v2_image_status_changed_webhook import V2ImageStatusChangedWebhook as V2ImageStatusChangedWebhook
 from daytona.v2._gen.api.models.v2_sandbox_created_webhook import V2SandboxCreatedWebhook as V2SandboxCreatedWebhook
+from daytona.v2._gen.api.models.v2_sandbox_start_timed_out_webhook import V2SandboxStartTimedOutWebhook as V2SandboxStartTimedOutWebhook
 from daytona.v2._gen.api.models.v2_sandbox_status_changed_webhook import V2SandboxStatusChangedWebhook as V2SandboxStatusChangedWebhook
 from daytona.v2._gen.api.models.v2_snapshot_created_webhook import V2SnapshotCreatedWebhook as V2SnapshotCreatedWebhook
 from daytona.v2._gen.api.models.v2_snapshot_deleted_webhook import V2SnapshotDeletedWebhook as V2SnapshotDeletedWebhook
@@ -410,6 +416,7 @@ from daytona.v2._gen.api.models.webhook_event_type import WebhookEventType as We
 from daytona.v2._gen.api.models.webhook_image import WebhookImage as WebhookImage
 from daytona.v2._gen.api.models.webhook_portal_access import WebhookPortalAccess as WebhookPortalAccess
 from daytona.v2._gen.api.models.webhook_sandbox import WebhookSandbox as WebhookSandbox
+from daytona.v2._gen.api.models.webhook_sandbox_start_timed_out import WebhookSandboxStartTimedOut as WebhookSandboxStartTimedOut
 from daytona.v2._gen.api.models.webhook_snapshot import WebhookSnapshot as WebhookSnapshot
 from daytona.v2._gen.api.models.webhook_volume import WebhookVolume as WebhookVolume
 from daytona.v2._gen.api.models.webhook_wallet import WebhookWallet as WebhookWallet

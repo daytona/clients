@@ -17,6 +17,7 @@ import {
   ImageBuildChargeStatus as API_IMAGE_BUILD_CHARGE_STATUSES,
   ImageBuildStatus as API_IMAGE_BUILD_STATUSES,
   ImageRetention as API_IMAGE_RETENTIONS,
+  SandboxLastError as API_SANDBOX_LAST_ERRORS,
   SearchTotalRelation as API_SEARCH_TOTAL_RELATIONS,
   SnapshotKind as API_SNAPSHOT_KINDS,
   VolumeStatus as API_VOLUME_STATUSES,
@@ -297,8 +298,21 @@ export type SandboxWaitState = Exclude<SandboxState, 'creating' | 'error' | 'unk
 /** How a macOS sandbox resumed, as reported by the API. */
 export type MacBootMode = string
 
-// This vocabulary accepts arbitrary API values.
-export type ImageStatus = 'pending' | 'building' | 'ready' | 'failed' | (string & {})
+/**
+ * Why the last start, resume or restart a sandbox accepted ended without
+ * running it (`sandbox.lastError`): `QUEUE_TIMEOUT` when no runner took it
+ * before its queue deadline. A value this SDK does not know reads `unknown`
+ * (the wire value is on `rawLastError`).
+ */
+export type SandboxLastError = (typeof API_SANDBOX_LAST_ERRORS)[number] | 'unknown'
+
+/**
+ * An image's status. `queued` waits for a builder slot, `pending` has been
+ * handed to the build queue; both mean the build has not started. This
+ * vocabulary accepts arbitrary API values: handle a status you do not know
+ * (a `switch` needs a `default`).
+ */
+export type ImageStatus = 'queued' | 'pending' | 'building' | 'ready' | 'failed' | (string & {})
 export type ArtifactRetention = (typeof API_IMAGE_RETENTIONS)[number] | 'unknown'
 export type SnapshotClass = 'linux' | 'unknown'
 export type ImageOrigin = 'registry' | 'dockerfile' | 'capture' | (string & {})
@@ -629,6 +643,21 @@ export interface LifecycleWaitOptions {
   readonly timeoutSeconds?: number
 }
 
+/** Options of `start()`, `resume()` and `restart()`: the wait budget plus the server-side queue wait. */
+export interface WakeOptions extends LifecycleWaitOptions {
+  /**
+   * How long, in seconds, the platform keeps the start waiting for capacity
+   * before it gives up: `-1` for the deployment's maximum, otherwise 1 to
+   * 86400. Omitted, the server's default applies (one day, capped by the
+   * deployment). When it passes, the call throws `QueueTimeoutError` and the
+   * sandbox is back at rest (`stopped`, or `paused` for a resume) with its
+   * data intact. A short value (for example 10 to 30) is the fail-fast choice
+   * for a caller that tries another region next. Independent of
+   * `timeoutSeconds`, the client's own wait.
+   */
+  readonly queueTimeoutSeconds?: number
+}
+
 export interface ForkOptions {
   readonly name?: string
   readonly memory?: boolean
@@ -664,6 +693,24 @@ export interface CreateRequestBaseOptions {
    * readiness, not the accepted POST's duration.
    */
   readonly waitSeconds?: number
+  /**
+   * How long, in seconds, the platform keeps trying to place and boot the
+   * sandbox before it fails the create: `-1` for the deployment's maximum.
+   * Omitted, the server's default applies: the organization's default queue
+   * timeout when one is set, otherwise one day (86400). An accepted
+   * create may wait queued for capacity (a `queued` status is normal); there
+   * is no queue position or estimate. A short value (for example 10 to 30) is
+   * the fail-fast choice for a caller that tries another region next.
+   *
+   * A create never placed in time throws `QueueTimeoutError`
+   * (`reason: 'queue_timed_out'`); one placed but not booted in time throws
+   * `SandboxTerminalStateError` with `reason: 'boot_timed_out'`. Either way
+   * the sandbox stays readable as `error` until deleted. A retry with the same
+   * `idempotencyKey` within one hour returns that same failed sandbox (and
+   * throws again): retry with a new key, or delete it first. `delete()`
+   * cancels a create that is still queued or booting; closing the client or
+   * timing out the client's wait (`waitSeconds`) never does.
+   */
   readonly createTimeoutSeconds?: number
   /** Delete on disposal only when explicitly enabled; default false. */
   readonly autoDelete?: boolean
@@ -886,6 +933,13 @@ export interface BuildImageOptions {
    */
   readonly region?: string
   readonly cpuArch?: CpuArch
+  /**
+   * How long, in seconds, a build may wait for a builder before the server
+   * fails it (`status: 'failed'`, `error: 'queue_timed_out'`): `-1` for the
+   * maximum. Omitted, the server's default applies (one day). Once a builder
+   * starts the build, its own execution limits apply instead.
+   */
+  readonly createTimeoutSeconds?: number
 }
 
 export interface CaptureImageOptions {
@@ -983,6 +1037,14 @@ export interface SandboxDto {
   started_at?: string | null
   stopped_at?: string | null
   forked_from?: string | null
+  /** Whether a start, resume or restart the sandbox accepted has not reached `running` yet. */
+  start_pending?: boolean | null
+  /** Why the last accepted start, resume or restart ended without running the sandbox (`QUEUE_TIMEOUT`). */
+  last_error?: string | null
+  /** When the pending start, resume or restart stops waiting for capacity; absent when none is pending. */
+  start_timeout_at?: string | null
+  /** Increases on every change of the sandbox. */
+  version?: number | null
   /** The SSH gateway for the sandbox's region; list and search items may omit it. */
   ssh_gateway_host?: string | null
   ssh_gateway_port?: number | null

@@ -89,7 +89,11 @@ export class ReadRetry {
   async pause(deadline: number | undefined, notBefore?: number): Promise<void> {
     if (this.nextReadAt === undefined) return
     const due = Math.max(this.nextReadAt, notBefore ?? -Infinity)
-    const until = deadline === undefined ? due : Math.min(due, deadline)
+    await this.sleepUntil(deadline === undefined ? due : Math.min(due, deadline))
+  }
+
+  /** Sleep until the clock reads `until`, in timer-sized steps; the client's closed signal ends it early. */
+  async sleepUntil(until: number): Promise<void> {
     const closed = this.closed
     for (let left = until - Date.now(); left > 0 && closed?.aborted !== true; left = until - Date.now()) {
       const step = Math.min(Math.ceil(left), MAX_TIMER_DELAY_MS)

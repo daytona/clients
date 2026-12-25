@@ -28,6 +28,7 @@ class WebhookEventType(str, Enum):
     """
     V2_DOT_SANDBOX_DOT_CREATED = 'v2.sandbox.created'
     V2_DOT_SANDBOX_DOT_STATUS_CHANGED = 'v2.sandbox.status_changed'
+    V2_DOT_SANDBOX_DOT_START_TIMED_OUT = 'v2.sandbox.start_timed_out'
     V2_DOT_VOLUME_DOT_CREATED = 'v2.volume.created'
     V2_DOT_VOLUME_DOT_STATUS_CHANGED = 'v2.volume.status_changed'
     V2_DOT_IMAGE_DOT_CREATED = 'v2.image.created'

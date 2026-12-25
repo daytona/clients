@@ -14,7 +14,14 @@ from ._api_core import expect_create_image_resp, expect_image
 from ._core import RequestSpec, TransportPayload, path_segment, timeout_millis_from_seconds
 from ._read_retry import ReadRetry
 from ._transport import AsyncTransport
-from .errors import ClientTimeoutError, DaytonaError, ImageBuildFailedError, RequestTimeoutError, create_error
+from .errors import (
+    ClientTimeoutError,
+    DaytonaError,
+    ImageBuildFailedError,
+    ImageBuildTimeoutError,
+    RequestTimeoutError,
+    create_error,
+)
 from .types import Image, JsonObject
 
 _POLL_MIN_INTERVAL_S = 1.0
@@ -88,6 +95,16 @@ class ImagePull:
                 "image pull did not finish before timeout", 408, "REQUEST_TIMEOUT", "SDK"
             ) from retry.last_error
         self._remaining(deadline)
+        if wait and image.status in ("failed", "error") and image.error == "queue_timed_out":
+            # The server gave up waiting for a builder.
+            raise ImageBuildTimeoutError(
+                f"image build of {image.id} timed out waiting for a builder (queue_timed_out)",
+                status_code=408,
+                code="REQUEST_TIMEOUT",
+                source="SDK",
+                image_id=image.id,
+                reason="queue_timed_out",
+            )
         if wait and image.status in ("failed", "error"):
             raise ImageBuildFailedError(
                 image.error or f"image pull {image.id} failed",

@@ -155,7 +155,43 @@ waits it read with its error, so `delete()` raises it
 (`is_batch_request_failure`). Ordinary `refresh_data()` and other waits
 still propagate 404. The
 private waiter (`_wait_for_state`) treats `destroying` as progress when
-targeting `destroyed`. `stop()` similarly waits for `stopped`.
+targeting `destroyed`. `stop()` similarly waits for `stopped`; it clears
+`start_pending` and `start_timeout_at` at acceptance and again once its wait
+ends, the second time only when the handle accepted no wake meanwhile
+(`_wakes`, counted by `_adopt_wake`). When the stop's answer carries its
+version (`_stop_version`), the order against it decides instead: a wake
+accepted at a lower version is cancelled, and a delayed answer to it is not
+adopted; one at a higher version is never cleared, either time. So is a
+pending start an observation showed at a higher version (`_pending_version`,
+recorded by `_keep_wake_fields`: another caller's wake a refresh read during
+the stop); only an observation that itself says `start_pending: true` records
+it, not one that omits the field and leaves the handle's. Without that version, the count decides. A wake
+answered without a version (none, or 0) fences nothing and records no
+`_wake_version`, but when it carries `start_pending` the handle still takes
+it, the deadline and a cleared `last_error`, and `_wakes` counts it; one that
+carries neither changes nothing. Nor does one whose request went out before a
+stop the handle sent: nothing orders the two answers, and the stop cancelled
+it. The handle numbers its lifecycle requests in send order (`_submitted`:
+one number when the request is built, the next at each attempt the transport
+sends, through `RequestSpec.on_send`), and `_stop_submitted` is the latest
+accepted stop's, set once its answer arrives: a refused stop cancels nothing. A delayed answer to a wake older than one the
+handle already adopted is not adopted either, so `_wake_version` only rises
+and the newer wake's fields stand; nor is one at a version below the
+highest one the handle observed (`_seen_version`, which a lagging read never
+lowers: a read or frame showed the sandbox past it,
+its start perhaps already ended), though that wake's wait is still fenced
+at its version. A frame or read older than the latest wake or
+stop the handle accepted (the higher of `_wake_version` and `_stop_version`)
+never overwrites its wake fields (`_keep_wake_fields`, after `_adopt_read`,
+`_adopt_batch_item` and the wait's frames), whether or not the wait taking it
+is fenced: the newer wake's fields, or the stop's clear, stand. Nor does one
+older than the highest version the handle already took (`_seen_version`):
+a delayed read does not bring back a start a newer observation showed
+ended; the wait's own verdict still judges the observation itself. Nor does one
+without a version while either is known: it cannot be ordered against them.
+When the wake's or stop's answer omits its version (or sends 0), the handle
+has no version to order by, and observations without one still replace the
+fields.
 
 All lifecycle methods take `timeout=` in seconds (default 60, `0` unbounded).
 The v2 client's methods delegate to the handle, including when given an id.
@@ -197,7 +233,13 @@ Reads in `_wait_for_state`:
 - A wait decided by a target event makes no further request, except
   a macOS sandbox coming up that reaches `started` (the last bullet)
   (`_on_observed` takes the frame's state and error message verbatim, so
-  a frame without one clears the handle's; only `_observe_destroyed`, for a
+  a frame without one clears the handle's; its `start_pending` and
+  `last_error` apply each only when the frame sent it, an explicit null
+  `last_error` clearing the handle's (`WaitOutcome.last_error_sent`, kept
+  with the held frame), and a `started` frame leaves no pending start, all
+  subject to the version guard (`_keep_wake_fields`: a frame older than the
+  latest accepted wake or stop, or than the highest version the handle took,
+  leaves its wake fields as they were, even when the frame decides the wait); only `_observe_destroyed`, for a
   404 during a delete, keeps a message held with `destroyed` through
   `_kept_error`; `spot_evicted_at`, the lifecycle-policy deadlines and the
   activity clock stay as of the last read).
@@ -211,7 +253,9 @@ Reads in `_wait_for_state`:
   delete does, plus an operation's own failure states, such as `started`
   for a pause, `stopped` for a resume, or `stopped` / `paused` for a
   restart's last step), whether a frame brings it or
-  the hub held it when the waiter registered, goes to `_report_terminal`:
+  the hub held it when the waiter registered (the handle takes either first,
+  `_observe`, so a read that then fails leaves the report on it), goes to
+  `_report_terminal`:
   one read per report and socket (`_confirm_reads` / `_confirm_read`,
   shared by every waiter on the id, judged per waiter by `_judge`) decides;
   reads that fall due within `_CONFIRM_WINDOW_S` (20 ms) for ids of one
@@ -221,14 +265,33 @@ Reads in `_wait_for_state`:
   at most `_BATCH_MAX_IDS` (200) sandboxes and `_BATCH_MAX_ID_BYTES` (11,000)
   URL-encoded id bytes, each id charged 3 more for the `%2C` separator, which
   keeps the query under the API's 12,288-byte limit; a lone sandbox stays a
-  plain `GET /sandboxes/{id}`. A request is bounded when
+  plain `GET /sandboxes/{id}`, and so does a sandbox a fenced wake waits on
+  once a batch-wait read of its report could not decide it (or one of its
+  waits reads plainly, `plain_reads`). A
+  request is bounded when
   the window flushes by the latest budget among the waits on its ids then
   (`_confirm_bound`); one cut short by that bound while a wait that joined
   after it went out still waits is no read for that wait (`_CutShort`), and
-  the report is read again.
+  the report is read again. A fenced wait takes a batch-wait item of its
+  report, in flight or stored, only when the item carries its wake fields
+  (`_carries_wake`: `start_pending` a boolean, at a version above 0); never an
+  item without them, a failed request or one that omits the sandbox
+  (`_fenced_unread`; the request kind decides, `_Confirm.batched`, and a
+  failed plain read decides as before): it stays unjudged and the report is
+  read again at once (`_confirm_read`'s `retry`, or `_read_for_fenced` for
+  a stored read), which the flush then sends as a plain read.
   A read that shows the waiter's target resolves it, and one that shows a
   terminal state no lag can show (or the reported state again) raises with
-  the read's state and reason; any other read (a state the wait goes on
+  the read's state and reason; so, for a fenced wake, does a read at or
+  above the report's version that settles the wake (a resting sandbox
+  whose start is no longer pending), before the lag check, whichever
+  resting state it shows (`_lag_free`). A read at the report's version and
+  status that omits the start's fields keeps the report's
+  (`_with_report_wake`, which marks the outcome `wake_from_report`), and the
+  wait's handle takes those merged fields too, so a confirmed
+  `QueueTimeoutError` leaves `last_error` set; a report that sent
+  `last_error: null` clears the handle's, and one that omitted it keeps the
+  handle's (`last_error_sent`, carried through the merge); any other read (a state the wait goes on
   through, or a terminal state a lagging read can still show) refutes the
   report: its
   `(wire status, version)` goes into `refuted`, frames and held states
@@ -312,7 +375,18 @@ Reads in `_wait_for_state`:
   `_BATCH_MAX_IDS` (200) sandboxes and `_BATCH_MAX_ID_BYTES` (11,000)
   URL-encoded id bytes, each id charged 3 more for the `%2C` separator, under
   the API's 12,288-byte query limit, a sandbox charged once whatever the
-  number of its waits: `_slot_cost`). Events off
+  number of its waits: `_slot_cost`). A fenced wake (`wake_version`) is
+  read unheld, in the same batches as other unheld waits, and decided by
+  its item's wake fields; an item without them (`_carries_wake`: an older
+  server omits `start_pending`, version 0 marks an overlay mismatch), an
+  answer that omits its sandbox (under `X-Daytona-Cells-Failed` or not) or a
+  batch request that failed with a `DaytonaError` (an HTTP or SDK failure,
+  transient or not, a 501 included; any other exception still fails every
+  waiter of the batch at once) moves it
+  to a slot of its own (`_read_plainly`: `plain_reads`, the key's last member, found through
+  `_plain_slots`), read at once and from then on with an unheld
+  `GET /sandboxes/{id}` on the same pacing, events off included; that
+  answer is a full read (`full_read`), which the handle takes whole. Events off
   and a mint refused with 404 or 501 `WORKLOAD_PLANE_ELSEWHERE`
   (`permanent_fallback`) read for as long as the waits last, since no socket
   comes; the other cases read until a socket decides again. A socket that
@@ -339,10 +413,16 @@ Reads in `_wait_for_state`:
   raises, any other state is read again next round), and the handle takes
   the item's state; every other field the item carries with a non-null value
   replaces the handle's, while an omitted or null one keeps it
-  (`_adopt_batch_item`, `_BATCH_ITEM_FIELDS`); the error message follows
-  presence instead: an omitted `error` keeps the handle's, and an explicit
-  null clears it (the API always sends it, null when no failure is
-  recorded). Rounds are spaced by
+  (`_adopt_batch_item`, `_BATCH_ITEM_FIELDS`), except that a `started` item
+  clears `start_pending` and `start_timeout_at` whatever it carries or omits
+  (a running sandbox has no pending start; a full read or list item says
+  `start_pending: false` then too); the error message, `last_error` and
+  `start_timeout_at` follow presence instead: an omitted one keeps the
+  handle's, and an explicit null clears it (the API always sends `error`,
+  null when no failure is recorded), still under the older-than-wake guard
+  (`_keep_wake_fields`). An item (or read) that says `start_pending: false`,
+  or is `started`, clears `start_timeout_at` whatever deadline it carries:
+  no start waits. Rounds are spaced by
   the interval lengthened by 0-20% (`_batch_spread`), never shortened; an
   answer that arrives once the next round was due (a held read, its first
   renewal included) also delays that round by the lengthening, counted from
@@ -357,12 +437,15 @@ Reads in `_wait_for_state`:
   batch failure is retried next round (again not for the final check), and
   any other fails the round's waiters, marked
   (`mark_batch_request_failure`) so a 404 there is never a missing sandbox.
+  None of these applies to a fenced wake: it moves to plain reads instead
+  (above), whose answer decides, a 404 there included.
 - The macOS post-target read: `start()`, `resume()` and the create and fork waits
   (`_wait_without_raising_for_its_end`) pass
   `read_after_target=self._is_macos`, checked when the report arrives, for
   the boot mode and the reservation. It happens while budget remains and
   only for `started` (not for a fork that ends `paused` or `stopped`, nor
-  `destroyed`). A failed read is suppressed and the observed
+  `destroyed`), and not when a plain read (`full_read`) resolved the wait,
+  since it already carries them. A failed read is suppressed and the observed
   success stands, unless the client was closed or the call cancelled; a successful one decides (a target returns, `destroyed` /
   `error` raise, `destroying` raises unless the wait targets `destroyed`, any
   other state polls on under the same deadline).
@@ -374,7 +457,11 @@ it. With batched reads, the server holds a loose `wait=paused` on `started`,
 and `wait=running` on `paused`, for the whole slice, so such a failure is
 reported up to one 30-second slice later; a loose `wait=running` answers
 `stopped` at once, so a lagging `stopped` row can still fail a resume or a
-restart's last step (an accepted residual risk). `start()` has no such
+restart's last step (an accepted residual risk). With the version fence,
+a restart's first step also ends on `started`, but only on one at a known
+version at or above the fence (`_TargetPredicate.versioned_states`): a
+`started` without a version may be the one before the restart, and the wait
+keeps going. `start()` has no such
 state: it sends its one request and waits for `started` with the default
 terminal states, so a sandbox that stays `stopped` or `paused` runs the
 budget out. Create uses whole-second `wait_seconds`;

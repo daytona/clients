@@ -3,7 +3,10 @@
 
 package daytona
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 func parseImage(raw JSONValue) (*Image, error) {
 	object, err := parseObject(raw, "image")
@@ -57,6 +60,10 @@ func parseImage(raw JSONValue) (*Image, error) {
 	if err != nil {
 		return nil, err
 	}
+	result.BuildStartedAt, err = timestampField(object, "build_started_at")
+	if err != nil {
+		return nil, err
+	}
 	result.FormatVersion, err = integerField(object, "format_version", true)
 	if err != nil {
 		return nil, err
@@ -84,6 +91,17 @@ func imageOptionalFields(object jsonObject, result *Image) error {
 			return err
 		}
 		*entry.target = value
+	}
+	queueWait, err := artifactOptionalInteger(object, "queue_wait_seconds")
+	if err != nil {
+		return err
+	}
+	if queueWait != nil {
+		if *queueWait < 0 || *queueWait > math.MaxInt64/int64(time.Second) {
+			return badRequest("response field queue_wait_seconds is out of range")
+		}
+		wait := time.Duration(*queueWait) * time.Second
+		result.QueueWait = &wait
 	}
 	disk, err := artifactOptionalInteger(object, "disk_mib")
 	if err != nil {
@@ -155,6 +173,8 @@ func imageStatus(raw string) ImageStatus {
 	switch raw {
 	case "pending":
 		return ImageStatusPending
+	case "queued":
+		return ImageStatusQueued
 	case "building":
 		return ImageStatusBuilding
 	case "ready":

@@ -26,6 +26,51 @@ type frame struct {
 	Reason   string  `json:"error"`
 	Code     string  `json:"code"`
 	WasKnown bool    `json:"was_known"`
+	Wake     Wake    `json:"-"`
+}
+
+// Wake is what a snapshot or event frame says about a pending start, resume
+// or restart. Every field is optional; a field of another type is ignored as
+// absent, as is any field this client does not know. A cause value it does
+// not know is kept and matches nothing.
+type Wake struct {
+	// StartPending is nil when the frame did not carry it.
+	StartPending *bool
+	// LastError is the frame's last_error; LastErrorSent reports that the
+	// frame carried the field (null included, which clears it).
+	LastError     string
+	LastErrorSent bool
+	// Cause is the event's cause, such as "start_timed_out"; empty on a
+	// snapshot.
+	Cause string
+}
+
+func decodeWake(data []byte, event bool) Wake {
+	var fields struct {
+		StartPending json.RawMessage `json:"start_pending"`
+		LastError    json.RawMessage `json:"last_error"`
+		Cause        json.RawMessage `json:"cause"`
+	}
+	var wake Wake
+	if json.Unmarshal(data, &fields) != nil {
+		return wake
+	}
+	var pending bool
+	if json.Unmarshal(fields.StartPending, &pending) == nil && string(fields.StartPending) != "null" {
+		wake.StartPending = &pending
+	}
+	var lastError *string
+	if fields.LastError != nil && json.Unmarshal(fields.LastError, &lastError) == nil {
+		wake.LastErrorSent = true
+		if lastError != nil {
+			wake.LastError = *lastError
+		}
+	}
+	var cause string
+	if event && json.Unmarshal(fields.Cause, &cause) == nil {
+		wake.Cause = cause
+	}
+	return wake
 }
 
 // Decode only the fields of a recognized frame; unknown extensions are inert.
@@ -51,6 +96,7 @@ func decodeFrame(data []byte) (frame, bool) {
 		}
 		return frame{
 			Type: header.Type, ID: state.ID, Status: state.Status, Version: *state.Version, Reason: state.Reason,
+			Wake: decodeWake(data, header.Type == "event"),
 		}, true
 	case "error":
 		var failure struct {

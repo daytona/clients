@@ -1348,6 +1348,7 @@ const (
 	ImageStatusBuilding ImageStatus = "building"
 	ImageStatusFailed   ImageStatus = "failed"
 	ImageStatusPending  ImageStatus = "pending"
+	ImageStatusQueued   ImageStatus = "queued"
 	ImageStatusReady    ImageStatus = "ready"
 )
 
@@ -1359,6 +1360,8 @@ func (e ImageStatus) Valid() bool {
 	case ImageStatusFailed:
 		return true
 	case ImageStatusPending:
+		return true
+	case ImageStatusQueued:
 		return true
 	case ImageStatusReady:
 		return true
@@ -1970,6 +1973,21 @@ func (e SandboxClass) Valid() bool {
 	}
 }
 
+// Defines values for SandboxLastError.
+const (
+	QUEUETIMEOUT SandboxLastError = "QUEUE_TIMEOUT"
+)
+
+// Valid indicates whether the value is a known member of the SandboxLastError enum.
+func (e SandboxLastError) Valid() bool {
+	switch e {
+	case QUEUETIMEOUT:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SandboxSearchSort.
 const (
 	SandboxSearchSortCores          SandboxSearchSort = "cores"
@@ -2420,6 +2438,7 @@ const (
 	V2ImageDeleted          WebhookEventType = "v2.image.deleted"
 	V2ImageStatusChanged    WebhookEventType = "v2.image.status_changed"
 	V2SandboxCreated        WebhookEventType = "v2.sandbox.created"
+	V2SandboxStartTimedOut  WebhookEventType = "v2.sandbox.start_timed_out"
 	V2SandboxStatusChanged  WebhookEventType = "v2.sandbox.status_changed"
 	V2SnapshotCreated       WebhookEventType = "v2.snapshot.created"
 	V2SnapshotDeleted       WebhookEventType = "v2.snapshot.deleted"
@@ -2440,6 +2459,8 @@ func (e WebhookEventType) Valid() bool {
 	case V2ImageStatusChanged:
 		return true
 	case V2SandboxCreated:
+		return true
+	case V2SandboxStartTimedOut:
 		return true
 	case V2SandboxStatusChanged:
 		return true
@@ -3270,7 +3291,7 @@ type CreateGpuSandboxRequest struct {
 	// with `gpu_type` `gb10`, the CPU sandbox default.
 	Cpu *float64 `json:"cpu,omitempty"`
 
-	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// DiskMaxMib Disk limit in MiB: the writable layer's size, at most the per-card
@@ -3397,6 +3418,9 @@ type CreateImageMultipartRequest struct {
 	// CpuArch The CPU architecture: `amd64` or `arm64`. Omit it to use the region default.
 	CpuArch *string `json:"cpu_arch,omitempty"`
 
+	// CreateTimeoutSeconds Seconds the build may wait for a builder. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment.
+	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
+
 	// Dockerfile Path of the Dockerfile within the context. Defaults to `Dockerfile`.
 	Dockerfile *string `json:"dockerfile,omitempty"`
 
@@ -3423,6 +3447,9 @@ type CreateImageRequest struct {
 
 	// CpuArch The CPU architecture: `amd64` or `arm64`. Omit it to use the region default.
 	CpuArch *string `json:"cpu_arch,omitempty"`
+
+	// CreateTimeoutSeconds Seconds the build may wait for a builder. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment.
+	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// Dockerfile An inline, self-contained Dockerfile body to build. Local files cannot be used with `COPY` or `ADD`; use `multipart/form-data` to upload a build context. Mutually exclusive with `source`.
 	Dockerfile *string `json:"dockerfile,omitempty"`
@@ -3479,11 +3506,7 @@ type CreateMacosSandboxRequest struct {
 	// Cores CPU cores for this sandbox, at least 4. A Mac core is one CPU of the Mac (Apple Silicon has no SMT). Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).
 	Cores *int32 `json:"cores,omitempty"`
 
-	// CreateTimeoutSeconds Seconds the sandbox can take to reach `running`: 3600 by default, or
-	// 86400 for an image captured on an earlier version of macOS sandboxes.
-	// `-1` uses the maximum, 86400. After this time, the platform deletes the
-	// sandbox. The time includes the wait for a Mac. A reservation that this
-	// create bought stays bought and charged after that delete.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// DiskMib Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
@@ -3759,7 +3782,7 @@ type CreateReservationsBulkRequestTermDays int32
 
 // CreateSandboxFromSnapshotRequest Settings for creating a Linux sandbox from a snapshot.
 type CreateSandboxFromSnapshotRequest struct {
-	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// IdempotencyKey Key used to replay the same create operation safely.
@@ -3836,7 +3859,7 @@ type CreateSandboxRequest struct {
 	// CpuType Preferred CPU type.
 	CpuType *string `json:"cpu_type,omitempty"`
 
-	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// Desktop Provision a Linux desktop. An empty object selects XFCE at 1280×720.
@@ -4227,6 +4250,9 @@ type ForkSandboxOperation struct {
 
 // ForkSandboxRequest defines model for ForkSandboxRequest.
 type ForkSandboxRequest struct {
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment. When it passes, the fork is removed, or, where timed-out creates are kept, it ends `failed` with error `queue_timed_out`.
+	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
+
 	// IdempotencyKey Key used to replay the same fork safely. Must agree with `Idempotency-Key` if both are set.
 	IdempotencyKey *string `json:"idempotency_key,omitempty"`
 
@@ -4374,6 +4400,9 @@ type Image struct {
 	// a region your organization runs are not charged.
 	BilledBytes *int64 `json:"billed_bytes,omitempty"`
 
+	// BuildStartedAt When a builder started the build; null before.
+	BuildStartedAt *time.Time `json:"build_started_at,omitempty"`
+
 	// Bytes The image size in bytes, or null until the build completes.
 	Bytes *int64 `json:"bytes,omitempty"`
 
@@ -4447,6 +4476,9 @@ type Image struct {
 	// project's own image with the same name takes precedence for that
 	// project, and platform images cannot be renamed, converted, or deleted.
 	Platform bool `json:"platform"`
+
+	// QueueWaitSeconds Seconds the build waited for a builder; null before it started.
+	QueueWaitSeconds *int64 `json:"queue_wait_seconds,omitempty"`
 
 	// RegionId The home region.
 	RegionId string `json:"region_id"`
@@ -4631,6 +4663,9 @@ type ImageListItem struct {
 	// a region your organization runs are not charged.
 	BilledBytes *int64 `json:"billed_bytes,omitempty"`
 
+	// BuildStartedAt When a builder started the build; null before.
+	BuildStartedAt *time.Time `json:"build_started_at,omitempty"`
+
 	// Bytes The image size in bytes, or null until the build completes.
 	Bytes *int64 `json:"bytes,omitempty"`
 
@@ -4707,6 +4742,9 @@ type ImageListItem struct {
 	// project's own image with the same name takes precedence for that
 	// project, and platform images cannot be renamed, converted, or deleted.
 	Platform bool `json:"platform"`
+
+	// QueueWaitSeconds Seconds the build waited for a builder; null before it started.
+	QueueWaitSeconds *int64 `json:"queue_wait_seconds,omitempty"`
 
 	// RegionId The home region.
 	RegionId string `json:"region_id"`
@@ -4832,7 +4870,9 @@ type ImageSourceValue3 struct {
 // ImageSourceValue3Type The object type.
 type ImageSourceValue3Type string
 
-// ImageStatus The build status of an image.
+// ImageStatus The build status of an image. `queued`: waiting for a builder slot
+// (emitted from a later release). `pending`: handed to the build queue,
+// waiting for a builder.
 type ImageStatus string
 
 // ImportedFrom The source platform and resource ID of an imported resource.
@@ -7231,6 +7271,21 @@ type ResizeSandboxRequest struct {
 	MemoryMib *int32 `json:"memory_mib,omitempty"`
 }
 
+// RestartSandboxRequest Options for a sandbox restart.
+type RestartSandboxRequest struct {
+	// QueueTimeoutSeconds Seconds the start that follows the restart's stop may wait for
+	// capacity. Defaults to 86400 (one day); `-1` uses the maximum. The wait
+	// is capped by the deployment.
+	QueueTimeoutSeconds *int64 `json:"queue_timeout_seconds,omitempty"`
+}
+
+// ResumeSandboxRequest Options for a sandbox resume.
+type ResumeSandboxRequest struct {
+	// QueueTimeoutSeconds Seconds the resume may wait for capacity. Defaults to 86400 (one day);
+	// `-1` uses the maximum. The wait is capped by the deployment.
+	QueueTimeoutSeconds *int64 `json:"queue_timeout_seconds,omitempty"`
+}
+
 // Role defines model for Role.
 type Role struct {
 	// Description The role's purpose.
@@ -7299,6 +7354,7 @@ type Sandbox struct {
 	Cpu float64 `json:"cpu"`
 
 	// CreateTimeoutAt Create deadline; absent after the sandbox reaches its target status.
+	// A create that timed out keeps the deadline that passed.
 	CreateTimeoutAt *time.Time `json:"create_timeout_at,omitempty"`
 
 	// CreatedAt When the sandbox was created.
@@ -7329,7 +7385,7 @@ type Sandbox struct {
 	// DiskMib Writable disk size in MiB.
 	DiskMib int32 `json:"disk_mib"`
 
-	// Error Failure detail, or null when no failure is recorded.
+	// Error Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started.
 	Error *string `json:"error,omitempty"`
 
 	// ForkedFrom Source sandbox ID when this sandbox is a fork.
@@ -7367,6 +7423,11 @@ type Sandbox struct {
 
 	// LastActivityAt When activity was last observed.
 	LastActivityAt *time.Time `json:"last_activity_at,omitempty"`
+
+	// LastError Why the last start, resume or restart this sandbox accepted ended without
+	// running it, or null. `QUEUE_TIMEOUT`: it was not placed before
+	// `start_timeout_at`. Cleared when the next start, resume or restart is accepted.
+	LastError *SandboxLastError `json:"last_error,omitempty"`
 
 	// LifecyclePolicy Automatic timeout and idle-expiry behavior.
 	LifecyclePolicy *LifecyclePolicy `json:"lifecycle_policy,omitempty"`
@@ -7414,11 +7475,12 @@ type Sandbox struct {
 	// SshGatewayPort SSH gateway port for the sandbox region.
 	SshGatewayPort *int32 `json:"ssh_gateway_port,omitempty"`
 
-	// StartPending Whether a start this sandbox accepted has not run yet: the start of a
-	// paused macOS sandbox, which stops it and boots its disk once the disk
-	// is saved, or a restart. The start runs without another call;
-	// `POST /sandboxes/{sandbox_id}/stop` cancels it.
+	// StartPending Whether a start, resume or restart this sandbox accepted has not
+	// reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
 	StartPending *bool `json:"start_pending,omitempty"`
+
+	// StartTimeoutAt Deadline of the pending start, resume or restart; absent when none is pending.
+	StartTimeoutAt *time.Time `json:"start_timeout_at,omitempty"`
 
 	// StartedAt When the sandbox most recently started.
 	StartedAt *time.Time `json:"started_at,omitempty"`
@@ -7437,6 +7499,11 @@ type Sandbox struct {
 
 	// User Default operating-system user.
 	User *string `json:"user,omitempty"`
+
+	// Version Counter that increases with every change to this sandbox. Compare it
+	// with the `version` of a start, resume or restart response to ignore
+	// older reads.
+	Version *int64 `json:"version,omitempty"`
 }
 
 // SandboxGpuType1 defines model for Sandbox.GpuType.1.
@@ -7675,6 +7742,9 @@ type SandboxLabels struct {
 	Labels map[string]string `json:"labels"`
 }
 
+// SandboxLastError Why the last start, resume or restart a sandbox accepted ended without running it.
+type SandboxLastError string
+
 // SandboxLifecyclePolicy Lifecycle update response for `PATCH /sandboxes/{id}/lifecycle-policy` and `POST /sandboxes/{id}/reset-idle-timer`.
 type SandboxLifecyclePolicy struct {
 	// Id The sandbox ID.
@@ -7688,6 +7758,9 @@ type SandboxLifecyclePolicy struct {
 type SandboxLimits struct {
 	// Concurrent The concurrent sandbox limit and current usage.
 	Concurrent UsageLimit `json:"concurrent"`
+
+	// Queued Work waiting for admission without holding a concurrent slot: creates and wakes waiting for capacity. Never counted in `concurrent`. `limit` is null until queued work has its own limit.
+	Queued UsageLimit `json:"queued"`
 
 	// Total The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
@@ -7716,6 +7789,7 @@ type SandboxListItem struct {
 	Cpu float64 `json:"cpu"`
 
 	// CreateTimeoutAt Create deadline; absent after the sandbox reaches its target status.
+	// A create that timed out keeps the deadline that passed.
 	CreateTimeoutAt *time.Time `json:"create_timeout_at,omitempty"`
 
 	// CreatedAt When the sandbox was created.
@@ -7749,7 +7823,7 @@ type SandboxListItem struct {
 	// DiskMib Writable disk size in MiB.
 	DiskMib int32 `json:"disk_mib"`
 
-	// Error Failure detail, or null when no failure is recorded.
+	// Error Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started.
 	Error *string `json:"error,omitempty"`
 
 	// ForkedFrom Source sandbox ID when this sandbox is a fork.
@@ -7787,6 +7861,11 @@ type SandboxListItem struct {
 
 	// LastActivityAt When activity was last observed.
 	LastActivityAt *time.Time `json:"last_activity_at,omitempty"`
+
+	// LastError Why the last start, resume or restart this sandbox accepted ended without
+	// running it, or null. `QUEUE_TIMEOUT`: it was not placed before
+	// `start_timeout_at`. Cleared when the next start, resume or restart is accepted.
+	LastError *SandboxLastError `json:"last_error,omitempty"`
 
 	// LifecyclePolicy Automatic timeout and idle-expiry behavior.
 	LifecyclePolicy *LifecyclePolicy `json:"lifecycle_policy,omitempty"`
@@ -7834,11 +7913,12 @@ type SandboxListItem struct {
 	// SshGatewayPort SSH gateway port for the sandbox region.
 	SshGatewayPort *int32 `json:"ssh_gateway_port,omitempty"`
 
-	// StartPending Whether a start this sandbox accepted has not run yet: the start of a
-	// paused macOS sandbox, which stops it and boots its disk once the disk
-	// is saved, or a restart. The start runs without another call;
-	// `POST /sandboxes/{sandbox_id}/stop` cancels it.
+	// StartPending Whether a start, resume or restart this sandbox accepted has not
+	// reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
 	StartPending *bool `json:"start_pending,omitempty"`
+
+	// StartTimeoutAt Deadline of the pending start, resume or restart; absent when none is pending.
+	StartTimeoutAt *time.Time `json:"start_timeout_at,omitempty"`
 
 	// StartedAt When the sandbox most recently started.
 	StartedAt *time.Time `json:"started_at,omitempty"`
@@ -7857,6 +7937,11 @@ type SandboxListItem struct {
 
 	// User Default operating-system user.
 	User *string `json:"user,omitempty"`
+
+	// Version Counter that increases with every change to this sandbox. Compare it
+	// with the `version` of a start, resume or restart response to ignore
+	// older reads.
+	Version *int64 `json:"version,omitempty"`
 }
 
 // SandboxListItemGpuType1 defines model for SandboxListItem.GpuType.1.
@@ -8028,6 +8113,27 @@ type SandboxTimeoutLimits struct {
 
 	// MaxSeconds The longest `timeout_seconds` a sandbox may have now, in seconds: the organization's own cap, bounded by the plan maximum.
 	MaxSeconds int64 `json:"max_seconds"`
+}
+
+// SandboxWakeOperation An accepted start, resume or restart of a sandbox: the [`AsyncOperation`]
+// envelope plus the pending wake.
+type SandboxWakeOperation struct {
+	// Id The ID of the sandbox.
+	Id string `json:"id"`
+
+	// StartPending Whether a start, resume or restart this sandbox accepted has not
+	// reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
+	StartPending bool `json:"start_pending"`
+
+	// StartTimeoutAt Deadline of the pending start, resume or restart; absent when none is pending.
+	StartTimeoutAt *time.Time `json:"start_timeout_at,omitempty"`
+
+	// Status The sandbox's lifecycle status at acceptance.
+	Status string `json:"status"`
+
+	// Version The sandbox's version at acceptance. Clients ignore observations of
+	// this sandbox with a lower `version`.
+	Version int64 `json:"version"`
 }
 
 // SearchTotalRelation defines model for SearchTotalRelation.
@@ -8541,6 +8647,13 @@ type SsoConnectionPage struct {
 type SsoSetupLink struct {
 	// Url The setup URL, which expires five minutes after issuance.
 	Url string `json:"url"`
+}
+
+// StartSandboxRequest Options for a sandbox start.
+type StartSandboxRequest struct {
+	// QueueTimeoutSeconds Seconds the start may wait for capacity. Defaults to 86400 (one day);
+	// `-1` uses the maximum. The wait is capped by the deployment.
+	QueueTimeoutSeconds *int64 `json:"queue_timeout_seconds,omitempty"`
 }
 
 // StorageLimits defines model for StorageLimits.
@@ -9069,6 +9182,27 @@ type V2SandboxCreatedWebhook struct {
 	Type WebhookEventType `json:"type"`
 }
 
+// V2SandboxStartTimedOutWebhook The `v2.sandbox.start_timed_out` webhook payload.
+type V2SandboxStartTimedOutWebhook struct {
+	// OccurredAt When the start, resume or restart timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owns the sandbox.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ProjectId The ID of the project that owns the sandbox.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// Sandbox The sandbox, back at rest.
+	Sandbox WebhookSandboxStartTimedOut `json:"sandbox"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.sandbox.start_timed_out`.
+	Type WebhookEventType `json:"type"`
+}
+
 // V2SandboxStatusChangedWebhook The `v2.sandbox.status_changed` webhook payload.
 type V2SandboxStatusChangedWebhook struct {
 	// FromStatus The status before the change.
@@ -9493,6 +9627,20 @@ type WebhookSandbox struct {
 	RegionId string `json:"region_id"`
 
 	// Status The sandbox status.
+	Status SandboxStatus `json:"status"`
+}
+
+// WebhookSandboxStartTimedOut The sandbox of a `v2.sandbox.start_timed_out` webhook: a subset of the
+// `Sandbox` returned by `GET /sandboxes/{sandbox_id}`, with the same field
+// names and values.
+type WebhookSandboxStartTimedOut struct {
+	// Id The sandbox ID.
+	Id string `json:"id"`
+
+	// LastError Why the start, resume or restart ended without running the sandbox.
+	LastError SandboxLastError `json:"last_error"`
+
+	// Status The status the sandbox returned to.
 	Status SandboxStatus `json:"status"`
 }
 
@@ -10356,11 +10504,20 @@ type DeleteSandboxProcessExitActionParams struct {
 	IfMatch string `json:"If-Match"`
 }
 
+// RestartSandboxJSONBody defines parameters for RestartSandbox.
+type RestartSandboxJSONBody = RestartSandboxRequest
+
+// ResumeSandboxJSONBody defines parameters for ResumeSandbox.
+type ResumeSandboxJSONBody = ResumeSandboxRequest
+
 // SetSandboxSecretsParams defines parameters for SetSandboxSecrets.
 type SetSandboxSecretsParams struct {
 	// IfMatch The `ETag` from the last read or update of these secrets
 	IfMatch string `json:"If-Match"`
 }
+
+// StartSandboxJSONBody defines parameters for StartSandbox.
+type StartSandboxJSONBody = StartSandboxRequest
 
 // ListSecretsParams defines parameters for ListSecrets.
 type ListSecretsParams struct {
@@ -10801,11 +10958,20 @@ type CreateSandboxProcessExitActionJSONRequestBody = CreateSandboxProcessExitAct
 // ResizeSandboxJSONRequestBody defines body for ResizeSandbox for application/json ContentType.
 type ResizeSandboxJSONRequestBody = ResizeSandboxRequest
 
+// RestartSandboxJSONRequestBody defines body for RestartSandbox for application/json ContentType.
+type RestartSandboxJSONRequestBody = RestartSandboxJSONBody
+
+// ResumeSandboxJSONRequestBody defines body for ResumeSandbox for application/json ContentType.
+type ResumeSandboxJSONRequestBody = ResumeSandboxJSONBody
+
 // SetSandboxSecretsJSONRequestBody defines body for SetSandboxSecrets for application/json ContentType.
 type SetSandboxSecretsJSONRequestBody = SetSandboxSecretsRequest
 
 // CreateSandboxSnapshotJSONRequestBody defines body for CreateSandboxSnapshot for application/json ContentType.
 type CreateSandboxSnapshotJSONRequestBody = CreateSandboxSnapshotRequest
+
+// StartSandboxJSONRequestBody defines body for StartSandbox for application/json ContentType.
+type StartSandboxJSONRequestBody = StartSandboxJSONBody
 
 // UpdateSecretJSONRequestBody defines body for UpdateSecret for application/json ContentType.
 type UpdateSecretJSONRequestBody = UpdateSecretRequest
@@ -10827,6 +10993,9 @@ type V2ImageStatusChangedJSONRequestBody = V2ImageStatusChangedWebhook
 
 // V2SandboxCreatedJSONRequestBody defines body for V2SandboxCreated for application/json ContentType.
 type V2SandboxCreatedJSONRequestBody = V2SandboxCreatedWebhook
+
+// V2SandboxStartTimedOutJSONRequestBody defines body for V2SandboxStartTimedOut for application/json ContentType.
+type V2SandboxStartTimedOutJSONRequestBody = V2SandboxStartTimedOutWebhook
 
 // V2SandboxStatusChangedJSONRequestBody defines body for V2SandboxStatusChanged for application/json ContentType.
 type V2SandboxStatusChangedJSONRequestBody = V2SandboxStatusChangedWebhook

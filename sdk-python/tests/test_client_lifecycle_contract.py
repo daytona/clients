@@ -328,10 +328,12 @@ async def test_wait_accepts_one_state_or_several_and_validates_its_timeout() -> 
 
 @pytest.mark.anyio
 async def test_client_lifecycle_verbs_take_the_handle_options_and_no_policy_duplicates() -> None:
-    for verb in ("start", "stop", "pause", "resume", "delete"):
+    for verb in ("start", "stop", "pause", "resume", "restart", "delete"):
         client_parameters = list(inspect.signature(getattr(AsyncDaytona, verb)).parameters)[2:]
         handle_parameters = list(inspect.signature(getattr(AsyncSandbox, verb)).parameters)[1:]
-        assert client_parameters == handle_parameters == ["timeout"], verb
+        wake = verb in ("start", "resume", "restart")
+        expected = ["timeout", "queue_timeout_seconds"] if wake else ["timeout"]
+        assert client_parameters == handle_parameters == expected, verb
     for removed in (
         "get_network_policy",
         "update_network_policy",

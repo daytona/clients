@@ -13,6 +13,7 @@ from pydantic import create_model
 from . import _gen
 from ._core import (
     INT32_MAX,
+    INT64_MAX,
     TransportPayload,
     _expect_model_from_dict,
     expect_object,
@@ -148,6 +149,13 @@ def _usage_limit(wire: _gen.api.UsageLimit) -> UsageLimit:
 
 
 def expect_organization_limits(value: TransportPayload) -> OrganizationLimits:
+    queued_reported = True
+    if isinstance(value, dict):
+        sandboxes = value.get("sandboxes")
+        if isinstance(sandboxes, dict) and "queued" not in sandboxes:
+            # A server from before `sandboxes.queued` omits it: read the rest.
+            queued_reported = False
+            value = {**value, "sandboxes": {**sandboxes, "queued": {"limit": None, "usage": 0}}}
     wire = _expect_model_from_dict(
         value,
         _gen.api.OrganizationLimits,
@@ -156,7 +164,9 @@ def expect_organization_limits(value: TransportPayload) -> OrganizationLimits:
     )
     return OrganizationLimits(
         sandboxes=SandboxLimits(
-            concurrent=_usage_limit(wire.sandboxes.concurrent), total=_usage_limit(wire.sandboxes.total)
+            concurrent=_usage_limit(wire.sandboxes.concurrent),
+            total=_usage_limit(wire.sandboxes.total),
+            queued=_usage_limit(wire.sandboxes.queued) if queued_reported else None,
         ),
         image_builds=ImageBuildLimits(concurrent=_usage_limit(wire.image_builds.concurrent)),
         storage=StorageLimits(
@@ -668,6 +678,17 @@ def expect_sandbox_detail(value: TransportPayload) -> Sandbox:
                         "BAD_REQUEST",
                         "SDK",
                     )
+        # The wake fence orders observations by version: one below 0 orders
+        # nothing, and one past the contract's int64 the other SDKs cannot
+        # read (the generated model refuses a non-integer).
+        version = value.get("version")
+        if isinstance(version, int) and not isinstance(version, bool) and not 0 <= version <= INT64_MAX:
+            raise create_error(
+                "sandbox detail response has a version that is not a non-negative integer",
+                400,
+                "BAD_REQUEST",
+                "SDK",
+            )
         gpu_count = value.get("gpu_count")
         if (
             isinstance(gpu_count, int)

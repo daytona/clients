@@ -8752,6 +8752,7 @@ describe('toolbox service request shaping', () => {
     sandboxes: {
       concurrent: { limit: 100, usage: 3 },
       total: { limit: 400, usage: 11 },
+      queued: { limit: null, usage: 0 },
     },
     // Not exposed by the SDK: an unread field it tolerates.
     gpus: { concurrent: { limit: 2, usage: 0 } },
@@ -8770,7 +8771,7 @@ describe('toolbox service request shaping', () => {
   }
 
   const organizationLimits: OrganizationLimits = {
-    sandboxes: { concurrent: { limit: 100, usage: 3 }, total: { limit: 400, usage: 11 } },
+    sandboxes: { concurrent: { limit: 100, usage: 3 }, total: { limit: 400, usage: 11 }, queued: { usage: 0 } },
     sandboxResources: { maxCores: 4, maxMemoryMib: 8192 }, imageBuilds: { concurrent: { usage: 0 } },
     macReservations: { limit: 10, usage: 4 },
     storage: { images: { usage: 4 }, snapshots: { usage: 0 }, volumes: { usage: 1 } },

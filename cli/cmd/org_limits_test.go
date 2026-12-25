@@ -320,7 +320,7 @@ func TestLimitExceededIsClassifiedByBodyCode(t *testing.T) {
 	})
 	f2.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	_, errb, code = run(t, cfgDir(t), nil, "sandbox", "create", "--image", "python:3.12", "--no-wait", "-o", "json", "--api-url", f2.srv.URL, "--api-key", "dtn_k", "--project", testProjP1)
-	if code != cerr.ExitFailure || !has(errb, "retry shortly") {
+	if code != cerr.ExitFailure || !has(errb, "retry in 2s") {
 		t.Fatalf("overloaded 429 stays a retryable failure: %d %s", code, errb)
 	}
 }
