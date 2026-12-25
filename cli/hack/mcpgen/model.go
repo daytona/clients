@@ -8,7 +8,9 @@ import (
 	"fmt"
 )
 
-// Operation describes one reviewed API operation.
+// Operation describes one reviewed API operation. Deprecated marks one the
+// contract deprecates; Replacement is the reviewed operation to call in its
+// place.
 type Operation struct {
 	ID                  string      `json:"operation"`
 	Method              string      `json:"method"`
@@ -19,6 +21,8 @@ type Operation struct {
 	Security            []string    `json:"security"`
 	Class               string      `json:"class"`
 	Policy              string      `json:"policy"`
+	Deprecated          bool        `json:"deprecated,omitempty"`
+	Replacement         string      `json:"replacement,omitempty"`
 	Parameters          []Parameter `json:"parameters,omitempty"`
 	RequestBody         *Schema     `json:"request_body,omitempty"`
 	RequestBodyRequired bool        `json:"request_body_required,omitempty"`

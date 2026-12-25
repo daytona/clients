@@ -3509,40 +3509,6 @@
       }
     },
     {
-      "operation": "get_sandbox_usage",
-      "method": "GET",
-      "path": "/sandboxes/{sandbox_id}/usage",
-      "summary": "Get current sandbox usage",
-      "description": "Deprecated: this endpoint is retired and always answers `410 GONE` for a well-formed sandbox ID. Read a sandbox's resource use from the analytics API instead (its base URL is the `analytics_url` field of `GET /config`), passing a `from` and a `to` RFC 3339 timestamp. `GET /orgs/{org_id}/sandboxes/{sandbox_id}/telemetry/metrics` returns its CPU, memory and disk readings over time where the deployment collects sandbox telemetry, for an organization API key that can read telemetry; `GET /usage/spending/sandboxes/{sandbox_id}` returns its billed usage, for a project API key that can read spending.",
-      "tags": [
-        "usage"
-      ],
-      "security": [
-        "api_key",
-        "platform_token"
-      ],
-      "class": "read",
-      "policy": "read",
-      "parameters": [
-        {
-          "name": "sandbox_id",
-          "in": "path",
-          "description": "The sandbox ID",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "responses": {
-        "401": "a86fe1c6be5c39fb",
-        "403": "a86fe1c6be5c39fb",
-        "404": "a86fe1c6be5c39fb",
-        "410": "a86fe1c6be5c39fb",
-        "429": "a86fe1c6be5c39fb"
-      }
-    },
-    {
       "operation": "get_secret",
       "method": "GET",
       "path": "/secrets/{name}",
@@ -3826,6 +3792,8 @@
       ],
       "class": "read",
       "policy": "read",
+      "deprecated": true,
+      "replacement": "search_images",
       "parameters": [
         {
           "name": "anonymous",
@@ -4155,6 +4123,8 @@
       ],
       "class": "read",
       "policy": "read",
+      "deprecated": true,
+      "replacement": "search_secrets",
       "parameters": [
         {
           "name": "cursor",
@@ -4203,6 +4173,8 @@
       ],
       "class": "read",
       "policy": "read",
+      "deprecated": true,
+      "replacement": "search_snapshots",
       "parameters": [
         {
           "name": "cursor",
@@ -4312,6 +4284,8 @@
       ],
       "class": "read",
       "policy": "read",
+      "deprecated": true,
+      "replacement": "search_volumes",
       "parameters": [
         {
           "name": "cursor",
@@ -6400,6 +6374,7 @@
     "decline_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "delete_sandbox": "Use sandbox_delete.",
     "exchange_token": "Use the dashboard or CLI to exchange credentials without passing them through the model.",
+    "get_sandbox_usage": "This endpoint is retired; sandbox usage is not available through the API tools.",
     "list_sandboxes": "Use sandbox_list.",
     "lookup_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "mint_sandbox_access_token": "Use the sandbox tools; raw credentials are not returned through the API tools.",

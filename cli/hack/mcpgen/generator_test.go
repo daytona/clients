@@ -22,6 +22,7 @@ func fixtureIndex(t *testing.T) (generatedIndex, string) {
 	review.Properties["Fixture.neutral_password"] = "keep"
 	review.Properties["Fixture.reviewed_url"] = "keep"
 	review.Properties["Deep.a.b.c.d.deep_token"] = "redact"
+	review.Replacements["list_old"] = "search_new"
 	data, err := json.Marshal(review)
 	require.NoError(t, err)
 	root := t.TempDir()

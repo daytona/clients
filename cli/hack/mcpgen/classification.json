@@ -51,6 +51,7 @@
     "decline_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "delete_sandbox": "Use sandbox_delete.",
     "exchange_token": "Use the dashboard or CLI to exchange credentials without passing them through the model.",
+    "get_sandbox_usage": "This endpoint is retired; sandbox usage is not available through the API tools.",
     "list_sandboxes": "Use sandbox_list.",
     "lookup_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "mint_sandbox_access_token": "Use the sandbox tools; raw credentials are not returned through the API tools.",
@@ -62,6 +63,12 @@
     "sign_sandbox_access_url": "Use the sandbox tools; credential-returning operations are not available through the API tools.",
     "sign_sandbox_file_url": "Use sandbox_upload_url or sandbox_download_url.",
     "update_secret": "Use the dashboard or CLI to set secret values without passing them through the model."
+  },
+  "replacements": {
+    "list_images": "search_images",
+    "list_secrets": "search_secrets",
+    "list_snapshots": "search_snapshots",
+    "list_volumes": "search_volumes"
   },
   "properties": {
     "BuildLogsUrl.url": "redact",

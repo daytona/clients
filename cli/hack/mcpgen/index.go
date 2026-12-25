@@ -14,10 +14,13 @@ import (
 	"strings"
 )
 
+// classification is the reviewed policy. Replacements names, for a deprecated
+// operation that stays in the index, the operation to call in its place.
 type classification struct {
-	Writes     map[string]string `json:"writes"`
-	Excluded   map[string]string `json:"excluded"`
-	Properties map[string]string `json:"properties"`
+	Writes       map[string]string `json:"writes"`
+	Excluded     map[string]string `json:"excluded"`
+	Replacements map[string]string `json:"replacements"`
+	Properties   map[string]string `json:"properties"`
 }
 
 type generatedIndex struct {
@@ -80,7 +83,8 @@ func (g *generator) index() generatedIndex {
 			op := Operation{
 				ID: raw.ID, Method: method, Path: path, Summary: raw.Summary,
 				Description: raw.Description, Tags: raw.Tags, Security: allowed,
-				Class: "read", Policy: "read", Responses: map[string]*Schema{},
+				Class: "read", Policy: "read", Deprecated: raw.Deprecated,
+				Responses: map[string]*Schema{},
 			}
 			if method != "GET" {
 				op.Class = "write"
@@ -138,7 +142,38 @@ func (g *generator) index() generatedIndex {
 		}
 	}
 	slices.SortFunc(result.Operations, func(a, b Operation) int { return cmp.Compare(a.ID, b.ID) })
+	g.reviewDeprecations(result.Operations)
 	return result
+}
+
+// reviewDeprecations gives each deprecated operation its reviewed
+// replacement. The replacement must be an indexed operation of the same
+// class that is not itself deprecated and that accepts every credential the
+// deprecated one does, so a caller can always use it instead. A deprecated
+// operation with no such replacement stays in the index and is reported.
+func (g *generator) reviewDeprecations(operations []Operation) {
+	indexed := make(map[string]*Operation, len(operations))
+	for i := range operations {
+		indexed[operations[i].ID] = &operations[i]
+	}
+	for i := range operations {
+		op := &operations[i]
+		if !op.Deprecated {
+			continue
+		}
+		name := g.review.Replacements[op.ID]
+		if name == "" {
+			g.unreviewed["operation "+op.ID+": deprecated without a replacement or an exclusion"] = true
+			continue
+		}
+		replacement := indexed[name]
+		if replacement == nil || replacement.Deprecated || replacement.Class != op.Class ||
+			slices.ContainsFunc(op.Security, func(scheme string) bool { return !slices.Contains(replacement.Security, scheme) }) {
+			g.unreviewed["operation "+op.ID+": replacement "+name+" is not a current "+op.Class+" for the same credentials"] = true
+			continue
+		}
+		op.Replacement = name
+	}
 }
 
 func (g *generator) walker(response bool) schemaWalker {

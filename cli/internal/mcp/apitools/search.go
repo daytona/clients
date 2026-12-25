@@ -16,6 +16,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// SearchOperation is one result. Replacement is set on an operation the API
+// is retiring and names the operation to call in its place.
 type SearchOperation struct {
 	Operation           string            `json:"operation"`
 	Method              string            `json:"method"`
@@ -23,6 +25,7 @@ type SearchOperation struct {
 	Summary             string            `json:"summary"`
 	Tool                string            `json:"tool"`
 	Available           bool              `json:"available"`
+	Replacement         string            `json:"replacement,omitempty"`
 	Parameters          []SearchParameter `json:"parameters"`
 	RequestBody         json.RawMessage   `json:"request_body,omitempty"`
 	RequestBodyRequired bool              `json:"request_body_required,omitempty"`
@@ -53,6 +56,29 @@ func (e executor) allowed(op apiindex.Operation) bool {
 	return slices.Contains(op.Security, security)
 }
 
+// replacement names the operation to call in place of a deprecated one, or ""
+// when there is none this credential can call.
+func (e executor) replacement(op apiindex.Operation) string {
+	for _, candidate := range e.operations {
+		if candidate.ID == op.Replacement && e.allowed(candidate) {
+			return candidate.ID
+		}
+	}
+	return ""
+}
+
+// replaced returns the deprecated operations this credential can call that
+// name op as their replacement.
+func (e executor) replaced(op apiindex.Operation) []apiindex.Operation {
+	var result []apiindex.Operation
+	for _, old := range e.operations {
+		if old.Replacement == op.ID && e.allowed(old) {
+			result = append(result, old)
+		}
+	}
+	return result
+}
+
 func (e executor) search(_ context.Context, _ *mcp.CallToolRequest, in SearchInput) (*mcp.CallToolResult, SearchOutput, error) {
 	if n := utf8.RuneCountInString(in.Query); n < 1 || n > 256 || strings.TrimSpace(in.Query) == "" {
 		return failure[SearchOutput](invalid("query must contain 1 to 256 characters"))
@@ -66,23 +92,40 @@ func (e executor) search(_ context.Context, _ *mcp.CallToolRequest, in SearchInp
 	type ranked struct {
 		op    apiindex.Operation
 		score int
+		// size is the name length that orders operations of one score.
+		size int
 	}
+	query := words(in.Query)
 	var matches []ranked
 	for _, op := range e.operations {
-		if e.allowed(op) {
-			if score := rank(op, words(in.Query)); score > 0 {
-				matches = append(matches, ranked{op, score})
+		if !e.allowed(op) {
+			continue
+		}
+		score, size := rank(op, query), len(op.ID)
+		// A replacement answers every query its deprecated operation does,
+		// so it ranks where the better placed of the two would.
+		for _, old := range e.replaced(op) {
+			if s, n := rank(old, query), len(old.ID); s > score || s == score && n < size {
+				score, size = s, n
 			}
+		}
+		if score > 0 {
+			matches = append(matches, ranked{op, score, size})
 		}
 	}
 	sort.Slice(matches, func(i, j int) bool {
 		if matches[i].score != matches[j].score {
 			return matches[i].score > matches[j].score
 		}
-		// On a tie the operation whose name the query covers more of wins:
-		// "list images" is list_images before list_image_builds.
-		if len(matches[i].op.ID) != len(matches[j].op.ID) {
-			return len(matches[i].op.ID) < len(matches[j].op.ID)
+		// A deprecated operation follows the others of its score, so its
+		// replacement comes first: "list images" is search_images.
+		if matches[i].op.Deprecated != matches[j].op.Deprecated {
+			return matches[j].op.Deprecated
+		}
+		// Then the operation whose name the query covers more of wins:
+		// "get image" is get_image before get_image_build_logs_url.
+		if matches[i].size != matches[j].size {
+			return matches[i].size < matches[j].size
 		}
 		return matches[i].op.ID < matches[j].op.ID
 	})
@@ -92,8 +135,8 @@ func (e executor) search(_ context.Context, _ *mcp.CallToolRequest, in SearchInp
 		name := "daytona_api_" + op.Class
 		candidate := SearchOperation{Operation: op.ID, Method: op.Method, Path: op.Path,
 			Summary: op.Summary, Tool: name, Available: op.Class == "read" || e.deps.WritesEnabled(),
-			RequestBodyRequired: op.RequestBodyRequired,
-			Parameters:          []SearchParameter{}}
+			Replacement: e.replacement(op), RequestBodyRequired: op.RequestBodyRequired,
+			Parameters: []SearchParameter{}}
 		if op.RequestBody != nil {
 			var err error
 			candidate.RequestBody, err = renderSchema(op.RequestBody)

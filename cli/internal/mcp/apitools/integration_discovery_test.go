@@ -14,7 +14,7 @@ func TestRuntimeSearchRanksIntentFirst(t *testing.T) {
 	for _, tc := range []struct{ query, operation string }{
 		{"extend a sandbox's lifetime", "update_sandbox_lifecycle_policy"},
 		{"make a port public", "set_sandbox_port"},
-		{"list images", "list_images"},
+		{"list images", "search_images"},
 		{"mount a volume", "create_sandbox"},
 	} {
 		t.Run(tc.operation, func(t *testing.T) {
@@ -115,6 +115,7 @@ func TestRuntimeSearchMarksUnavailableWrite(t *testing.T) {
 func TestRuntimeRefusesExcludedOperationsBeforeDependencies(t *testing.T) {
 	for _, tc := range []struct{ operation, pointer string }{
 		{"delete_sandbox", "sandbox_delete"},
+		{"get_sandbox_usage", "retired"},
 		{"list_sandboxes", "sandbox_list"},
 		{"search_sandboxes", "sandbox_list"},
 		{"create_reservation", "daytona reservation create"},
