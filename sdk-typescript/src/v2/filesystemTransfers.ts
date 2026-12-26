@@ -144,6 +144,12 @@ function contentLength(headers: Headers): number | undefined {
 }
 
 function declaredContentLength(headers: Headers): number | undefined {
+  // Fetch decodes compressed responses and validates HTTP framing itself.
+  // The encoded Content-Length cannot describe decoded file progress.
+  const encoding = headers.get('content-encoding')
+  if (encoding?.split(',').some((value) => !['', 'identity'].includes(value.trim().toLowerCase()))) {
+    return undefined
+  }
   const transferEncoding = headers.get('transfer-encoding')
   if (transferEncoding?.split(',').some((value) => value.trim().toLowerCase() === 'chunked')) {
     return undefined

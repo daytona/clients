@@ -541,8 +541,8 @@ class AsyncFileSystemService:
         before any request; any other link is replaced by the downloaded
         file, which takes the permissions of the link's target when that is a
         file. ``on_progress(bytes,
-        total)`` reports progress (``total`` from ``Content-Length`` when the
-        sandbox sends it); ``cancel`` is any object with ``is_set()`` and
+        total)`` reports decoded file bytes (``total`` from ``Content-Length``
+        when known and not compressed); ``cancel`` is any object with ``is_set()`` and
         raises ``TransferCancelledError``: a ``threading.Event`` stops a
         stalled transfer as soon as it is set, from any thread (on CPython
         3.10 to 3.15; elsewhere, and for subclasses, within 50 ms). Any other
@@ -563,7 +563,7 @@ class AsyncFileSystemService:
             stream = await watch.run(
                 self._transport.open_stream(file_download_spec(remote_path, timeout=None)),
             )
-            total_bytes = _content_length(stream.headers)
+            total_bytes = _decoded_content_length(stream.headers)
             try:
                 temporary_path, handle = _open_download_staging_file(destination_path)
                 with handle:
@@ -1276,7 +1276,12 @@ def _download_destination_mode(destination: Path) -> int | None:
     return stat.S_IMODE(destination_stat.st_mode) & 0o777
 
 
-def _content_length(headers: Mapping[str, str]) -> int | None:
+def _decoded_content_length(headers: Mapping[str, str]) -> int | None:
+    # The transport checks HTTP framing and decodes compressed bodies. The
+    # encoded Content-Length is not the number of bytes written to disk.
+    encoding = headers.get("Content-Encoding") or headers.get("content-encoding", "")
+    if any(token.strip().lower() not in ("", "identity") for token in encoding.split(",")):
+        return None
     raw = headers.get("Content-Length")
     if raw is None:
         raw = headers.get("content-length")
