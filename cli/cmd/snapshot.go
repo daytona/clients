@@ -89,14 +89,22 @@ func newSnapshotListCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List snapshots",
-		Long:  "List snapshots.\nExamples:\n  daytona snapshot list --limit 20\n  daytona snapshot list --sandbox <sandbox-id>",
+		Long:  "List snapshots.\nExamples:\n  daytona snapshot list --limit 20\n  daytona snapshot list --sandbox <sandbox-id>\n  daytona snapshot list --region us",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			a := FromContext(cmd.Context())
 			if cmd.Flags().Changed("sandbox") && strings.TrimSpace(sandboxID) == "" {
 				return cerr.Usage("--sandbox is empty").WithHint("pass a sandbox id, or omit --sandbox")
 			}
+			regionTokens, err := parseSnapshotRegions(a.Globals.Region)
+			if err != nil {
+				return err
+			}
 			client, _, err := a.WorkloadClient(cmd.Context(), pickProject(a))
+			if err != nil {
+				return err
+			}
+			regionIDs, err := resolveSnapshotRegions(cmd.Context(), client, regionTokens)
 			if err != nil {
 				return err
 			}
@@ -109,10 +117,16 @@ func newSnapshotListCommand() *cobra.Command {
 				if id := strings.TrimSpace(sandboxID); id != "" {
 					q.Set("sandbox_id", id)
 				}
+				if regionIDs != "" {
+					q.Set("region_ids", regionIDs)
+				}
 				return q
 			}
 			probe := &searchProbe{}
 			fetch := func(ctx context.Context, cursor string) (output.List[api.Raw[gen.SnapshotListItem]], error) {
+				if regionIDs != "" {
+					return getRawList[gen.SnapshotListItem](ctx, client, "/snapshots/search", query(cursor), "snapshots")
+				}
 				// A deployment with search serves the list from it.
 				if list, served, err := getRawSearchPage[gen.SnapshotListItem](ctx, probe, client, "/snapshots/search", query(cursor), "snapshots"); served {
 					return list, err
@@ -138,9 +152,50 @@ func newSnapshotListCommand() *cobra.Command {
 		},
 	}
 	addPageFlags(cmd, &flags)
+	addRegionFlag(cmd, "filter by snapshot home region (comma-separated for multiple; a broader region such as earth matches every region inside it); requires search")
 	cmd.Flags().StringVar(&name, "name", "", "filter by exact snapshot name (an explicit empty name is sent as name=, as the Python and TypeScript SDKs send it)")
 	cmd.Flags().StringVar(&sandboxID, "sandbox", "", "filter by source sandbox id")
 	return cmd
+}
+
+func parseSnapshotRegions(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	tokens := make([]string, 0, len(parts))
+	for _, part := range parts {
+		token := strings.TrimSpace(part)
+		if token == "" {
+			return nil, cerr.Usage("--region contains an empty region")
+		}
+		tokens = append(tokens, token)
+	}
+	return tokens, nil
+}
+
+func resolveSnapshotRegions(ctx context.Context, client *api.Client, tokens []string) (string, error) {
+	if len(tokens) == 0 {
+		return "", nil
+	}
+	cat, err := workload.NewCatalogCache().Fetch(ctx, client)
+	if err != nil {
+		return "", err
+	}
+	ids := make([]string, 0, len(tokens))
+	seen := make(map[string]struct{}, len(tokens))
+	for _, token := range tokens {
+		selected := cat.Find(token)
+		if selected == nil {
+			return "", cerr.Usage("unknown region %q", token).WithHint("`daytona region list` shows the regions")
+		}
+		if _, dup := seen[selected.Id]; dup {
+			continue
+		}
+		seen[selected.Id] = struct{}{}
+		ids = append(ids, selected.Id)
+	}
+	return strings.Join(ids, ","), nil
 }
 
 func newSnapshotGetCommand() *cobra.Command {

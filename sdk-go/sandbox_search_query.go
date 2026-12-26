@@ -93,17 +93,22 @@ func searchSequences(query url.Values, options SearchSandboxesOptions) error {
 		}
 		query.Set("class", strings.Join(values, ","))
 	}
-	if options.Regions != nil {
-		if len(options.Regions) == 0 {
-			return badRequest("regions must name at least one value")
-		}
-		for _, value := range options.Regions {
-			if value == "" || strings.Contains(value, ",") || !utf8.ValidString(value) {
-				return badRequest("regions entries must be non-empty strings without commas")
-			}
-		}
-		query.Set("region_ids", strings.Join(options.Regions, ","))
+	return regionQueryValues(query, options.Regions)
+}
+
+func regionQueryValues(query url.Values, regions []string) error {
+	if regions == nil {
+		return nil
 	}
+	if len(regions) == 0 {
+		return badRequest("regions must name at least one value")
+	}
+	for _, value := range regions {
+		if value == "" || strings.Contains(value, ",") || !utf8.ValidString(value) {
+			return badRequest("regions entries must be non-empty strings without commas")
+		}
+	}
+	query.Set("region_ids", strings.Join(regions, ","))
 	return nil
 }
 

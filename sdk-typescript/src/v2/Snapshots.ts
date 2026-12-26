@@ -7,7 +7,8 @@ import { optionalQueryText, pageParams } from './pageParams.js'
 import { pathSegment } from './pathSegment.js'
 import { frozenPage } from './frozen.js'
 import { listPage } from './listPage.js'
-import { SearchProbe, refuseSearchName, searchOrList } from './searchFirst.js'
+import { regionIdsParam } from './clientSearch.js'
+import { SearchProbe, refuseSearchName, searchOnly, searchOrList } from './searchFirst.js'
 import type { AxiosInstance } from 'axios'
 import { credentialSafeDiagnostics } from '../diagnostics.js'
 import { Snapshot } from './Image.js'
@@ -29,9 +30,16 @@ export interface ListSnapshotsOptions {
   readonly limit?: number
   readonly name?: string
   readonly sandboxId?: string
+  /**
+   * Filter snapshots by home region (`regionId`). Accepts a single region ID
+   * or a list of region IDs (any-of). Broader regions (such as `us` or
+   * `earth`) expand server-side to all regions inside them. Requires search
+   * (`GET /snapshots/search`); never falls back to `GET /snapshots`.
+   */
+  readonly region?: string | readonly string[]
 }
 
-const LIST_SNAPSHOTS_OPTION_KEYS = optionKeys<ListSnapshotsOptions>()({ cursor: true, limit: true, name: true, sandboxId: true })
+const LIST_SNAPSHOTS_OPTION_KEYS = optionKeys<ListSnapshotsOptions>()({ cursor: true, limit: true, name: true, sandboxId: true, region: true })
 
 export class SnapshotsService {
   private readonly searchProbe = new SearchProbe()
@@ -49,23 +57,33 @@ export class SnapshotsService {
    * List snapshots, one page. Reads `GET /snapshots/search` (every region,
    * eventually consistent: a snapshot you just captured may be missing until
    * the index catches up; `get()` reads it at once) and, on a deployment without
-   * search, `GET /snapshots`.
+   * search, `GET /snapshots` (unless `region` is set, which requires search).
    */
   public async list(options: ListSnapshotsOptions = {}): Promise<ListResult<Snapshot>> {
     options = snapshotOptions('ListSnapshotsOptions', options, LIST_SNAPSHOTS_OPTION_KEYS) ?? {}
-    const params = { ...pageParams(options.cursor, options.limit), name: optionalQueryText(options.name, 'name'), sandbox_id: optionalQueryText(options.sandboxId, 'sandboxId') }
-    const data = await searchOrList<api.SnapshotSearchPage | api.ListSnapshotsResponse>(
-      () => this.http.get<api.SnapshotSearchPage>('/snapshots/search', { params }).then((response) => response.data),
-      () => this.http.get<api.ListSnapshotsResponse>('/snapshots', { params }).then((response) => response.data),
-      this.searchProbe,
-    )
+    const pageQuery = pageParams(options.cursor, options.limit)
+    const name = optionalQueryText(options.name, 'name')
+    const sandboxId = optionalQueryText(options.sandboxId, 'sandboxId')
+    const regionIds = regionIdsParam(options.region)
+    const params = regionIds === undefined
+      ? { ...pageQuery, name, sandbox_id: sandboxId }
+      : { ...pageQuery, name, sandbox_id: sandboxId, region_ids: regionIds }
+    const search = () => this.http.get<api.SnapshotSearchPage>('/snapshots/search', { params }).then((response) => response.data)
+    const data = regionIds !== undefined
+      ? await searchOnly(search, this.searchProbe)
+      : await searchOrList<api.SnapshotSearchPage | api.ListSnapshotsResponse>(
+          search,
+          () => this.http.get<api.ListSnapshotsResponse>('/snapshots', { params }).then((response) => response.data),
+          this.searchProbe,
+        )
     const page = listPage<api.Snapshot>(data, 'snapshots', 'snapshot list')
     return frozenPage({ items: page.items.map((snapshot) => new Snapshot(INTERNAL, snapshot)), nextCursor: page.nextCursor })
   }
 
   public async *iter(options: ListSnapshotsOptions = {}): AsyncIterable<Snapshot> {
     options = snapshotOptions('ListSnapshotsOptions', options, LIST_SNAPSHOTS_OPTION_KEYS) ?? {}
-    yield* iterPages((cursor) => this.list({ ...options, cursor }), options.cursor)
+    const base = Array.isArray(options.region) ? { ...options, region: [...options.region] } : options
+    yield* iterPages((cursor) => this.list({ ...base, cursor }), options.cursor ?? undefined)
   }
 
   /**

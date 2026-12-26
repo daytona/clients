@@ -7,6 +7,7 @@ import (
 	"context"
 	"iter"
 	"net/http"
+	"slices"
 )
 
 // Snapshots manages saved sandbox memory and disk. Obtain it with
@@ -26,10 +27,18 @@ type ListSnapshotsOptions struct {
 	Name string
 	// SandboxID filters by the captured sandbox.
 	SandboxID string
+	// Regions filters by snapshot home region (region_id). Values combine with
+	// OR, and broader regions (such as "us" or "earth") expand server-side to
+	// their child regions. A nil slice omits the filter; a non-nil empty slice
+	// or an entry that is empty, contains a comma, or is invalid UTF-8 returns
+	// ErrBadRequest. Filtering by region requires snapshot search and never
+	// falls back to GET /snapshots.
+	Regions []string
 }
 
 // List returns one page of snapshot values, preferring eventually consistent
-// search and falling back only on 404 or SEARCH_NOT_CONFIGURED.
+// search and falling back only on 404 or SEARCH_NOT_CONFIGURED. When Regions is
+// set, List requires search and never falls back to GET /snapshots.
 func (s *Snapshots) List(ctx context.Context, opts *ListSnapshotsOptions) (*Page[Snapshot], error) {
 	options := ListSnapshotsOptions{}
 	if opts != nil {
@@ -42,8 +51,23 @@ func (s *Snapshots) List(ctx context.Context, opts *ListSnapshotsOptions) (*Page
 	if err = artifactFilters(query, options.Name, options.SandboxID); err != nil {
 		return nil, err
 	}
-	reader := artifactListReader{s.client, "/snapshots", &s.client.snapshotSearchFallback}
-	raw, err := reader.read(ctx, query)
+	if err = regionQueryValues(query, options.Regions); err != nil {
+		return nil, err
+	}
+	var raw JSONValue
+	if options.Regions != nil {
+		err = s.client.api().do(ctx, apiRequest{
+			Method: http.MethodGet, Path: "/snapshots/search", Query: query, Result: &raw,
+		})
+		if err == nil {
+			s.client.snapshotSearchFallback.Store(false)
+		} else if isSearchNotServed(err) {
+			s.client.snapshotSearchFallback.Store(true)
+		}
+	} else {
+		reader := artifactListReader{s.client, "/snapshots", &s.client.snapshotSearchFallback}
+		raw, err = reader.read(ctx, query)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +86,7 @@ func (s *Snapshots) ListAll(ctx context.Context, opts *ListSnapshotsOptions) ite
 	options := ListSnapshotsOptions{}
 	if opts != nil {
 		options = *opts
+		options.Regions = slices.Clone(opts.Regions)
 	}
 	return paginate(ctx, options.Cursor, func(ctx context.Context, cursor string) (*Page[Snapshot], error) {
 		pageOptions := options

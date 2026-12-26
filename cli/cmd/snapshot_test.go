@@ -109,3 +109,105 @@ func TestSnapshotCommands_routeAndRenderJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestSnapshotList_regionFlag(t *testing.T) {
+	regions := `{"regions":[{"id":"earth","name":"Earth","available":false,"parent_region_ids":[]},{"id":"us","name":"US","available":true,"parent_region_ids":["earth"]},{"id":"eu","name":"EU","available":true,"parent_region_ids":["earth"]}],"default_region_id":null}`
+	page := withSearchTotals(t, snapshotPageFixture("33333333-3333-3333-3333-333333333333"))
+
+	t.Run("single region resolves via catalog and sends region_ids", func(t *testing.T) {
+		stdout, _, err := runCLI(t, []string{"snapshot", "list", "--region", "us"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+			{method: http.MethodGet, path: "/snapshots/search", query: "limit=100&region_ids=us", status: 200, response: page},
+		})
+		require.NoError(t, err)
+		require.Len(t, requireJSONStdout(t, stdout)["items"], 1)
+	})
+
+	t.Run("case-insensitive canonicalization", func(t *testing.T) {
+		stdout, _, err := runCLI(t, []string{"snapshot", "list", "--region", "US"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+			{method: http.MethodGet, path: "/snapshots/search", query: "limit=100&region_ids=us", status: 200, response: page},
+		})
+		require.NoError(t, err)
+		require.Len(t, requireJSONStdout(t, stdout)["items"], 1)
+	})
+
+	t.Run("comma-separated multiple regions", func(t *testing.T) {
+		stdout, _, err := runCLI(t, []string{"snapshot", "list", "--region", "us,eu"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+			{method: http.MethodGet, path: "/snapshots/search", query: "limit=100&region_ids=us,eu", status: 200, response: page},
+		})
+		require.NoError(t, err)
+		require.Len(t, requireJSONStdout(t, stdout)["items"], 1)
+	})
+
+	t.Run("comma-separated regions trim whitespace and canonicalize", func(t *testing.T) {
+		stdout, _, err := runCLI(t, []string{"snapshot", "list", "--region", " US , eu "}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+			{method: http.MethodGet, path: "/snapshots/search", query: "limit=100&region_ids=us,eu", status: 200, response: page},
+		})
+		require.NoError(t, err)
+		require.Len(t, requireJSONStdout(t, stdout)["items"], 1)
+	})
+
+	t.Run("duplicate regions are deduplicated preserving order", func(t *testing.T) {
+		stdout, _, err := runCLI(t, []string{"snapshot", "list", "--region", "US,eu,us"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+			{method: http.MethodGet, path: "/snapshots/search", query: "limit=100&region_ids=us,eu", status: 200, response: page},
+		})
+		require.NoError(t, err)
+		require.Len(t, requireJSONStdout(t, stdout)["items"], 1)
+	})
+
+	t.Run("broader parent region with available false is accepted", func(t *testing.T) {
+		stdout, _, err := runCLI(t, []string{"snapshot", "list", "--region", "earth"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+			{method: http.MethodGet, path: "/snapshots/search", query: "limit=100&region_ids=earth", status: 200, response: page},
+		})
+		require.NoError(t, err)
+		require.Len(t, requireJSONStdout(t, stdout)["items"], 1)
+	})
+
+	t.Run("region combined with name and sandbox filters", func(t *testing.T) {
+		stdout, _, err := runCLI(t, []string{"snapshot", "list", "--region", "us", "--name", "base", "--sandbox", "sbx-1"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+			{method: http.MethodGet, path: "/snapshots/search", query: "limit=100&name=base&region_ids=us&sandbox_id=sbx-1", status: 200, response: page},
+		})
+		require.NoError(t, err)
+		require.Len(t, requireJSONStdout(t, stdout)["items"], 1)
+	})
+
+	t.Run("catalog fetch error propagates before searching", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"snapshot", "list", "--region", "us"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 503, response: `{"error":{"code":"UNAVAILABLE","message":"regions down"}}`},
+		})
+		require.Error(t, err)
+	})
+
+	t.Run("pre-command --region flag", func(t *testing.T) {
+		stdout, _, err := runCLI(t, []string{"--region", "us", "snapshot", "list"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+			{method: http.MethodGet, path: "/snapshots/search", query: "limit=100&region_ids=us", status: 200, response: page},
+		})
+		require.NoError(t, err)
+		require.Len(t, requireJSONStdout(t, stdout)["items"], 1)
+	})
+
+	t.Run("unknown region exits 2 before searching", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"snapshot", "list", "--region", "nowhere"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+		})
+		require.Error(t, err)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+		require.Contains(t, err.Error(), `unknown region "nowhere"`)
+	})
+
+	for _, raw := range []string{"us,", ",eu", "us,,eu", "us, ,eu"} {
+		t.Run("malformed comma list "+raw+" exits 2 with zero HTTP calls", func(t *testing.T) {
+			_, _, err := runCLI(t, []string{"snapshot", "list", "--region", raw}, nil)
+			require.Error(t, err)
+			require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+			require.Contains(t, err.Error(), "--region contains an empty region")
+		})
+	}
+}
