@@ -13,7 +13,7 @@ import type * as api from './gen/api-types.js'
 /** A Linux desktop environment; `'unknown'` is one this SDK does not know (see `DesktopSettings.rawEnvironment`). */
 export type DesktopEnvironment = (typeof DESKTOP_ENVIRONMENTS)[number] | 'unknown'
 
-/** Desktop dimensions in pixels. Supported sizes: 1024x768, 1280x720, 1920x1080. */
+/** Desktop dimensions in pixels. Supported sizes depend on the sandbox class. */
 export interface DesktopResolution {
   readonly width: number
   readonly height: number
@@ -35,8 +35,8 @@ export interface DesktopResolution {
  * `FEATURE_NOT_ENABLED`). The server rejects with `BadRequestError` (400) an
  * unsupported environment or resolution, and limits below the desktop's
  * floor: `resources.cpuMax` / `resources.memoryMaxMib` (or their defaults) of at
- * least 1 core and 2048 MiB for XFCE, 2 cores and 8192 MiB for GNOME. Snapshot,
- * macOS and fork creates take no desktop.
+ * least 1 core and 2048 MiB for XFCE, 2 cores and 8192 MiB for GNOME. Snapshot
+ * and fork creates take no desktop. For macOS use `MacosDesktopConfig`.
  *
  * These are create-time settings. Computer use has its own vocabulary for the
  * running desktop: `ComputerUseResolution` and `ComputerUseDesktopEnvironment`,
@@ -46,6 +46,11 @@ export interface DesktopResolution {
  */
 export interface DesktopConfig {
   readonly environment?: Exclude<DesktopEnvironment, 'unknown'> | null
+  readonly resolution?: DesktopResolution | null
+}
+
+/** macOS desktop size in pixels: 1280x800 (default), 1600x900 or 1920x1080. */
+export interface MacosDesktopConfig {
   readonly resolution?: DesktopResolution | null
 }
 
@@ -76,6 +81,7 @@ export interface DesktopBody {
 
 const INT32_MAX = 2_147_483_647
 const DESKTOP_KEYS = optionKeys<DesktopConfig>()({ environment: true, resolution: true })
+const MACOS_DESKTOP_KEYS = optionKeys<MacosDesktopConfig>()({ resolution: true })
 const RESOLUTION_KEYS = optionKeys<DesktopResolution>()({ width: true, height: true })
 const DESKTOP_FIELDS = {
   environment: 'string', resolution: nested({ width: 'int32', height: 'int32' }),
@@ -100,22 +106,31 @@ export function desktopBody(options: DesktopConfig | null | undefined): DesktopB
     if (hasLoneSurrogate(environment)) throw badRequest('desktop.environment must not contain a lone surrogate')
     body.environment = environment
   }
-  const resolution: unknown = Reflect.get(options, 'resolution')
-  if (resolution !== undefined && resolution !== null) {
-    // SAFETY: assertKnownOptions refuses anything that is not an options object.
-    assertKnownOptions('DesktopResolution', resolution as DesktopResolution, RESOLUTION_KEYS)
-    // The contract requires both axes.
-    const size = { width: 0, height: 0 }
-    for (const axis of ['width', 'height'] as const) {
-      const value: unknown = Reflect.get(resolution, axis)
-      if (typeof value !== 'number' || !Number.isInteger(value)) throw badRequest(`desktop.resolution.${axis} must be an integer`)
-      // The contract's non-negative int32; supported sizes are the server's call.
-      if (value < 0 || value > INT32_MAX) throw badRequest(`desktop.resolution.${axis} must be a non-negative 32-bit integer`)
-      size[axis] = value
-    }
-    body.resolution = Object.freeze(size)
-  }
+  const resolution = options.resolution
+  if (resolution !== undefined && resolution !== null) body.resolution = resolutionBody(resolution, 0)
   return Object.freeze(body)
+}
+
+/** @internal macOS accepts a resolution but no Linux desktop environment. */
+export function macosDesktopBody(options: MacosDesktopConfig | null | undefined): Pick<DesktopBody, 'resolution'> | undefined {
+  if (options === undefined || options === null) return undefined
+  assertKnownOptions('MacosDesktopConfig', options, MACOS_DESKTOP_KEYS)
+  const resolution = options.resolution
+  return Object.freeze(resolution === undefined || resolution === null ? {} : { resolution: resolutionBody(resolution, 1) })
+}
+
+function resolutionBody(resolution: DesktopResolution, minimum: 0 | 1): DesktopResolution {
+  assertKnownOptions('DesktopResolution', resolution, RESOLUTION_KEYS)
+  const size = { width: 0, height: 0 }
+  for (const axis of ['width', 'height'] as const) {
+    const value: unknown = resolution[axis]
+    if (typeof value !== 'number' || !Number.isInteger(value)) throw badRequest(`desktop.resolution.${axis} must be an integer`)
+    if (value < minimum || value > INT32_MAX) {
+      throw badRequest(`desktop.resolution.${axis} must be a ${minimum === 1 ? 'positive' : 'non-negative'} 32-bit integer`)
+    }
+    size[axis] = value
+  }
+  return Object.freeze(size)
 }
 
 /** @internal */

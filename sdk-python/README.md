@@ -1345,6 +1345,11 @@ they raise `ForbiddenError` (403).
 A macOS sandbox runs on a dedicated Mac reserved by your organization. Create
 one with `d.v2.create_macos(image, ...)` (`POST /sandboxes/macos`);
 `create()` makes Linux sandboxes.
+
+Set `desktop={"resolution": {"width": 1920, "height": 1080}}` on `create_macos`
+to choose the desktop size in pixels: 1280×800 (default), 1600×900 or 1920×1080.
+The size applies to screenshots, recordings and mouse coordinates too.
+
 `image` is a macOS image name
 such as `base-macos`. `resources=MacosResources(cpu=, memory_mib=, disk_mib=)` sizes
 the sandbox: `cpu` is an integer number of physical cores (at least 4),

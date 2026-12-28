@@ -151,6 +151,7 @@ func TestReservationsReadMacSoftware(t *testing.T) {
 	known := []string{
 		"network_policy", "outbound_proxy", "outbound_proxy_credentials", "outbound_proxy_identity",
 		"passthrough_domains", "identity_tokens", "identity_fetch", "ca_certificates",
+		"desktop_resolution",
 	}
 	features := make([]MacReservationFeature, len(known))
 	for i, value := range known {

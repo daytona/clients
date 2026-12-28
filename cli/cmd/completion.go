@@ -40,6 +40,7 @@ var flagValueCompletions = []flagValueCompletion{
 	{paths: []string{"daytona sandbox wait"}, flag: "for", values: []string{"running", "stopped", "paused", "deleted", "started", "destroyed"}},
 	{paths: []string{"daytona sandbox create", "daytona sandbox create-from-snapshot", "daytona sandbox update"}, flag: "on-idle-timeout", values: linuxTimeoutActions},
 	{paths: []string{"daytona sandbox create", "daytona sandbox create-from-snapshot", "daytona sandbox update"}, flag: "on-lifecycle-timeout", values: linuxTimeoutActions},
+	{paths: []string{"daytona sandbox create-macos"}, flag: "desktop-resolution", values: macosDesktopResolutions},
 	{paths: []string{"daytona sandbox create-macos"}, flag: "on-idle-timeout", values: []string{"delete", "stop"}},
 	{paths: []string{"daytona sandbox create-macos"}, flag: "on-lifecycle-timeout", values: []string{"delete", "stop"}},
 	{paths: []string{"daytona sandbox create-gpu"}, flag: "on-idle-timeout", values: []string{"delete"}},

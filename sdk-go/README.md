@@ -129,6 +129,11 @@ desktop, and on a `Create` or `Fork` handle until it is read (`Refresh`), since
 those responses have no such field. A wait's batched read omits it and keeps
 the value the handle has.
 
+For macOS, set `CreateMacOSOptions.Desktop` to
+`&daytona.MacOSDesktopConfig{Resolution: &daytona.DesktopResolution{Width: 1920, Height: 1080}}`.
+Choose 1280×800 (default), 1600×900 or 1920×1080. The size applies to
+screenshots, recordings and mouse coordinates too.
+
 ## Nested virtualization
 
 `CreateOptions.KVM` (also through `CreateFromBuildOptions.CreateOptions`)

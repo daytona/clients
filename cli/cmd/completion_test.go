@@ -51,6 +51,7 @@ func TestCompletionOffersFlagValues(t *testing.T) {
 		{[]string{"image", "list", "--platform", ""}, []string{"true", "false", "any"}},
 		{[]string{"sandbox", "process", "list", "sbx", "--kind", ""}, []string{"exec", "pty", "code", "session"}},
 		{[]string{"registry", "set", "r.example", "--kind", "ecr"}, []string{"ecr", "ecr_role"}},
+		{[]string{"sandbox", "create-macos", "--desktop-resolution", ""}, []string{"1280x800", "1600x900", "1920x1080"}},
 		{[]string{"sandbox", "create-macos", "--on-idle-timeout", ""}, []string{"delete", "stop"}},
 		{[]string{"sandbox", "create", "--on-idle-timeout", ""}, []string{"delete", "stop", "pause"}},
 		{[]string{"sandbox", "create-gpu", "cuda", "--on-lifecycle-timeout", ""}, []string{"delete"}},

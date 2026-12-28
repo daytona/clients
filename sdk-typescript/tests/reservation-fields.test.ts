@@ -208,9 +208,12 @@ describe('reservation wire-to-public fields', () => {
   }) })).get(wire.id)
 
   it('keeps the name and position of a Mac feature this release does not know', async () => {
-    const { software } = await getWithSoftware({ features: ['future_option', 'ca_certificates'] })
+    const { software } = await getWithSoftware({ features: ['future_option', 'ca_certificates', 'desktop_resolution'] })
     // version, build_sha and built_at are omitted: each reads undefined.
-    expect(software).toEqual({ features: ['unknown', 'ca_certificates'], rawFeatures: ['future_option', 'ca_certificates'] })
+    expect(software).toEqual({
+      features: ['unknown', 'ca_certificates', 'desktop_resolution'],
+      rawFeatures: ['future_option', 'ca_certificates', 'desktop_resolution'],
+    })
   })
 
   it('reads null software details and no features, frozen', async () => {
