@@ -125,7 +125,7 @@ func TestSecretAndVolumeDelete_searchIsRefusedBeforeConfirmation(t *testing.T) {
 }
 
 func TestSecretAndVolumeLists_searchFirstFallbacks(t *testing.T) {
-	secret := `{"name":"TOKEN","allowed_domains":["example.com"],"created_at":"2026-09-01T00:00:00Z","updated_at":"2026-09-01T00:00:00Z","cursor":"sc"}`
+	secret := `{"name":"TOKEN","kind":"value","allowed_domains":["example.com"],"created_at":"2026-09-01T00:00:00Z","updated_at":"2026-09-01T00:00:00Z","cursor":"sc"}`
 	volume := diskVolumeSearchFixture("vol_1")
 	for _, tc := range []struct {
 		name  string
@@ -217,7 +217,7 @@ func TestSecretAndVolume_searchNameIsRefusedBeforeARequest(t *testing.T) {
 
 func TestSecretAndVolume_anUppercaseSearchNameIsSent(t *testing.T) {
 	// Given secrets and volumes named SEARCH: only the exact lowercase name is reserved.
-	secret := map[string]any{"name": "SEARCH", "allowed_domains": []any{"*"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
+	secret := map[string]any{"name": "SEARCH", "kind": "value", "allowed_domains": []any{"*"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
 	volume := map[string]any{"id": "vol_1", "name": "SEARCH", "type": "disk", "status": "ready", "size_gib": 10, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
 	for _, tc := range []struct {
 		args   []string

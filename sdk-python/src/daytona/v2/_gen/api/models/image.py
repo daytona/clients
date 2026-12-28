@@ -43,7 +43,7 @@ class Image(BaseModel):
     anonymous: StrictBool = Field(description="Whether the image has no permanent name.")
     base_image: Optional[StrictStr] = Field(default=None, description="The base image reference of the final stage of the Dockerfile, as written in its `FROM`, with any global `ARG` default substituted. Null for an image that was not built from a Dockerfile, for a Dockerfile image built before this field existed, and for a base reference that the API does not store.")
     billed_bytes: Optional[StrictInt] = Field(default=None, description="The storage size the image is billed at, in bytes: its own recorded size plus, for an image captured from a sandbox (`origin` is `capture`), the measured data of the captured disk it boots from. A missing part counts as 0, and the sum saturates at the largest 64-bit value. Null when neither part is recorded; `bytes` can still show a size then, summed from the image's layers, which is not billed. This is the size an image is charged at, not whether it is charged: for example, platform images, images that are not `ready`, and images in a region your organization runs are not charged.")
-    build_started_at: Optional[datetime] = Field(default=None, description="When a builder started the build; null before.")
+    build_started_at: Optional[datetime] = Field(default=None, description="When a builder started the image's current build attempt; null before, and when the image was moved to a build already under way.")
     bytes: Optional[StrictInt] = Field(default=None, description="The image size in bytes, or null until the build completes.")
     var_class: StrictStr = Field(description="The sandbox class supported by the image.", alias="class")
     created_at: datetime = Field(description="When the image was created.")
@@ -62,7 +62,7 @@ class Image(BaseModel):
     name: Optional[StrictStr] = Field(default=None, description="The image name, or null for an anonymous image.")
     origin: StrictStr = Field(description="How the image was created.")
     platform: StrictBool = Field(description="Whether the platform publishes this image for every project. A project's own image with the same name takes precedence for that project, and platform images cannot be renamed, converted, or deleted.")
-    queue_wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds the build waited for a builder; null before it started.")
+    queue_wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds the current build attempt waited for a builder; null when `build_started_at` is.")
     region_id: StrictStr = Field(description="The home region.")
     region_ids: List[StrictStr] = Field(description="Every region where the image is available.")
     retention: ImageRetention

@@ -18,7 +18,7 @@ import (
 func TestSecretSet_updatesInPlaceWithoutARead(t *testing.T) {
 	api := newFakeAPI(t)
 	api.on("PATCH", "/secrets/API_KEY", 200, map[string]any{
-		"name": "API_KEY", "allowed_domains": []string{"example.com", "*.corp.test"}, "description": "existing", "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
+		"name": "API_KEY", "kind": "value", "allowed_domains": []string{"example.com", "*.corp.test"}, "description": "existing", "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
 	})
 
 	stdout, stderr, code := runMgmt(t, api, cfgDir(t), "secret", "set", "API_KEY", "--value", "next")
@@ -37,7 +37,7 @@ func TestSecretSet_updatesInPlaceWithoutARead(t *testing.T) {
 func TestSecretSet_warnsWhenTheUpdatedSecretHasNoScope(t *testing.T) {
 	api := newFakeAPI(t)
 	api.on("PATCH", "/secrets/LEGACY", 200, map[string]any{
-		"name": "LEGACY", "allowed_domains": []any{}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
+		"name": "LEGACY", "kind": "value", "allowed_domains": []any{}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
 	})
 	stdout, stderr, code := runMgmt(t, api, cfgDir(t), "secret", "set", "LEGACY", "--value", "next")
 	require.Equal(t, 0, code, stderr)
@@ -51,7 +51,7 @@ func TestSecretSet_warnsWhenTheUpdatedSecretHasNoScope(t *testing.T) {
 
 	scoped := newFakeAPI(t)
 	scoped.on("PATCH", "/secrets/SCOPED", 200, map[string]any{
-		"name": "SCOPED", "allowed_domains": []any{"a.example"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
+		"name": "SCOPED", "kind": "value", "allowed_domains": []any{"a.example"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
 	})
 	_, stderr, code = runMgmt(t, scoped, cfgDir(t), "secret", "set", "SCOPED", "--value", "next")
 	require.Equal(t, 0, code, stderr)
@@ -59,7 +59,7 @@ func TestSecretSet_warnsWhenTheUpdatedSecretHasNoScope(t *testing.T) {
 }
 
 func TestSecretSet_patchSendsOnlyTheGivenMetadata(t *testing.T) {
-	secret := map[string]any{"name": "API_KEY", "allowed_domains": []string{"a.example"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
+	secret := map[string]any{"name": "API_KEY", "kind": "value", "allowed_domains": []string{"a.example"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -133,7 +133,7 @@ func TestSecretSet_patchErrorOtherThanNotFoundIsReported(t *testing.T) {
 func TestSecretSet_createWithAllowedDomainSucceeds(t *testing.T) {
 	api := newFakeAPI(t)
 	// No PATCH registered — fakeAPI returns 404 (create case).
-	api.on("PUT", "/secrets/NEW_KEY", 201, map[string]any{"name": "NEW_KEY", "allowed_domains": []any{"*"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"})
+	api.on("PUT", "/secrets/NEW_KEY", 201, map[string]any{"name": "NEW_KEY", "kind": "value", "allowed_domains": []any{"*"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"})
 
 	_, stderr, code := runMgmt(t, api, cfgDir(t), "--project", "proj-1", "secret", "set", "NEW_KEY", "--value", "v", "--allowed-domain", "*", "--description", "d")
 	require.Equal(t, 0, code, stderr)
@@ -176,7 +176,7 @@ func TestRegistrySet_ecrRoleNeedsNoPassword(t *testing.T) {
 func TestSecretCommands_usePlatformTokenOnShortRoutes(t *testing.T) {
 	api := newFakeAPI(t)
 	issuer := installIssuer(t, api, 300)
-	secret := map[string]any{"name": "API_KEY", "allowed_domains": []string{"example.com"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
+	secret := map[string]any{"name": "API_KEY", "kind": "value", "allowed_domains": []string{"example.com"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
 	api.on(http.MethodGet, "/secrets", http.StatusOK, map[string]any{"secrets": []any{secret}, "next_cursor": "next-secret"})
 	api.on(http.MethodGet, "/secrets/API_KEY", http.StatusOK, secret)
 	api.on(http.MethodPatch, "/secrets/API_KEY", http.StatusOK, secret)
@@ -311,7 +311,7 @@ func TestSecretSet_createIsConditionalAndUpdateIsNot(t *testing.T) {
 	require.Equal(t, "*", createHeader)
 
 	api2 := newFakeAPI(t)
-	existing := map[string]any{"name": "EXISTING", "allowed_domains": []any{"example.com"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
+	existing := map[string]any{"name": "EXISTING", "kind": "value", "allowed_domains": []any{"example.com"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
 	updateHeader := "unset"
 	api2.handle("PATCH", "/secrets/EXISTING", func(w http.ResponseWriter, r *http.Request) {
 		updateHeader = r.Header.Get("If-None-Match")

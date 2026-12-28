@@ -2,17 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from dataclasses import asdict
-from datetime import datetime
-from typing import Final, Literal
+from datetime import datetime, timezone
+from typing import Final, Literal, get_args
 
 import httpx
 import pytest
 from typing_extensions import assert_never
 
 from daytona.v2._gen.api import MacReservation as WireReservation
+from daytona.v2._gen.api import MacReservationFeature as WireFeature
 from daytona.v2._gen.api import MacReservationListItem
 from daytona.v2._transport import AsyncTransport
 from daytona.v2.services import AsyncReservationsService
+from daytona.v2.types import MacReservation, MacReservationFeature, MacReservationSoftware
 
 # Full API response fixture, including optional lifecycle and billing fields.
 WIRE: Final = {
@@ -41,9 +43,26 @@ WIRE: Final = {
     "renewal_pending": True,
     "renewal_error": "budget held",
     "term_days": 30,
+    "software": {
+        "version": "2.0.0",
+        "build_sha": "0123456789abcdef0123456789abcdef01234567",
+        "built_at": "2026-10-19T00:00:00Z",
+        "features": [
+            "network_policy",
+            "outbound_proxy",
+            "outbound_proxy_credentials",
+            "outbound_proxy_identity",
+            "passthrough_domains",
+            "identity_tokens",
+            "identity_fetch",
+            "ca_certificates",
+        ],
+    },
 }
 
 LIST_ROW: Final = {**WIRE, "cursor": "row-cursor"}
+
+_FEATURES: Final = tuple(feature.value for feature in WireFeature if feature.value != "unknown_default_open_api")
 
 Operation = Literal["get", "create", "renew", "update", "list", "create_bulk"]
 
@@ -76,6 +95,13 @@ async def test_every_reservation_field_when_returned_by_service(operation: Opera
         "raw_status": "released",
         "raw_origin": "auto",
         "raw_end_reason": "expired",
+        "software": {
+            "version": "2.0.0",
+            "build_sha": "0123456789abcdef0123456789abcdef01234567",
+            "built_at": datetime(2026, 10, 19, tzinfo=timezone.utc),
+            "features": _FEATURES,
+            "raw_features": _FEATURES,
+        },
     }
     # The public dataclass names the region `region`; the wire calls it `region_id`.
     expected["region"] = expected.pop("region_id")
@@ -123,6 +149,7 @@ async def test_optional_reservation_fields_when_null_or_omitted(omit: bool) -> N
         "reissued_at",
         "renewal_error",
         "term_days",
+        "software",
     )
     payload = {key: value for key, value in WIRE.items() if key not in optional_fields}
     if not omit:
@@ -154,6 +181,55 @@ async def test_raw_reservation_enums_when_wire_values_are_unknown() -> None:
     assert (result.status, result.raw_status) == ("unknown", "future_status")
     assert (result.origin, result.raw_origin) == ("unknown", "future_origin")
     assert (result.end_reason, result.raw_end_reason) == ("unknown", "future_reason")
+
+
+async def _get_with_software(software: object) -> MacReservation:
+    payload = {**WIRE, "software": software}
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
+    ) as http:
+        return await AsyncReservationsService(AsyncTransport("https://api.test", client=http)).get("id")
+
+
+def test_the_known_mac_features_are_the_contracts() -> None:
+    assert set(get_args(MacReservationFeature)) == {*_FEATURES, "unknown"}
+
+
+@pytest.mark.anyio
+async def test_an_unknown_mac_feature_keeps_its_name_and_position() -> None:
+    result = await _get_with_software({"features": ["future_option", "ca_certificates"]})
+    # version, build_sha and built_at are omitted: each reads None.
+    assert result.software == MacReservationSoftware(
+        features=("unknown", "ca_certificates"), raw_features=("future_option", "ca_certificates")
+    )
+
+
+@pytest.mark.anyio
+async def test_mac_software_reads_null_details_and_no_features() -> None:
+    result = await _get_with_software({"version": None, "build_sha": None, "built_at": None, "features": []})
+    assert result.software == MacReservationSoftware(features=(), raw_features=())
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("software", "field"),
+    [
+        ([], "software"),
+        ({}, "features"),
+        ({"features": None}, "features"),
+        ({"features": "network_policy"}, "features"),
+        ({"features": [1]}, "features"),
+        ({"features": [], "version": 2}, "version"),
+        ({"features": [], "build_sha": 2}, "build_sha"),
+        ({"features": [], "built_at": "2026-10-19"}, "built_at"),
+    ],
+)
+async def test_malformed_mac_software_is_refused_naming_the_field(software: object, field: str) -> None:
+    from daytona.v2 import BadRequestError
+
+    with pytest.raises(BadRequestError, match=field) as caught:
+        await _get_with_software(software)
+    assert (caught.value.status_code, caught.value.code, caught.value.source) == (400, "BAD_REQUEST", "SDK")
 
 
 _RESERVATION_TIMESTAMPS = (

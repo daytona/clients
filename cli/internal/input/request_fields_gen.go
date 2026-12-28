@@ -19,25 +19,37 @@ var requestFields = map[string]*Fields{
 		"gpu_type":               &Fields{Choice: &Choice{Scalars: []string{"string"}, Items: []string{"string"}}},
 		"idempotency_key":        nil,
 		"identity": &Fields{Object: map[string]*Fields{
+			"aws_role": &Fields{Object: map[string]*Fields{
+				"allowed_domains": &Fields{IsList: true, List: nil},
+				"role_arn":        nil,
+			}},
 			"fetch": &Fields{Object: map[string]*Fields{
 				"audiences": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
 					"alg":      nil,
 					"audience": nil,
 				}}},
+				"aws_session_tags": &Fields{Object: map[string]*Fields{
+					"transitive_tag_keys": &Fields{IsList: true, List: nil},
+				}},
 				"claim_labels":       &Fields{IsList: true, List: nil},
 				"expiration_seconds": nil,
 				"hop_limit":          nil,
+				"sub_template":       nil,
 			}},
 		}},
 		"identity_tokens": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
-			"alg":                nil,
-			"allowed_domains":    &Fields{IsList: true, List: nil},
-			"audience":           nil,
+			"alg":             nil,
+			"allowed_domains": &Fields{IsList: true, List: nil},
+			"audience":        nil,
+			"aws_session_tags": &Fields{Object: map[string]*Fields{
+				"transitive_tag_keys": &Fields{IsList: true, List: nil},
+			}},
 			"claim_labels":       &Fields{IsList: true, List: nil},
 			"expiration_seconds": nil,
 			"header":             nil,
 			"name":               nil,
 			"prefix":             nil,
+			"sub_template":       nil,
 		}}},
 		"image":  nil,
 		"labels": &Fields{IsMap: true, Map: nil},
@@ -111,25 +123,37 @@ var requestFields = map[string]*Fields{
 		"env":                    &Fields{IsMap: true, Map: nil},
 		"idempotency_key":        nil,
 		"identity": &Fields{Object: map[string]*Fields{
+			"aws_role": &Fields{Object: map[string]*Fields{
+				"allowed_domains": &Fields{IsList: true, List: nil},
+				"role_arn":        nil,
+			}},
 			"fetch": &Fields{Object: map[string]*Fields{
 				"audiences": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
 					"alg":      nil,
 					"audience": nil,
 				}}},
+				"aws_session_tags": &Fields{Object: map[string]*Fields{
+					"transitive_tag_keys": &Fields{IsList: true, List: nil},
+				}},
 				"claim_labels":       &Fields{IsList: true, List: nil},
 				"expiration_seconds": nil,
 				"hop_limit":          nil,
+				"sub_template":       nil,
 			}},
 		}},
 		"identity_tokens": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
-			"alg":                nil,
-			"allowed_domains":    &Fields{IsList: true, List: nil},
-			"audience":           nil,
+			"alg":             nil,
+			"allowed_domains": &Fields{IsList: true, List: nil},
+			"audience":        nil,
+			"aws_session_tags": &Fields{Object: map[string]*Fields{
+				"transitive_tag_keys": &Fields{IsList: true, List: nil},
+			}},
 			"claim_labels":       &Fields{IsList: true, List: nil},
 			"expiration_seconds": nil,
 			"header":             nil,
 			"name":               nil,
 			"prefix":             nil,
+			"sub_template":       nil,
 		}}},
 		"image":  nil,
 		"labels": &Fields{IsMap: true, Map: nil},
@@ -236,25 +260,37 @@ var requestFields = map[string]*Fields{
 		"env":             &Fields{IsMap: true, Map: nil},
 		"idempotency_key": nil,
 		"identity": &Fields{Object: map[string]*Fields{
+			"aws_role": &Fields{Object: map[string]*Fields{
+				"allowed_domains": &Fields{IsList: true, List: nil},
+				"role_arn":        nil,
+			}},
 			"fetch": &Fields{Object: map[string]*Fields{
 				"audiences": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
 					"alg":      nil,
 					"audience": nil,
 				}}},
+				"aws_session_tags": &Fields{Object: map[string]*Fields{
+					"transitive_tag_keys": &Fields{IsList: true, List: nil},
+				}},
 				"claim_labels":       &Fields{IsList: true, List: nil},
 				"expiration_seconds": nil,
 				"hop_limit":          nil,
+				"sub_template":       nil,
 			}},
 		}},
 		"identity_tokens": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
-			"alg":                nil,
-			"allowed_domains":    &Fields{IsList: true, List: nil},
-			"audience":           nil,
+			"alg":             nil,
+			"allowed_domains": &Fields{IsList: true, List: nil},
+			"audience":        nil,
+			"aws_session_tags": &Fields{Object: map[string]*Fields{
+				"transitive_tag_keys": &Fields{IsList: true, List: nil},
+			}},
 			"claim_labels":       &Fields{IsList: true, List: nil},
 			"expiration_seconds": nil,
 			"header":             nil,
 			"name":               nil,
 			"prefix":             nil,
+			"sub_template":       nil,
 		}}},
 		"image":  nil,
 		"kvm":    nil,

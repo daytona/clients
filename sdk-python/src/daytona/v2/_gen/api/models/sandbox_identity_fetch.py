@@ -20,6 +20,7 @@ import json
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
+from daytona.v2._gen.api.models.sandbox_identity_aws_session_tags import SandboxIdentityAwsSessionTags
 from daytona.v2._gen.api.models.sandbox_identity_fetch_audience import SandboxIdentityFetchAudience
 from typing import Optional, Set
 from typing_extensions import Self
@@ -37,10 +38,12 @@ class SandboxIdentityFetch(BaseModel):
     The identity token fetch endpoint: the sandbox fetches a short-lived identity token for one of `audiences` from `http://169.254.255.1:15082` (`PUT /v1/identity/session` for a session token, then `GET /v1/identity/token?audience=<audience>` with it in `Daytona-Metadata-Token`).
     """ # noqa: E501
     audiences: Annotated[List[SandboxIdentityFetchAudience], Field(min_length=1, max_length=5)] = Field(description="The audiences the sandbox may fetch a token for: 1 to 5, each listed once.")
+    aws_session_tags: Optional[SandboxIdentityAwsSessionTags] = Field(default=None, description="AWS session tags from the ES256 tokens' `labels` claim. Omit it for none. Refused when no audience is ES256.")
     claim_labels: Optional[Annotated[List[StrictStr], Field(max_length=5)]] = Field(default=None, description="Up to 5 sandbox label keys whose current values the tokens carry in their `labels` claim.")
     expiration_seconds: Optional[Annotated[int, Field(le=900, strict=True, ge=60)]] = Field(default=300, description="The tokens' lifetime in seconds, 60 to 900.")
     hop_limit: Optional[Annotated[int, Field(le=64, strict=True, ge=1)]] = Field(default=1, description="How many routing hops inside the sandbox a session response may travel, 1 to 64, as AWS IMDSv2's hop limit. 1 stops a caller whose traffic the sandbox's kernel forwards, such as a container on a Docker bridge; 2 lets it through. A container whose network a userspace process in the sandbox proxies (rootless Docker, Podman) is not stopped.")
-    __properties: ClassVar[List[str]] = ["audiences", "claim_labels", "expiration_seconds", "hop_limit"]
+    sub_template: Optional[Annotated[str, Field(min_length=1, strict=True, max_length=256)]] = Field(default=None, description="A template for the tokens' `sub`, which is otherwise `org:<org_id>:project:<project_id>:sandbox:<sandbox_id>`. At most 256 bytes, starting with `org:{org_id}:project:{project_id}:`, printable ASCII outside its placeholders `{org_id}`, `{project_id}`, `{sandbox_id}` and `{labels.<key>}` (a key in `claim_labels`), each used at most once. `sandbox:` may follow the start only as `sandbox:{sandbox_id}`, and no label may follow it where its value could spell `sandbox:`. A label the `labels` claim leaves out, or whose value has control characters, is empty. Refused when its text and the two ids alone render more than 255 characters, the longest `sub` AWS STS documents; `{sandbox_id}` and label values can still take a `sub` past 255, which STS may refuse. Applies to ES256 tokens; an ML-DSA-65 token keeps the default `sub`. Refused when no audience is ES256.")
+    __properties: ClassVar[List[str]] = ["audiences", "aws_session_tags", "claim_labels", "expiration_seconds", "hop_limit", "sub_template"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -90,6 +93,19 @@ class SandboxIdentityFetch(BaseModel):
                 if _item_audiences:
                     _items.append(_item_audiences.to_dict())
             _dict['audiences'] = _items
+        # override the default output from pydantic by calling `to_dict()` of aws_session_tags
+        if self.aws_session_tags:
+            _dict['aws_session_tags'] = self.aws_session_tags.to_dict()
+        # set to None if aws_session_tags (nullable) is None
+        # and model_fields_set contains the field
+        if self.aws_session_tags is None and "aws_session_tags" in self.model_fields_set:
+            _dict['aws_session_tags'] = None
+
+        # set to None if sub_template (nullable) is None
+        # and model_fields_set contains the field
+        if self.sub_template is None and "sub_template" in self.model_fields_set:
+            _dict['sub_template'] = None
+
         return _dict
 
     @classmethod
@@ -103,9 +119,11 @@ class SandboxIdentityFetch(BaseModel):
 
         _obj = cls.model_validate({
             "audiences": [SandboxIdentityFetchAudience.from_dict(_item) for _item in obj["audiences"]] if obj.get("audiences") is not None else None,
+            **({"aws_session_tags": SandboxIdentityAwsSessionTags.from_dict(obj["aws_session_tags"]) if obj["aws_session_tags"] is not None else None} if "aws_session_tags" in obj else {}),
             **({"claim_labels": obj["claim_labels"]} if "claim_labels" in obj else {}),
             "expiration_seconds": obj.get("expiration_seconds") if obj.get("expiration_seconds") is not None else 300,
-            "hop_limit": obj.get("hop_limit") if obj.get("hop_limit") is not None else 1
+            "hop_limit": obj.get("hop_limit") if obj.get("hop_limit") is not None else 1,
+            **({"sub_template": obj["sub_template"]} if "sub_template" in obj else {})
         })
         return _obj
 

@@ -4,9 +4,11 @@
 package cmd
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
@@ -222,9 +224,31 @@ func reservationUsage(reservation gen.MacReservation) reservationColumns {
 	return usage
 }
 
+// reservationSoftwareKV is the reservation's Mac software as printed. Values the
+// API does not report print `-`; a Mac that supports no listed option prints `none`.
+func reservationSoftwareKV(software *gen.MacReservationSoftware) [][2]string {
+	version, buildSHA, builtAt, features := "-", "-", "-", "-"
+	if software != nil {
+		version = cmp.Or(formatPtr(software.Version), version)
+		buildSHA = cmp.Or(formatPtr(software.BuildSha), buildSHA)
+		builtAt = cmp.Or(formatTimePtr(software.BuiltAt), builtAt)
+		names := make([]string, len(software.Features))
+		for i, feature := range software.Features {
+			names[i] = string(feature)
+		}
+		features = cmp.Or(strings.Join(names, ","), "none")
+	}
+	return [][2]string{
+		{"software_version", version},
+		{"software_build_sha", buildSHA},
+		{"software_built_at", builtAt},
+		{"software_features", features},
+	}
+}
+
 func reservationKV(reservation gen.MacReservation) [][2]string {
 	usage := reservationUsage(reservation)
-	return [][2]string{
+	return append([][2]string{
 		{"id", reservation.Id},
 		{"region", reservation.RegionId},
 		{"model", usage.model},
@@ -242,7 +266,7 @@ func reservationKV(reservation gen.MacReservation) [][2]string {
 		{"term_days", formatTermDays(reservation.TermDays)},
 		{"period_end", formatTimePtr(reservation.PeriodEnd)},
 		{"renewal_error", formatPtr(reservation.RenewalError)},
-	}
+	}, reservationSoftwareKV(reservation.Software)...)
 }
 
 // placeholderValue names a flag's value in help (`--cores N`): pflag prints

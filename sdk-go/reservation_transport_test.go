@@ -98,6 +98,7 @@ func TestReservationsPreservesLimitAndNotFoundErrors(t *testing.T) {
 	}{
 		{"limit", http.StatusTooManyRequests, "LIMIT_EXCEEDED", ErrLimitExceeded},
 		{"not found", http.StatusNotFound, "RESERVATION_NOT_FOUND", ErrReservationNotFound},
+		{"unavailable", http.StatusConflict, "RESERVATION_UNAVAILABLE", ErrReservationUnavailable},
 		{"feature disabled", http.StatusForbidden, "FEATURE_NOT_ENABLED", ErrFeatureNotEnabled},
 	} {
 		t.Run(test.name, func(t *testing.T) {

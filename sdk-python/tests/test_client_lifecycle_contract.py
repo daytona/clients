@@ -424,6 +424,7 @@ async def test_secret_is_an_sdk_owned_frozen_model() -> None:
         [
             {
                 "name": "TOKEN",
+                "kind": "value",
                 "allowed_domains": ["*.example.com"],
                 "description": None,
                 "created_at": "2026-01-01T00:00:00Z",

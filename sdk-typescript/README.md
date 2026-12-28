@@ -1105,7 +1105,11 @@ of reservations; or `NO_MAC_AVAILABLE` when buying a reservation, with `reservat
 or through auto-reserve, finds no fitting Mac in the region). Buying a
 reservation when the organization holds its Mac reservation limit throws
 `LimitExceededError` with `limit === 'max_mac_reservations'` instead.
-`MAC_DISK_FULL` never buys a reservation. Starting a stopped or paused macOS sandbox
+`MAC_DISK_FULL` never buys a reservation. `RESERVATION_UNAVAILABLE` means that
+the Mac of the reservation you named isn't starting sandboxes at the moment. It
+has nothing to do with the size, so a smaller sandbox does not help. Create
+without `reservation` to use another of your Macs, or name another reservation.
+Starting a stopped or paused macOS sandbox
 (`start()`) uses its disk and size on any Mac of the organization; it throws
 `NO_FREE_SLOT` when no Mac has space for its size and `MAC_DISK_FULL` when the
 Mac with space is low on free disk space. With no Mac
@@ -1116,7 +1120,16 @@ fail as a create that buys one does, `LimitExceededError` with
 the sandbox's disk is not ready yet; retry later. Reservations report `model`,
 `capacity`, `resourcesUsed`, `origin` (`explicit` or `auto`), `autoRenew`
 and `renewalError`; `reservations.update(id, { autoRenew })` changes renewal
-on a live reservation.
+on a live reservation. `software` tells the `version`, `buildSha` and `builtAt`
+of the software on the reservation's Mac, and in `features` the create options
+that Mac supports, which can differ between your Macs. They carry the API's
+names: for example, `network_policy` is the create option `networkPolicy`, and
+`ca_certificates` is `caCertificates`. A create that names the reservation and uses an option
+that is not listed is refused. An option this release does not know reads
+`unknown` there and keeps its name in `rawFeatures`. `software` is absent when
+the reservation is not active, when its Mac is offline, and when the API does not
+report it.
+A Mac that has just stopped reporting can still show its last report.
 An organization over its Mac reservation limit, after a plan downgrade for
 example, keeps every Mac until the end of the period it paid for, but the
 reservations above the limit do not renew: their `autoRenew` turns off and they

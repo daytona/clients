@@ -640,6 +640,18 @@ confirmation; `mac-model list --region` shows each model's
 term prices (`PRICE_PER_TERM`), automatic renewal adds one term of the same
 length, and `reservation get` shows a reservation's `term_days`.
 
+`reservation get`, `renew`, `update` and a `create` of one Mac (without
+`--count` or `--dry-run`) also show the software on the reservation's Mac
+(`software_version`, `software_build_sha`, `software_built_at`) and, in
+`software_features`, the create options that Mac supports, such as
+`network_policy` or `ca_certificates`. Your Macs can support different options; a
+create that names a reservation and uses an option that is not listed is
+refused. The rows show `-` when the reservation is not active, when its Mac is
+offline, and when the API does not report them. A Mac that has just stopped
+reporting can still show its last report. `software_features` shows `none` for a
+Mac that supports none of the options. JSON output has the values in the
+`software` object.
+
 Every `sandbox create*` sends an `Idempotency-Key` too, as the SDKs do:
 `--idempotency-key` (or the `--file` body's `idempotency_key`), else one
 derived from `--name` (the same key the SDKs derive, so creating the same name
@@ -681,6 +693,8 @@ reservation in the region and auto-reserve on, `sandbox start` buys one, and
 can be refused at the organization's Mac reservation limit
 (`max_mac_reservations`). `NO_FREE_SLOT` means no Mac has room for the
 sandbox's size; `MAC_DISK_FULL` means the Mac with room is low on free disk.
+`RESERVATION_UNAVAILABLE` means that the reserved Mac you named isn't starting
+sandboxes at the moment. Leave the reservation out to use another of your Macs.
 Delete erases the disk. A reservation end or a Mac
 failure stops a persistent sandbox that has started and never deletes it; a Mac
 failure can lose its most recent writes. An ephemeral sandbox ends with its reservation, or with

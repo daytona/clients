@@ -959,6 +959,7 @@ def test_contract_enums_normalize_unknown_image_retention_and_snapshot_kind() ->
 
 def _secret_list_item_payload(name: str) -> dict[str, object]:
     return {
+        "kind": "value",
         "allowed_domains": [],
         "name": name,
         "created_at": _DEFAULT_TIME,
@@ -968,6 +969,7 @@ def _secret_list_item_payload(name: str) -> dict[str, object]:
 
 def _secret_payload(name: str) -> dict[str, object]:
     return {
+        "kind": "value",
         "allowed_domains": [],
         "name": name,
         "created_at": _DEFAULT_TIME,
@@ -13953,6 +13955,7 @@ async def test_create_macos_rejects_invalid_requests_before_posting():
         (409, "NO_ACTIVE_RESERVATION"),
         (409, "AUTO_RESERVE_LIMIT_REACHED"),
         (409, "MAC_DISK_FULL"),
+        (409, "RESERVATION_UNAVAILABLE"),
         (404, "RESERVATION_NOT_FOUND"),
         (402, "INSUFFICIENT_BALANCE"),
     ],

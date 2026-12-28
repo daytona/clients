@@ -47,7 +47,7 @@ class CreateSandboxRequest(BaseModel):
     cpu: Optional[Union[StrictFloat, StrictInt]] = Field(default=None, description="Reserved CPU, in cores (1 core = 2 vCPUs).")
     cpu_arch: Optional[StrictStr] = Field(default=None, description="The CPU architecture the sandbox requires. Omit it to use the region default — unless the image was imported from Daytona v0 and `cpu_type` is omitted too, in which case the architecture that image was imported for is used.")
     cpu_type: Optional[StrictStr] = Field(default=None, description="Preferred CPU type.")
-    create_timeout_seconds: Optional[StrictInt] = Field(default=None, description="Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.")
+    create_timeout_seconds: Optional[StrictInt] = Field(default=None, description="Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.")
     desktop: Optional[DesktopConfig] = None
     disk_max_mib: Optional[StrictInt] = Field(default=None, description="Per-sandbox disk limit in MiB, up to the most disk a sandbox can have and your organization's plan limit. Defaults to 256 GiB (262144 MiB), or to `disk_mib` when that is larger, within the same limits; when restoring a snapshot, it must equal the captured disk size or be absent.")
     disk_mib: Optional[StrictInt] = Field(default=None, description="Writable disk size in MiB.")

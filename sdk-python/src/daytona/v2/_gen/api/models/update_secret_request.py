@@ -19,6 +19,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
+from daytona.v2._gen.api.models.aws_secret_credentials import AwsSecretCredentials
 from typing import Optional, Set
 from typing import FrozenSet
 from typing_extensions import Self
@@ -68,12 +69,13 @@ def _redact_extras(extras: dict[str, object]) -> dict[str, object]:
     }
 class UpdateSecretRequest(BaseModel):
     """
-    A partial update of an existing secret. Every field is optional; an absent field keeps its stored value. Without `value`, `allowed_domains` can only remove hosts from the stored scope.
+    A partial update of an existing secret. Every field is optional; an absent field keeps its stored value. Without `value` or `aws`, `allowed_domains` can only remove hosts from the stored scope.
     """ # noqa: E501
-    allowed_domains: Optional[List[StrictStr]] = Field(default=None, description="The replacement egress scope, in the same form as on create. Without `value`, every entry must already be covered by the stored scope: a request can remove hosts the value reaches, never add them. To add hosts, send `value` too. Omit it to keep the stored scope.")
+    allowed_domains: Optional[List[StrictStr]] = Field(default=None, description="The replacement egress scope, in the same form as on create. Without `value` or `aws`, every entry must already be covered by the stored scope: a request can remove hosts the secret reaches, never add them. To add hosts, send `value` or `aws` too. Omit it to keep the stored scope.")
+    aws: Optional[AwsSecretCredentials] = None
     description: Optional[StrictStr] = Field(default=None, description="The replacement description; `null` clears it. Omit it to keep the stored description.")
-    value: Optional[StrictStr] = Field(default=None, description="The replacement value (max 64 KiB). Write-only — never echoed back. Omit it to keep the stored value.")
-    __properties: ClassVar[List[str]] = ["allowed_domains", "description", "value"]
+    value: Optional[StrictStr] = Field(default=None, description="The replacement value (max 64 KiB) of a `value` secret. Write-only — never echoed back. Omit it to keep the stored value.")
+    __properties: ClassVar[List[str]] = ["allowed_domains", "aws", "description", "value"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["value", ])
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
@@ -127,6 +129,9 @@ class UpdateSecretRequest(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of aws
+        if self.aws:
+            _dict['aws'] = self.aws.to_dict()
         # set to None if description (nullable) is None
         # and model_fields_set contains the field
         if self.description is None and "description" in self.model_fields_set:
@@ -145,6 +150,7 @@ class UpdateSecretRequest(BaseModel):
 
         _obj = cls.model_validate({
             **({"allowed_domains": obj["allowed_domains"]} if "allowed_domains" in obj else {}),
+            **({"aws": AwsSecretCredentials.from_dict(obj["aws"]) if obj["aws"] is not None else None} if "aws" in obj else {}),
             **({"description": obj["description"]} if "description" in obj else {}),
             **({"value": obj["value"]} if "value" in obj else {})
         })

@@ -68,6 +68,7 @@ _SNAPSHOT = {
 }
 _SECRET = {
     "name": "TOKEN",
+    "kind": "value",
     "allowed_domains": ["example.com"],
     "description": "service token",
     "created_at": "2026-01-01T00:00:00Z",

@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeV0BridgeUnavailable is V0_BRIDGE_UNAVAILABLE (API).
+const CodeV0BridgeUnavailable = "V0_BRIDGE_UNAVAILABLE"
+
+// ErrV0BridgeUnavailable matches code V0_BRIDGE_UNAVAILABLE, independently of its source.
+var ErrV0BridgeUnavailable = codeSentinel{"V0_BRIDGE_UNAVAILABLE", 503}
+
 // CodeV0SandboxNotFound is V0_SANDBOX_NOT_FOUND (API).
 const CodeV0SandboxNotFound = "V0_SANDBOX_NOT_FOUND"
 
@@ -103,11 +109,12 @@ var ErrInternalServerError = codeSentinel{"INTERNAL_SERVER_ERROR", 500}
 // CodeMethodNotAllowed is METHOD_NOT_ALLOWED (GENERIC).
 const CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
 
-// CodeNotFound is NOT_FOUND (GENERIC).
-const CodeNotFound = "NOT_FOUND"
-
 func catalogStatus7(source, code string) int {
 	switch code {
+	case "V0_BRIDGE_UNAVAILABLE":
+		if source == "DAYTONA_API" {
+			return 503
+		}
 	case "V0_SANDBOX_NOT_FOUND":
 		if source == "DAYTONA_API" {
 			return 404
@@ -168,8 +175,6 @@ func catalogStatus7(source, code string) int {
 		return 500
 	case "METHOD_NOT_ALLOWED":
 		return 405
-	case "NOT_FOUND":
-		return 404
 	}
 	return 0
 }

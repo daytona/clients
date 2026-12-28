@@ -94,6 +94,12 @@ const CodeMacDiskFull = "MAC_DISK_FULL"
 // ErrMacDiskFull matches code MAC_DISK_FULL, independently of its source.
 var ErrMacDiskFull = codeSentinel{"MAC_DISK_FULL", 409}
 
+// CodeReservationUnavailable is RESERVATION_UNAVAILABLE (API).
+const CodeReservationUnavailable = "RESERVATION_UNAVAILABLE"
+
+// ErrReservationUnavailable matches code RESERVATION_UNAVAILABLE, independently of its source.
+var ErrReservationUnavailable = codeSentinel{"RESERVATION_UNAVAILABLE", 409}
+
 // CodeAutoReserveLimitReached is AUTO_RESERVE_LIMIT_REACHED (API).
 const CodeAutoReserveLimitReached = "AUTO_RESERVE_LIMIT_REACHED"
 
@@ -117,12 +123,6 @@ const CodeChargeFailed = "CHARGE_FAILED"
 
 // ErrChargeFailed matches code CHARGE_FAILED, independently of its source.
 var ErrChargeFailed = codeSentinel{"CHARGE_FAILED", 402}
-
-// CodeV0BridgeUnavailable is V0_BRIDGE_UNAVAILABLE (API).
-const CodeV0BridgeUnavailable = "V0_BRIDGE_UNAVAILABLE"
-
-// ErrV0BridgeUnavailable matches code V0_BRIDGE_UNAVAILABLE, independently of its source.
-var ErrV0BridgeUnavailable = codeSentinel{"V0_BRIDGE_UNAVAILABLE", 503}
 
 func catalogStatus6(source, code string) int {
 	switch code {
@@ -186,6 +186,10 @@ func catalogStatus6(source, code string) int {
 		if source == "DAYTONA_API" {
 			return 409
 		}
+	case "RESERVATION_UNAVAILABLE":
+		if source == "DAYTONA_API" {
+			return 409
+		}
 	case "AUTO_RESERVE_LIMIT_REACHED":
 		if source == "DAYTONA_API" {
 			return 409
@@ -201,10 +205,6 @@ func catalogStatus6(source, code string) int {
 	case "CHARGE_FAILED":
 		if source == "DAYTONA_API" {
 			return 402
-		}
-	case "V0_BRIDGE_UNAVAILABLE":
-		if source == "DAYTONA_API" {
-			return 503
 		}
 	}
 	return 0

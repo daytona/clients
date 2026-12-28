@@ -9,6 +9,7 @@ import { ReservationsService } from '../src/v2/Reservations.js'
 import { INTERNAL } from '../src/v2/internal'
 import { BadRequestError } from '../src/v2/errors/DaytonaError.js'
 import type { MacReservation } from '../src/v2/macTypes.js'
+import { MacReservationFeature } from '../src/v2/gen/api-enums.js'
 
 // Full API response fixture, including optional lifecycle and billing fields.
 const wire = {
@@ -37,6 +38,12 @@ const wire = {
   renewal_pending: true,
   renewal_error: 'budget held',
   term_days: 30,
+  software: {
+    version: '2.0.0',
+    build_sha: '0123456789abcdef0123456789abcdef01234567',
+    built_at: '2026-10-19T00:00:00Z',
+    features: [...MacReservationFeature],
+  },
 } satisfies Required<api.MacReservation>
 
 const listRow = { ...wire, cursor: 'row-cursor' } satisfies Required<api.MacReservationListItem>
@@ -53,6 +60,10 @@ const expected = {
   reissuedAt: wire.reissued_at, endedAt: wire.ended_at,
   endReason: 'expired', rawEndReason: 'expired', renewalPending: true, renewalError: 'budget held',
   termDays: 30,
+  software: {
+    version: '2.0.0', buildSha: wire.software.build_sha, builtAt: '2026-10-19T00:00:00Z',
+    features: [...MacReservationFeature], rawFeatures: [...MacReservationFeature],
+  },
 } satisfies MacReservation
 
 const operations = [
@@ -181,7 +192,7 @@ describe('reservation wire-to-public fields', () => {
       data: JSON.stringify({ ...wire, auto_renew: true, auto_renew_when_empty: value, slots_used: 0,
         activated_at: value, capacity: value, model: value, end_reason: value,
         ended_at: value, pending_mac_started_at: value, period_end: value,
-        period_started_at: value, reissued_at: value, renewal_error: value, term_days: value }),
+        period_started_at: value, reissued_at: value, renewal_error: value, term_days: value, software: value }),
     }) })
     // When
     const result = await new ReservationsService(INTERNAL, http).get(wire.id)
@@ -189,7 +200,34 @@ describe('reservation wire-to-public fields', () => {
     expect(result).toEqual({ ...expected, autoRenew: true, autoRenewWhenEmpty: undefined, slotsUsed: 0,
       activatedAt: undefined, capacity: undefined, model: undefined, endReason: undefined, rawEndReason: undefined,
       endedAt: undefined, pendingMacStartedAt: undefined, periodEnd: undefined,
-      periodStartedAt: undefined, reissuedAt: undefined, renewalError: undefined, termDays: undefined })
+      periodStartedAt: undefined, reissuedAt: undefined, renewalError: undefined, termDays: undefined, software: undefined })
+  })
+
+  const getWithSoftware = (software: unknown) => new ReservationsService(INTERNAL, axios.create({ adapter: async (config) => ({
+    config, status: 200, statusText: 'OK', headers: {}, data: { ...wire, software },
+  }) })).get(wire.id)
+
+  it('keeps the name and position of a Mac feature this release does not know', async () => {
+    const { software } = await getWithSoftware({ features: ['future_option', 'ca_certificates'] })
+    // version, build_sha and built_at are omitted: each reads undefined.
+    expect(software).toEqual({ features: ['unknown', 'ca_certificates'], rawFeatures: ['future_option', 'ca_certificates'] })
+  })
+
+  it('reads null software details and no features, frozen', async () => {
+    const { software } = await getWithSoftware({ version: null, build_sha: null, built_at: null, features: [] })
+    expect(software).toEqual({ version: undefined, buildSha: undefined, builtAt: undefined, features: [], rawFeatures: [] })
+    expect(Object.isFrozen(software?.features)).toBe(true)
+  })
+
+  it.each([
+    [[], 'software'], [{}, 'software.features'], [{ features: null }, 'software.features'],
+    [{ features: 'network_policy' }, 'software.features'], [{ features: [1] }, 'software.features[0]'],
+    [{ features: [], version: 2 }, 'software.version'], [{ features: [], build_sha: 2 }, 'software.build_sha'],
+    [{ features: [], built_at: '2026-10-19' }, 'software.built_at'],
+  ])('refuses malformed Mac software %j naming %s', async (software, field) => {
+    await expect(getWithSoftware(software)).rejects.toMatchObject({
+      statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining(field),
+    })
   })
 
   it('sends termDays on a purchase and a bulk purchase', async () => {

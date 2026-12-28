@@ -44,12 +44,36 @@ func parseReservation(raw JSONValue) (*MacReservation, error) {
 			return nil, err
 		}
 	}
+	if present(object["software"]) {
+		reservation.Software, err = parseReservationSoftware(object["software"])
+		if err != nil {
+			return nil, err
+		}
+	}
 	reservation.Status = reservationStatus(reservation.RawStatus)
 	reservation.Origin = reservationOrigin(reservation.RawOrigin)
 	if present(object["end_reason"]) {
 		reservation.EndReason = reservationEndReason(reservation.RawEndReason)
 	}
 	return reservation, nil
+}
+
+func parseReservationSoftware(raw JSONValue) (*MacReservationSoftware, error) {
+	object := accountResponse(raw, "software")
+	software := &MacReservationSoftware{
+		Version:     object.text("version", false),
+		BuildSHA:    object.text("build_sha", false),
+		BuiltAt:     object.timestamp("built_at", false),
+		RawFeatures: object.strings("features"),
+	}
+	if *object.err != nil {
+		return nil, *object.err
+	}
+	software.Features = make([]MacReservationFeature, len(software.RawFeatures))
+	for i, feature := range software.RawFeatures {
+		software.Features[i] = reservationFeature(feature)
+	}
+	return software, nil
 }
 
 // parseReservationRenewal reads the optional renewal settings: whether an

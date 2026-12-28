@@ -55,6 +55,30 @@ const (
 	MacReservationEndReasonOperator MacReservationEndReason = "operator"
 )
 
+// MacReservationFeature is a create option that needs support from the reservation's Mac.
+type MacReservationFeature string
+
+const (
+	// MacReservationFeatureUnknown indicates an unrecognized entry of RawFeatures.
+	MacReservationFeatureUnknown MacReservationFeature = "unknown"
+	// MacReservationFeatureNetworkPolicy limits a sandbox's outbound network access with a network policy.
+	MacReservationFeatureNetworkPolicy MacReservationFeature = "network_policy"
+	// MacReservationFeatureOutboundProxy sends a sandbox's outbound traffic through your proxy.
+	MacReservationFeatureOutboundProxy MacReservationFeature = "outbound_proxy"
+	// MacReservationFeatureOutboundProxyCredentials signs in to that proxy with the credentials in a secret.
+	MacReservationFeatureOutboundProxyCredentials MacReservationFeature = "outbound_proxy_credentials"
+	// MacReservationFeatureOutboundProxyIdentity sends the sandbox's identity token to that proxy.
+	MacReservationFeatureOutboundProxyIdentity MacReservationFeature = "outbound_proxy_identity"
+	// MacReservationFeaturePassthroughDomains relays TLS connections to passthrough domains without decrypting them.
+	MacReservationFeaturePassthroughDomains MacReservationFeature = "passthrough_domains"
+	// MacReservationFeatureIdentityTokens adds identity tokens to a sandbox's requests.
+	MacReservationFeatureIdentityTokens MacReservationFeature = "identity_tokens"
+	// MacReservationFeatureIdentityFetch lets a sandbox fetch its own identity tokens.
+	MacReservationFeatureIdentityFetch MacReservationFeature = "identity_fetch"
+	// MacReservationFeatureCACertificates trusts your own certificate authorities in a sandbox.
+	MacReservationFeatureCACertificates MacReservationFeature = "ca_certificates"
+)
+
 func reservationStatus(raw string) MacReservationStatus {
 	switch MacReservationStatus(raw) {
 	case MacReservationStatusUnknown, MacReservationStatusPendingCharge, MacReservationStatusPendingMac,
@@ -83,5 +107,17 @@ func reservationEndReason(raw string) MacReservationEndReason {
 		return MacReservationEndReason(raw)
 	default:
 		return MacReservationEndReasonUnknown
+	}
+}
+
+func reservationFeature(raw string) MacReservationFeature {
+	switch MacReservationFeature(raw) {
+	case MacReservationFeatureUnknown, MacReservationFeatureNetworkPolicy, MacReservationFeatureOutboundProxy,
+		MacReservationFeatureOutboundProxyCredentials, MacReservationFeatureOutboundProxyIdentity,
+		MacReservationFeaturePassthroughDomains, MacReservationFeatureIdentityTokens,
+		MacReservationFeatureIdentityFetch, MacReservationFeatureCACertificates:
+		return MacReservationFeature(raw)
+	default:
+		return MacReservationFeatureUnknown
 	}
 }

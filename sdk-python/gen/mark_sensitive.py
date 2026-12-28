@@ -34,6 +34,8 @@ SENSITIVE_PROPERTIES = frozenset(
     {
         ("SetSecretRequest", "value"),
         ("UpdateSecretRequest", "value"),
+        ("AwsSecretCredentials", "secret_access_key"),
+        ("AwsSecretCredentials", "session_token"),
         # The portal URL embeds the portal session token.
         ("WebhookPortalAccess", "url"),
         # A presigned storage URL: its query string is the credential.

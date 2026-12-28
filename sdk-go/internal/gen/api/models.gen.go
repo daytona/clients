@@ -112,6 +112,7 @@ const (
 	REGIONUNAVAILABLE                     ApiErrorCode = "REGION_UNAVAILABLE"
 	REQUESTTIMEOUT                        ApiErrorCode = "REQUEST_TIMEOUT"
 	RESERVATIONNOTFOUND                   ApiErrorCode = "RESERVATION_NOT_FOUND"
+	RESERVATIONUNAVAILABLE                ApiErrorCode = "RESERVATION_UNAVAILABLE"
 	ROLEINUSE                             ApiErrorCode = "ROLE_IN_USE"
 	RUNNERHASSANDBOXES                    ApiErrorCode = "RUNNER_HAS_SANDBOXES"
 	SANDBOXABUSEHOLD                      ApiErrorCode = "SANDBOX_ABUSE_HOLD"
@@ -351,6 +352,8 @@ func (e ApiErrorCode) Valid() bool {
 	case REQUESTTIMEOUT:
 		return true
 	case RESERVATIONNOTFOUND:
+		return true
+	case RESERVATIONUNAVAILABLE:
 		return true
 	case ROLEINUSE:
 		return true
@@ -1508,6 +1511,42 @@ func (e MacReservationEndReason) Valid() bool {
 	}
 }
 
+// Defines values for MacReservationFeature.
+const (
+	MacReservationFeatureCaCertificates           MacReservationFeature = "ca_certificates"
+	MacReservationFeatureIdentityFetch            MacReservationFeature = "identity_fetch"
+	MacReservationFeatureIdentityTokens           MacReservationFeature = "identity_tokens"
+	MacReservationFeatureNetworkPolicy            MacReservationFeature = "network_policy"
+	MacReservationFeatureOutboundProxy            MacReservationFeature = "outbound_proxy"
+	MacReservationFeatureOutboundProxyCredentials MacReservationFeature = "outbound_proxy_credentials"
+	MacReservationFeatureOutboundProxyIdentity    MacReservationFeature = "outbound_proxy_identity"
+	MacReservationFeaturePassthroughDomains       MacReservationFeature = "passthrough_domains"
+)
+
+// Valid indicates whether the value is a known member of the MacReservationFeature enum.
+func (e MacReservationFeature) Valid() bool {
+	switch e {
+	case MacReservationFeatureCaCertificates:
+		return true
+	case MacReservationFeatureIdentityFetch:
+		return true
+	case MacReservationFeatureIdentityTokens:
+		return true
+	case MacReservationFeatureNetworkPolicy:
+		return true
+	case MacReservationFeatureOutboundProxy:
+		return true
+	case MacReservationFeatureOutboundProxyCredentials:
+		return true
+	case MacReservationFeatureOutboundProxyIdentity:
+		return true
+	case MacReservationFeaturePassthroughDomains:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MacReservationOrigin.
 const (
 	Auto     MacReservationOrigin = "auto"
@@ -2090,6 +2129,24 @@ func (e SearchTotalRelation) Valid() bool {
 	}
 }
 
+// Defines values for SecretKind.
+const (
+	Aws   SecretKind = "aws"
+	Value SecretKind = "value"
+)
+
+// Valid indicates whether the value is a known member of the SecretKind enum.
+func (e SecretKind) Valid() bool {
+	switch e {
+	case Aws:
+		return true
+	case Value:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SecretSearchSort.
 const (
 	SecretSearchSortCreatedAt SecretSearchSort = "created_at"
@@ -2660,6 +2717,20 @@ type AutomaticTopUp struct {
 
 	// ThresholdCents The balance that triggers a top-up, in cents, or `null` when unset.
 	ThresholdCents *int64 `json:"threshold_cents,omitempty"`
+}
+
+// AwsSecretCredentials An AWS access key pair, and the session token of temporary credentials.
+type AwsSecretCredentials struct {
+	// AccessKeyId The access key id: 16 to 128 characters of `A`-`Z` and `0`-`9`.
+	AccessKeyId string `json:"access_key_id"`
+
+	// SecretAccessKey The secret access key: 1 to 128 printable ASCII characters, no
+	// whitespace. Write-only — never echoed back.
+	SecretAccessKey string `json:"secret_access_key"`
+
+	// SessionToken The session token of temporary credentials: 1 to 8192 printable ASCII
+	// characters, no whitespace. Write-only — never echoed back.
+	SessionToken *string `json:"session_token,omitempty"`
 }
 
 // Balance defines model for Balance.
@@ -3291,7 +3362,7 @@ type CreateGpuSandboxRequest struct {
 	// with `gpu_type` `gb10`, the CPU sandbox default.
 	Cpu *float64 `json:"cpu,omitempty"`
 
-	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// DiskMaxMib Disk limit in MiB: the writable layer's size, at most the per-card
@@ -3418,7 +3489,7 @@ type CreateImageMultipartRequest struct {
 	// CpuArch The CPU architecture: `amd64` or `arm64`. Omit it to use the region default.
 	CpuArch *string `json:"cpu_arch,omitempty"`
 
-	// CreateTimeoutSeconds Seconds the build may wait for a builder. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment.
+	// CreateTimeoutSeconds Seconds the build may wait for a builder, at most the deployment's build queue limit. Defaults to that limit; `-1` uses it too.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// Dockerfile Path of the Dockerfile within the context. Defaults to `Dockerfile`.
@@ -3448,7 +3519,7 @@ type CreateImageRequest struct {
 	// CpuArch The CPU architecture: `amd64` or `arm64`. Omit it to use the region default.
 	CpuArch *string `json:"cpu_arch,omitempty"`
 
-	// CreateTimeoutSeconds Seconds the build may wait for a builder. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment.
+	// CreateTimeoutSeconds Seconds the build may wait for a builder, at most the deployment's build queue limit. Defaults to that limit; `-1` uses it too.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// Dockerfile An inline, self-contained Dockerfile body to build. Local files cannot be used with `COPY` or `ADD`; use `multipart/form-data` to upload a build context. Mutually exclusive with `source`.
@@ -3506,7 +3577,7 @@ type CreateMacosSandboxRequest struct {
 	// Cores CPU cores for this sandbox, at least 4. A Mac core is one CPU of the Mac (Apple Silicon has no SMT). Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).
 	Cores *int32 `json:"cores,omitempty"`
 
-	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// DiskMib Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
@@ -3782,7 +3853,7 @@ type CreateReservationsBulkRequestTermDays int32
 
 // CreateSandboxFromSnapshotRequest Settings for creating a Linux sandbox from a snapshot.
 type CreateSandboxFromSnapshotRequest struct {
-	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// IdempotencyKey Key used to replay the same create operation safely.
@@ -3859,7 +3930,7 @@ type CreateSandboxRequest struct {
 	// CpuType Preferred CPU type.
 	CpuType *string `json:"cpu_type,omitempty"`
 
-	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// Desktop Provision a Linux desktop. An empty object selects XFCE at 1280×720.
@@ -4250,7 +4321,7 @@ type ForkSandboxOperation struct {
 
 // ForkSandboxRequest defines model for ForkSandboxRequest.
 type ForkSandboxRequest struct {
-	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment. When it passes, the fork is removed, or, where timed-out creates are kept, it ends `failed` with error `queue_timed_out`.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment. When it passes, the fork is removed; where timed-out creates are kept, a fork whose copy never started ends `failed` with error `queue_timed_out` instead (not a macOS fork).
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// IdempotencyKey Key used to replay the same fork safely. Must agree with `Idempotency-Key` if both are set.
@@ -4400,7 +4471,7 @@ type Image struct {
 	// a region your organization runs are not charged.
 	BilledBytes *int64 `json:"billed_bytes,omitempty"`
 
-	// BuildStartedAt When a builder started the build; null before.
+	// BuildStartedAt When a builder started the image's current build attempt; null before, and when the image was moved to a build already under way.
 	BuildStartedAt *time.Time `json:"build_started_at,omitempty"`
 
 	// Bytes The image size in bytes, or null until the build completes.
@@ -4477,7 +4548,7 @@ type Image struct {
 	// project, and platform images cannot be renamed, converted, or deleted.
 	Platform bool `json:"platform"`
 
-	// QueueWaitSeconds Seconds the build waited for a builder; null before it started.
+	// QueueWaitSeconds Seconds the current build attempt waited for a builder; null when `build_started_at` is.
 	QueueWaitSeconds *int64 `json:"queue_wait_seconds,omitempty"`
 
 	// RegionId The home region.
@@ -4663,7 +4734,7 @@ type ImageListItem struct {
 	// a region your organization runs are not charged.
 	BilledBytes *int64 `json:"billed_bytes,omitempty"`
 
-	// BuildStartedAt When a builder started the build; null before.
+	// BuildStartedAt When a builder started the image's current build attempt; null before, and when the image was moved to a build already under way.
 	BuildStartedAt *time.Time `json:"build_started_at,omitempty"`
 
 	// Bytes The image size in bytes, or null until the build completes.
@@ -4743,7 +4814,7 @@ type ImageListItem struct {
 	// project, and platform images cannot be renamed, converted, or deleted.
 	Platform bool `json:"platform"`
 
-	// QueueWaitSeconds Seconds the build waited for a builder; null before it started.
+	// QueueWaitSeconds Seconds the current build attempt waited for a builder; null when `build_started_at` is.
 	QueueWaitSeconds *int64 `json:"queue_wait_seconds,omitempty"`
 
 	// RegionId The home region.
@@ -5185,7 +5256,7 @@ type MacReservation struct {
 	// ActivatedAt When the reservation became active.
 	ActivatedAt *time.Time `json:"activated_at,omitempty"`
 
-	// AutoRenew The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.
+	// AutoRenew The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. If the Mac fails and no replacement is free by `period_end`, the reservation waits for one for up to 7 more days. While it waits, it takes no new sandboxes and no renewal is charged. The wait ends early if the renewal would be refused, for example because the balance is too low. Once a replacement takes it, it renews by the same rule. Turn `auto_renew` off to end the wait. A reservation with `origin` `auto` ends at `period_end` instead.
 	AutoRenew bool `json:"auto_renew"`
 
 	// AutoRenewWhenEmpty Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false.
@@ -5222,7 +5293,7 @@ type MacReservation struct {
 	// it.
 	PendingMacStartedAt *time.Time `json:"pending_mac_started_at,omitempty"`
 
-	// PeriodEnd When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.
+	// PeriodEnd When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts. Moves later when a replacement Mac takes an auto-renewing reservation shortly before this time or after it, so the renewal has time to complete.
 	PeriodEnd *time.Time `json:"period_end,omitempty"`
 
 	// PeriodN The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods.
@@ -5239,6 +5310,9 @@ type MacReservation struct {
 	// reservations to their project; then it serves only this one. This
 	// project's monthly budget gates its renewals, manual and automatic,
 	// which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.
+	// Only this project can renew the reservation or change its auto-renew
+	// settings. If the project was deleted, other projects of the organization
+	// can only turn those settings off.
 	ProjectId openapi_types.UUID `json:"project_id"`
 
 	// RegionId The reservation region.
@@ -5259,6 +5333,9 @@ type MacReservation struct {
 
 	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).
 	SlotsUsed int64 `json:"slots_used"`
+
+	// Software The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.
+	Software *MacReservationSoftware `json:"software,omitempty"`
 
 	// Status The reservation status.
 	Status MacReservationStatus `json:"status"`
@@ -5282,12 +5359,24 @@ type MacReservationBatch struct {
 // MacReservationEndReason defines model for MacReservationEndReason.
 type MacReservationEndReason string
 
+// MacReservationFeature A create option that needs support from the Mac.
+//
+// - `network_policy`: limit the sandbox's outbound network access with `network_policy`.
+// - `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`.
+// - `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`.
+// - `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`.
+// - `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them.
+// - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.
+// - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.
+// - `ca_certificates`: trust your own certificate authorities with `ca_certificates`.
+type MacReservationFeature string
+
 // MacReservationListItem A Mac reservation with its pagination cursor.
 type MacReservationListItem struct {
 	// ActivatedAt When the reservation became active.
 	ActivatedAt *time.Time `json:"activated_at,omitempty"`
 
-	// AutoRenew The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.
+	// AutoRenew The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. If the Mac fails and no replacement is free by `period_end`, the reservation waits for one for up to 7 more days. While it waits, it takes no new sandboxes and no renewal is charged. The wait ends early if the renewal would be refused, for example because the balance is too low. Once a replacement takes it, it renews by the same rule. Turn `auto_renew` off to end the wait. A reservation with `origin` `auto` ends at `period_end` instead.
 	AutoRenew bool `json:"auto_renew"`
 
 	// AutoRenewWhenEmpty Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false.
@@ -5327,7 +5416,7 @@ type MacReservationListItem struct {
 	// it.
 	PendingMacStartedAt *time.Time `json:"pending_mac_started_at,omitempty"`
 
-	// PeriodEnd When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.
+	// PeriodEnd When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts. Moves later when a replacement Mac takes an auto-renewing reservation shortly before this time or after it, so the renewal has time to complete.
 	PeriodEnd *time.Time `json:"period_end,omitempty"`
 
 	// PeriodN The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods.
@@ -5344,6 +5433,9 @@ type MacReservationListItem struct {
 	// reservations to their project; then it serves only this one. This
 	// project's monthly budget gates its renewals, manual and automatic,
 	// which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.
+	// Only this project can renew the reservation or change its auto-renew
+	// settings. If the project was deleted, other projects of the organization
+	// can only turn those settings off.
 	ProjectId openapi_types.UUID `json:"project_id"`
 
 	// RegionId The reservation region.
@@ -5365,6 +5457,9 @@ type MacReservationListItem struct {
 	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).
 	SlotsUsed int64 `json:"slots_used"`
 
+	// Software The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.
+	Software *MacReservationSoftware `json:"software,omitempty"`
+
 	// Status The reservation status.
 	Status MacReservationStatus `json:"status"`
 
@@ -5374,6 +5469,21 @@ type MacReservationListItem struct {
 
 // MacReservationOrigin defines model for MacReservationOrigin.
 type MacReservationOrigin string
+
+// MacReservationSoftware The software on a reservation's Mac, as the Mac last reported it.
+type MacReservationSoftware struct {
+	// BuildSha The build identifier of the Mac's software. Null when the Mac did not report one.
+	BuildSha *string `json:"build_sha,omitempty"`
+
+	// BuiltAt When the Mac's software was built. Null when unknown.
+	BuiltAt *time.Time `json:"built_at,omitempty"`
+
+	// Features The create options this Mac supports. A create that names this reservation and uses one that is not listed is refused. A listed option does not mean that the Mac can take another sandbox now.
+	Features []MacReservationFeature `json:"features"`
+
+	// Version The Daytona release the Mac's software belongs to. Builds between two releases report the same version; `build_sha` tells them apart. Null when the Mac did not report one.
+	Version *string `json:"version,omitempty"`
+}
 
 // MacReservationStatus defines model for MacReservationStatus.
 type MacReservationStatus string
@@ -7275,14 +7385,16 @@ type ResizeSandboxRequest struct {
 type RestartSandboxRequest struct {
 	// QueueTimeoutSeconds Seconds the start that follows the restart's stop may wait for
 	// capacity. Defaults to 86400 (one day); `-1` uses the maximum. The wait
-	// is capped by the deployment.
+	// is capped by the deployment, and has no effect where the deployment
+	// does not queue wakes.
 	QueueTimeoutSeconds *int64 `json:"queue_timeout_seconds,omitempty"`
 }
 
 // ResumeSandboxRequest Options for a sandbox resume.
 type ResumeSandboxRequest struct {
 	// QueueTimeoutSeconds Seconds the resume may wait for capacity. Defaults to 86400 (one day);
-	// `-1` uses the maximum. The wait is capped by the deployment.
+	// `-1` uses the maximum. The wait is capped by the deployment, and has no
+	// effect where the deployment does not queue wakes.
 	QueueTimeoutSeconds *int64 `json:"queue_timeout_seconds,omitempty"`
 }
 
@@ -7502,7 +7614,8 @@ type Sandbox struct {
 
 	// Version Counter that increases with every change to this sandbox. Compare it
 	// with the `version` of a start, resume or restart response to ignore
-	// older reads.
+	// older reads. `0` on a read whose `status` may predate its version:
+	// read again.
 	Version *int64 `json:"version,omitempty"`
 }
 
@@ -7606,6 +7719,10 @@ type SandboxIdentity struct {
 	// AppliedRevision Revision the sandbox has applied, or null before the first one.
 	AppliedRevision *int64 `json:"applied_revision,omitempty"`
 
+	// AwsRole The IAM role that signs the sandbox's AWS requests, or null when it
+	// has none.
+	AwsRole *SandboxIdentityAwsRole `json:"aws_role,omitempty"`
+
 	// DesiredRevision Revision of the desired state, shared with the sandbox secrets.
 	DesiredRevision int64 `json:"desired_revision"`
 
@@ -7624,6 +7741,53 @@ type SandboxIdentity struct {
 	Status *string `json:"status,omitempty"`
 }
 
+// SandboxIdentityAwsRole An IAM role for the sandbox's AWS requests: the sandbox gets a
+// placeholder access key in `AWS_ACCESS_KEY_ID`, and a request it signs
+// with it to one of `allowed_domains` is signed again at egress with
+// temporary credentials of `role_arn`. Daytona obtains them from AWS STS
+// `AssumeRoleWithWebIdentity` with the sandbox's identity token, whose
+// audience is `daytona:aws-egress`. A sandbox has one AWS source: an `aws`
+// secret or an `aws_role`.
+type SandboxIdentityAwsRole struct {
+	// AllowedDomains The AWS hosts whose requests are signed: 1 to 50 hostnames or `*.`
+	// wildcards below a public suffix. List only the hosts the sandbox
+	// needs, such as `*.s3.us-east-1.amazonaws.com`. `*` is not accepted.
+	// Every call to IAM, Lake Formation, Deadline Cloud, DataZone and EKS Pod
+	// Identity, STS calls other than `GetCallerIdentity`, and some other
+	// calls whose answers carry AWS credentials are refused with 403; every
+	// other call within these hosts is signed, and its answer reaches the
+	// sandbox, credentials included (an ECR registry token, for example).
+	AllowedDomains []string `json:"allowed_domains"`
+
+	// RoleArn The ARN of an IAM role in the `aws` partition, at most 2048
+	// characters. Its trust policy must allow
+	// `sts:AssumeRoleWithWebIdentity` for the organization's Daytona
+	// identity provider with the audience `daytona:aws-egress`, and should
+	// match the token's subject to the project with `StringLike`
+	// (`org:<org_id>:project:<project_id>:*`); without that, sandboxes of
+	// every project of the organization can use the role.
+	RoleArn string `json:"role_arn"`
+}
+
+// SandboxIdentityAwsSessionTags AWS STS session tags in the `https://aws.amazon.com/tags` claim, which
+// `AssumeRoleWithWebIdentity` turns into the session's principal tags. Each
+// label of the token's `labels` claim is a tag when its value is letters,
+// numbers and spaces of any script and `_ . : / = + - @` (STS's tag value
+// pattern) and does not start with `aws:`; other labels are left out of
+// the tags. Every key in `claim_labels` must be a session tag key: 1 to 128
+// ASCII letters, digits, spaces and `_ . : / = + - @`, not starting with
+// `aws:`, and no two keys differing only in case. The role's trust policy
+// must allow `sts:TagSession`, or STS refuses every token that carries
+// tags. Applies to ES256 tokens; AWS STS does not verify ML-DSA-65.
+type SandboxIdentityAwsSessionTags struct {
+	// TransitiveTagKeys Keys from `claim_labels` whose tags pass on when the session assumes
+	// another role (`transitive_tag_keys`). No token is issued while one of
+	// these labels is missing or is not a tag value: in a role chain AWS
+	// lets the caller set any tag key not passed on, so the sandbox's
+	// source answers an error instead.
+	TransitiveTagKeys *[]string `json:"transitive_tag_keys,omitempty"`
+}
+
 // SandboxIdentityBinding An identity token binding as the sandbox holds it.
 type SandboxIdentityBinding struct {
 	// Alg The token's signing algorithm.
@@ -7634,6 +7798,9 @@ type SandboxIdentityBinding struct {
 
 	// Audience The token's audience (`aud`).
 	Audience string `json:"audience"`
+
+	// AwsSessionTags The AWS session tags the token carries, or null for none.
+	AwsSessionTags *SandboxIdentityAwsSessionTags `json:"aws_session_tags,omitempty"`
 
 	// ClaimLabels The sandbox label keys the token carries in its `labels` claim.
 	ClaimLabels []string `json:"claim_labels"`
@@ -7649,6 +7816,9 @@ type SandboxIdentityBinding struct {
 
 	// Prefix The text sent before the token in `header`, or null.
 	Prefix *string `json:"prefix,omitempty"`
+
+	// SubTemplate The template of the token's `sub`, or null for the default `sub`.
+	SubTemplate *string `json:"sub_template,omitempty"`
 }
 
 // SandboxIdentityFetch The identity token fetch endpoint: the sandbox fetches a short-lived
@@ -7660,6 +7830,10 @@ type SandboxIdentityFetch struct {
 	// Audiences The audiences the sandbox may fetch a token for: 1 to 5, each listed
 	// once.
 	Audiences []SandboxIdentityFetchAudience `json:"audiences"`
+
+	// AwsSessionTags AWS session tags from the ES256 tokens' `labels` claim. Omit it for
+	// none. Refused when no audience is ES256.
+	AwsSessionTags *SandboxIdentityAwsSessionTags `json:"aws_session_tags,omitempty"`
 
 	// ClaimLabels Up to 5 sandbox label keys whose current values the tokens carry in
 	// their `labels` claim.
@@ -7675,6 +7849,21 @@ type SandboxIdentityFetch struct {
 	// userspace process in the sandbox proxies (rootless Docker, Podman) is
 	// not stopped.
 	HopLimit *int64 `json:"hop_limit,omitempty"`
+
+	// SubTemplate A template for the tokens' `sub`, which is otherwise
+	// `org:<org_id>:project:<project_id>:sandbox:<sandbox_id>`. At most 256
+	// bytes, starting with `org:{org_id}:project:{project_id}:`, printable
+	// ASCII outside its placeholders `{org_id}`, `{project_id}`,
+	// `{sandbox_id}` and `{labels.<key>}` (a key in `claim_labels`), each
+	// used at most once. `sandbox:` may follow the start only as
+	// `sandbox:{sandbox_id}`, and no label may follow it where its value could
+	// spell `sandbox:`. A label the `labels` claim leaves out, or whose value
+	// has control characters, is empty. Refused when its text and the two
+	// ids alone render more than 255 characters, the longest `sub` AWS STS
+	// documents; `{sandbox_id}` and label values can still take a `sub`
+	// past 255, which STS may refuse. Applies to ES256 tokens; an ML-DSA-65
+	// token keeps the default `sub`. Refused when no audience is ES256.
+	SubTemplate *string `json:"sub_template,omitempty"`
 }
 
 // SandboxIdentityFetchAudience One audience of the fetch endpoint and the algorithm its tokens are
@@ -7690,6 +7879,10 @@ type SandboxIdentityFetchAudience struct {
 
 // SandboxIdentitySettings The sandbox's identity settings beside its `identity_tokens`.
 type SandboxIdentitySettings struct {
+	// AwsRole The IAM role whose temporary credentials sign the sandbox's AWS
+	// requests. Omit it for none.
+	AwsRole *SandboxIdentityAwsRole `json:"aws_role,omitempty"`
+
 	// Fetch The identity token fetch endpoint. Omit it for none.
 	Fetch *SandboxIdentityFetch `json:"fetch,omitempty"`
 }
@@ -7709,6 +7902,10 @@ type SandboxIdentityToken struct {
 	// Audience The token's audience (`aud`): 1 to 512 bytes, no control characters,
 	// not starting with `daytona:`.
 	Audience string `json:"audience"`
+
+	// AwsSessionTags AWS session tags from the token's `labels` claim. Omit it for none.
+	// Refused on an ML-DSA-65 binding.
+	AwsSessionTags *SandboxIdentityAwsSessionTags `json:"aws_session_tags,omitempty"`
 
 	// ClaimLabels Up to 5 sandbox label keys whose current values the token carries in
 	// its `labels` claim.
@@ -7731,6 +7928,20 @@ type SandboxIdentityToken struct {
 	// Prefix Printable ASCII sent before the token in `header`, such as `Bearer `.
 	// Requires `header`.
 	Prefix *string `json:"prefix,omitempty"`
+
+	// SubTemplate A template for the token's `sub`, which is otherwise
+	// `org:<org_id>:project:<project_id>:sandbox:<sandbox_id>`. At most 256
+	// bytes, starting with `org:{org_id}:project:{project_id}:`, printable
+	// ASCII outside its placeholders `{org_id}`, `{project_id}`,
+	// `{sandbox_id}` and `{labels.<key>}` (a key in `claim_labels`), each
+	// used at most once. `sandbox:` may follow the start only as
+	// `sandbox:{sandbox_id}`, and no label may follow it where its value could
+	// spell `sandbox:`. A label the `labels` claim leaves out, or whose value
+	// has control characters, is empty. Refused when its text and the two
+	// ids alone render more than 255 characters, the longest `sub` AWS STS
+	// documents; `{sandbox_id}` and label values can still take a `sub`
+	// past 255, which STS may refuse. Refused on an ML-DSA-65 binding.
+	SubTemplate *string `json:"sub_template,omitempty"`
 }
 
 // SandboxLabels Response for `PUT /sandboxes/{id}/labels`.
@@ -7940,7 +8151,8 @@ type SandboxListItem struct {
 
 	// Version Counter that increases with every change to this sandbox. Compare it
 	// with the `version` of a start, resume or restart response to ignore
-	// older reads.
+	// older reads. `0` on a read whose `status` may predate its version:
+	// read again.
 	Version *int64 `json:"version,omitempty"`
 }
 
@@ -8115,7 +8327,7 @@ type SandboxTimeoutLimits struct {
 	MaxSeconds int64 `json:"max_seconds"`
 }
 
-// SandboxWakeOperation An accepted start, resume or restart of a sandbox: the [`AsyncOperation`]
+// SandboxWakeOperation An accepted start, resume or restart of a sandbox: the `AsyncOperation`
 // envelope plus the pending wake.
 type SandboxWakeOperation struct {
 	// Id The ID of the sandbox.
@@ -8152,12 +8364,18 @@ type Secret struct {
 	// Description The user-facing description, or null when absent.
 	Description *string `json:"description,omitempty"`
 
+	// Kind What the secret holds: `value`, or `aws` for an AWS access key pair.
+	Kind SecretKind `json:"kind"`
+
 	// Name The secret name.
 	Name string `json:"name"`
 
 	// UpdatedAt When the secret was last updated.
 	UpdatedAt time.Time `json:"updated_at"`
 }
+
+// SecretKind What a secret holds.
+type SecretKind string
 
 // SecretPage GET /secrets response envelope.
 type SecretPage struct {
@@ -8183,6 +8401,9 @@ type SecretSearchListItem struct {
 
 	// Description The user-facing description, or null when absent.
 	Description *string `json:"description,omitempty"`
+
+	// Kind What the secret holds: `value`, or `aws` for an AWS access key pair.
+	Kind SecretKind `json:"kind"`
 
 	// Name The secret name.
 	Name string `json:"name"`
@@ -8282,6 +8503,11 @@ type SetRegistryRequestKind string
 
 // SetSandboxIdentityRequest defines model for SetSandboxIdentityRequest.
 type SetSandboxIdentityRequest struct {
+	// AwsRole The IAM role that signs the sandbox's AWS requests. Omit it, or send
+	// null, to remove it. A role that stays keeps the placeholder in
+	// `AWS_ACCESS_KEY_ID`.
+	AwsRole *SandboxIdentityAwsRole `json:"aws_role,omitempty"`
+
 	// Fetch The identity token fetch endpoint. Omit it, or send null, to remove
 	// it.
 	Fetch *SandboxIdentityFetch `json:"fetch,omitempty"`
@@ -8367,11 +8593,23 @@ type SetSecretRequest struct {
 	// Empty or omitted is rejected. Existing stored rows are not migrated.
 	AllowedDomains *[]string `json:"allowed_domains,omitempty"`
 
+	// Aws An AWS access key pair, for an `aws` secret: requests the sandbox
+	// signs with the stand-in key in `AWS_ACCESS_KEY_ID` are signed again
+	// with it on their way to the secret's allowed domains. Exactly one of
+	// `value` and `aws` is required. Write-only — never echoed back.
+	// Every call to IAM, Lake Formation, Deadline Cloud, DataZone and EKS Pod
+	// Identity, STS calls other than `GetCallerIdentity`, and some other
+	// calls whose answers carry AWS credentials are refused with 403; every
+	// other call within those domains is signed, and its answer reaches the
+	// sandbox, credentials included (an ECR registry token, for example).
+	Aws *AwsSecretCredentials `json:"aws,omitempty"`
+
 	// Description An optional user-facing description.
 	Description *string `json:"description,omitempty"`
 
-	// Value The secret value (max 64 KiB). Write-only — never echoed back.
-	Value string `json:"value"`
+	// Value The secret value (max 64 KiB), for a `value` secret. Exactly one of
+	// `value` and `aws` is required. Write-only — never echoed back.
+	Value *string `json:"value,omitempty"`
 }
 
 // SignSandboxAccessUrlRequest A request to sign a sandbox access URL.
@@ -8652,7 +8890,8 @@ type SsoSetupLink struct {
 // StartSandboxRequest Options for a sandbox start.
 type StartSandboxRequest struct {
 	// QueueTimeoutSeconds Seconds the start may wait for capacity. Defaults to 86400 (one day);
-	// `-1` uses the maximum. The wait is capped by the deployment.
+	// `-1` uses the maximum. The wait is capped by the deployment, and has no
+	// effect where the deployment does not queue wakes.
 	QueueTimeoutSeconds *int64 `json:"queue_timeout_seconds,omitempty"`
 }
 
@@ -8898,21 +9137,28 @@ type UpdateSandboxLifecyclePolicyRequest struct {
 }
 
 // UpdateSecretRequest A partial update of an existing secret. Every field is optional; an
-// absent field keeps its stored value. Without `value`, `allowed_domains`
-// can only remove hosts from the stored scope.
+// absent field keeps its stored value. Without `value` or `aws`,
+// `allowed_domains` can only remove hosts from the stored scope.
 type UpdateSecretRequest struct {
 	// AllowedDomains The replacement egress scope, in the same form as on create. Without
-	// `value`, every entry must already be covered by the stored scope: a
-	// request can remove hosts the value reaches, never add them. To add
-	// hosts, send `value` too. Omit it to keep the stored scope.
+	// `value` or `aws`, every entry must already be covered by the stored
+	// scope: a request can remove hosts the secret reaches, never add them.
+	// To add hosts, send `value` or `aws` too. Omit it to keep the stored
+	// scope.
 	AllowedDomains *[]string `json:"allowed_domains,omitempty"`
+
+	// Aws The replacement credentials of an `aws` secret, in the same form as on
+	// create. They replace the stored credentials whole: a `session_token`
+	// left out is removed. Write-only — never echoed back. Omit it to keep
+	// the stored credentials.
+	Aws *AwsSecretCredentials `json:"aws,omitempty"`
 
 	// Description The replacement description; `null` clears it. Omit it to keep the
 	// stored description.
 	Description *string `json:"description,omitempty"`
 
-	// Value The replacement value (max 64 KiB). Write-only — never echoed back.
-	// Omit it to keep the stored value.
+	// Value The replacement value (max 64 KiB) of a `value` secret. Write-only —
+	// never echoed back. Omit it to keep the stored value.
 	Value *string `json:"value,omitempty"`
 }
 

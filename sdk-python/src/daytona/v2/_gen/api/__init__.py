@@ -14,6 +14,7 @@ from daytona.v2._gen.api.models.audit_config import AuditConfig as AuditConfig
 from daytona.v2._gen.api.models.audit_log_entry import AuditLogEntry as AuditLogEntry
 from daytona.v2._gen.api.models.audit_log_page import AuditLogPage as AuditLogPage
 from daytona.v2._gen.api.models.automatic_top_up import AutomaticTopUp as AutomaticTopUp
+from daytona.v2._gen.api.models.aws_secret_credentials import AwsSecretCredentials as AwsSecretCredentials
 from daytona.v2._gen.api.models.balance import Balance as Balance
 from daytona.v2._gen.api.models.balance_applicable_to import BalanceApplicableTo as BalanceApplicableTo
 from daytona.v2._gen.api.models.balance_notification import BalanceNotification as BalanceNotification
@@ -163,8 +164,10 @@ from daytona.v2._gen.api.models.mac_price import MacPrice as MacPrice
 from daytona.v2._gen.api.models.mac_reservation import MacReservation as MacReservation
 from daytona.v2._gen.api.models.mac_reservation_batch import MacReservationBatch as MacReservationBatch
 from daytona.v2._gen.api.models.mac_reservation_end_reason import MacReservationEndReason as MacReservationEndReason
+from daytona.v2._gen.api.models.mac_reservation_feature import MacReservationFeature as MacReservationFeature
 from daytona.v2._gen.api.models.mac_reservation_list_item import MacReservationListItem as MacReservationListItem
 from daytona.v2._gen.api.models.mac_reservation_origin import MacReservationOrigin as MacReservationOrigin
+from daytona.v2._gen.api.models.mac_reservation_software import MacReservationSoftware as MacReservationSoftware
 from daytona.v2._gen.api.models.mac_reservation_status import MacReservationStatus as MacReservationStatus
 from daytona.v2._gen.api.models.mac_resources import MacResources as MacResources
 from daytona.v2._gen.api.models.mac_term_price import MacTermPrice as MacTermPrice
@@ -290,6 +293,8 @@ from daytona.v2._gen.api.models.sandbox_class import SandboxClass as SandboxClas
 from daytona.v2._gen.api.models.sandbox_create_operation import SandboxCreateOperation as SandboxCreateOperation
 from daytona.v2._gen.api.models.sandbox_event_ticket import SandboxEventTicket as SandboxEventTicket
 from daytona.v2._gen.api.models.sandbox_identity import SandboxIdentity as SandboxIdentity
+from daytona.v2._gen.api.models.sandbox_identity_aws_role import SandboxIdentityAwsRole as SandboxIdentityAwsRole
+from daytona.v2._gen.api.models.sandbox_identity_aws_session_tags import SandboxIdentityAwsSessionTags as SandboxIdentityAwsSessionTags
 from daytona.v2._gen.api.models.sandbox_identity_binding import SandboxIdentityBinding as SandboxIdentityBinding
 from daytona.v2._gen.api.models.sandbox_identity_fetch import SandboxIdentityFetch as SandboxIdentityFetch
 from daytona.v2._gen.api.models.sandbox_identity_fetch_audience import SandboxIdentityFetchAudience as SandboxIdentityFetchAudience
@@ -317,6 +322,7 @@ from daytona.v2._gen.api.models.sandbox_timeout_limits import SandboxTimeoutLimi
 from daytona.v2._gen.api.models.sandbox_wake_operation import SandboxWakeOperation as SandboxWakeOperation
 from daytona.v2._gen.api.models.search_total_relation import SearchTotalRelation as SearchTotalRelation
 from daytona.v2._gen.api.models.secret import Secret as Secret
+from daytona.v2._gen.api.models.secret_kind import SecretKind as SecretKind
 from daytona.v2._gen.api.models.secret_page import SecretPage as SecretPage
 from daytona.v2._gen.api.models.secret_search_list_item import SecretSearchListItem as SecretSearchListItem
 from daytona.v2._gen.api.models.secret_search_page import SecretSearchPage as SecretSearchPage

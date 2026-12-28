@@ -10704,7 +10704,7 @@ describe('macOS sandboxes and reservations', () => {
   it('surfaces coded macOS create failures with their code', async () => {
     const client = macClient()
     const post = jest.spyOn(clientInstance(client), 'post')
-    for (const [status, code] of [[409, 'NO_ACTIVE_RESERVATION'], [409, 'AUTO_RESERVE_LIMIT_REACHED'], [409, 'MAC_DISK_FULL'], [404, 'RESERVATION_NOT_FOUND'], [402, 'INSUFFICIENT_BALANCE']] as const) {
+    for (const [status, code] of [[409, 'NO_ACTIVE_RESERVATION'], [409, 'AUTO_RESERVE_LIMIT_REACHED'], [409, 'MAC_DISK_FULL'], [409, 'RESERVATION_UNAVAILABLE'], [404, 'RESERVATION_NOT_FOUND'], [402, 'INSUFFICIENT_BALANCE']] as const) {
       post.mockRejectedValueOnce(createAxiosDaytonaError({
         isAxiosError: true,
         message: `Request failed with status code ${status}`,

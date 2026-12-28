@@ -23,7 +23,11 @@ func reservationFixture() map[string]any {
 		"period_started_at": "2026-10-22T00:02:00Z", "period_end": "2026-10-23T00:02:00Z",
 		"reissued_at": "2026-10-21T00:00:00Z", "ended_at": "2026-10-23T00:02:01Z",
 		"end_reason": "expired", "renewal_pending": true, "renewal_error": "budget held",
-		"term_days":    30,
+		"term_days": 30,
+		"software": map[string]any{
+			"version": "2.0.0", "build_sha": "0123456789abcdef0123456789abcdef01234567", "built_at": "2026-10-19T00:00:00Z",
+			"features": []string{"network_policy", "ca_certificates"},
+		},
 		"future_field": true,
 	}
 }
@@ -49,6 +53,12 @@ func expectedReservation() MacReservation {
 		Origin: MacReservationOriginAuto, RawOrigin: "auto",
 		EndReason: MacReservationEndReasonExpired, RawEndReason: "expired",
 		TermDays: 30,
+		Software: &MacReservationSoftware{
+			Version: "2.0.0", BuildSHA: "0123456789abcdef0123456789abcdef01234567",
+			BuiltAt:     time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC),
+			Features:    []MacReservationFeature{MacReservationFeatureNetworkPolicy, MacReservationFeatureCACertificates},
+			RawFeatures: []string{"network_policy", "ca_certificates"},
+		},
 	}
 }
 

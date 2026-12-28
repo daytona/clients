@@ -484,6 +484,7 @@
           "NO_ACTIVE_RESERVATION",
           "NO_FREE_SLOT",
           "RESERVATION_NOT_FOUND",
+          "RESERVATION_UNAVAILABLE",
           "NO_MAC_AVAILABLE",
           "MAC_DISK_FULL",
           "DISK_NOT_READY",
@@ -818,6 +819,39 @@
         "required": [
           "enabled",
           "currency"
+        ],
+        "type": "object"
+      },
+      "AwsSecretCredentials": {
+        "additionalProperties": false,
+        "description": "An AWS access key pair, and the session token of temporary credentials.",
+        "properties": {
+          "access_key_id": {
+            "description": "The access key id: 16 to 128 characters of `A`-`Z` and `0`-`9`.",
+            "example": "AKIAIOSFODNN7EXAMPLE",
+            "maxLength": 128,
+            "minLength": 16,
+            "pattern": "^[A-Z0-9]+$",
+            "type": "string"
+          },
+          "secret_access_key": {
+            "description": "The secret access key: 1 to 128 printable ASCII characters, no\nwhitespace. Write-only \u2014 never echoed back.",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[!-~]+$",
+            "type": "string"
+          },
+          "session_token": {
+            "description": "The session token of temporary credentials: 1 to 8192 printable ASCII\ncharacters, no whitespace. Write-only \u2014 never echoed back.",
+            "maxLength": 8192,
+            "minLength": 1,
+            "pattern": "^[!-~]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_key_id",
+          "secret_access_key"
         ],
         "type": "object"
       },
@@ -2254,7 +2288,7 @@
             ]
           },
           "create_timeout_seconds": {
-            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.",
+            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.",
             "format": "int64",
             "type": [
               "integer",
@@ -2507,7 +2541,7 @@
             ]
           },
           "create_timeout_seconds": {
-            "description": "Seconds the build may wait for a builder. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment.",
+            "description": "Seconds the build may wait for a builder, at most the deployment's build queue limit. Defaults to that limit; `-1` uses it too.",
             "format": "int64",
             "type": [
               "integer",
@@ -2570,7 +2604,7 @@
             ]
           },
           "create_timeout_seconds": {
-            "description": "Seconds the build may wait for a builder. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment.",
+            "description": "Seconds the build may wait for a builder, at most the deployment's build queue limit. Defaults to that limit; `-1` uses it too.",
             "format": "int64",
             "type": [
               "integer",
@@ -2676,7 +2710,7 @@
             ]
           },
           "create_timeout_seconds": {
-            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.",
+            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.",
             "format": "int64",
             "type": [
               "integer",
@@ -3242,7 +3276,7 @@
         "description": "Settings for creating a Linux sandbox from a snapshot.",
         "properties": {
           "create_timeout_seconds": {
-            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.",
+            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.",
             "format": "int64",
             "type": [
               "integer",
@@ -3401,7 +3435,7 @@
             ]
           },
           "create_timeout_seconds": {
-            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.",
+            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.",
             "format": "int64",
             "type": [
               "integer",
@@ -4211,7 +4245,7 @@
       "ForkSandboxRequest": {
         "properties": {
           "create_timeout_seconds": {
-            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment. When it passes, the fork is removed, or, where timed-out creates are kept, it ends `failed` with error `queue_timed_out`.",
+            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment. When it passes, the fork is removed; where timed-out creates are kept, a fork whose copy never started ends `failed` with error `queue_timed_out` instead (not a macOS fork).",
             "format": "int64",
             "type": [
               "integer",
@@ -4507,7 +4541,7 @@
             ]
           },
           "build_started_at": {
-            "description": "When a builder started the build; null before.",
+            "description": "When a builder started the image's current build attempt; null before, and when the image was moved to a build already under way.",
             "format": "date-time",
             "type": [
               "string",
@@ -4626,7 +4660,7 @@
             "type": "boolean"
           },
           "queue_wait_seconds": {
-            "description": "Seconds the build waited for a builder; null before it started.",
+            "description": "Seconds the current build attempt waited for a builder; null when `build_started_at` is.",
             "format": "int64",
             "type": [
               "integer",
@@ -5024,7 +5058,7 @@
             ]
           },
           "build_started_at": {
-            "description": "When a builder started the build; null before.",
+            "description": "When a builder started the image's current build attempt; null before, and when the image was moved to a build already under way.",
             "format": "date-time",
             "type": [
               "string",
@@ -5147,7 +5181,7 @@
             "type": "boolean"
           },
           "queue_wait_seconds": {
-            "description": "Seconds the build waited for a builder; null before it started.",
+            "description": "Seconds the current build attempt waited for a builder; null when `build_started_at` is.",
             "format": "int64",
             "type": [
               "integer",
@@ -6121,7 +6155,7 @@
             ]
           },
           "auto_renew": {
-            "description": "The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.",
+            "description": "The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. If the Mac fails and no replacement is free by `period_end`, the reservation waits for one for up to 7 more days. While it waits, it takes no new sandboxes and no renewal is charged. The wait ends early if the renewal would be refused, for example because the balance is too low. Once a replacement takes it, it renews by the same rule. Turn `auto_renew` off to end the wait. A reservation with `origin` `auto` ends at `period_end` instead.",
             "type": "boolean"
           },
           "auto_renew_when_empty": {
@@ -6192,7 +6226,7 @@
             ]
           },
           "period_end": {
-            "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.",
+            "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts. Moves later when a replacement Mac takes an auto-renewing reservation shortly before this time or after it, so the renewal has time to complete.",
             "format": "date-time",
             "type": [
               "string",
@@ -6218,7 +6252,7 @@
             ]
           },
           "project_id": {
-            "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization, unless the organization ties\nreservations to their project; then it serves only this one. This\nproject's monthly budget gates its renewals, manual and automatic,\nwhich answer `PROJECT_BUDGET_EXCEEDED` while the project is held.",
+            "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization, unless the organization ties\nreservations to their project; then it serves only this one. This\nproject's monthly budget gates its renewals, manual and automatic,\nwhich answer `PROJECT_BUDGET_EXCEEDED` while the project is held.\nOnly this project can renew the reservation or change its auto-renew\nsettings. If the project was deleted, other projects of the organization\ncan only turn those settings off.",
             "format": "uuid",
             "type": "string"
           },
@@ -6253,6 +6287,17 @@
             "description": "macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).",
             "format": "int64",
             "type": "integer"
+          },
+          "software": {
+            "description": "The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MacReservationSoftware"
+              }
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/MacReservationStatus",
@@ -6324,6 +6369,21 @@
         "type": "string",
         "x-daytona-open-enum": true
       },
+      "MacReservationFeature": {
+        "description": "A create option that needs support from the Mac.\n\n- `network_policy`: limit the sandbox's outbound network access with `network_policy`.\n- `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`.\n- `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`.\n- `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`.\n- `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them.\n- `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.\n- `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.\n- `ca_certificates`: trust your own certificate authorities with `ca_certificates`.",
+        "enum": [
+          "network_policy",
+          "outbound_proxy",
+          "outbound_proxy_credentials",
+          "outbound_proxy_identity",
+          "passthrough_domains",
+          "identity_tokens",
+          "identity_fetch",
+          "ca_certificates"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
       "MacReservationListItem": {
         "allOf": [
           {
@@ -6351,6 +6411,44 @@
         ],
         "type": "string",
         "x-daytona-open-enum": true
+      },
+      "MacReservationSoftware": {
+        "description": "The software on a reservation's Mac, as the Mac last reported it.",
+        "properties": {
+          "build_sha": {
+            "description": "The build identifier of the Mac's software. Null when the Mac did not report one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "built_at": {
+            "description": "When the Mac's software was built. Null when unknown.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "features": {
+            "description": "The create options this Mac supports. A create that names this reservation and uses one that is not listed is refused. A listed option does not mean that the Mac can take another sandbox now.",
+            "items": {
+              "$ref": "#/components/schemas/MacReservationFeature"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "The Daytona release the Mac's software belongs to. Builds between two releases report the same version; `build_sha` tells them apart. Null when the Mac did not report one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "type": "object"
       },
       "MacReservationStatus": {
         "enum": [
@@ -9842,7 +9940,7 @@
         "description": "Options for a sandbox restart.",
         "properties": {
           "queue_timeout_seconds": {
-            "description": "Seconds the start that follows the restart's stop may wait for\ncapacity. Defaults to 86400 (one day); `-1` uses the maximum. The wait\nis capped by the deployment.",
+            "description": "Seconds the start that follows the restart's stop may wait for\ncapacity. Defaults to 86400 (one day); `-1` uses the maximum. The wait\nis capped by the deployment, and has no effect where the deployment\ndoes not queue wakes.",
             "format": "int64",
             "type": [
               "integer",
@@ -9856,7 +9954,7 @@
         "description": "Options for a sandbox resume.",
         "properties": {
           "queue_timeout_seconds": {
-            "description": "Seconds the resume may wait for capacity. Defaults to 86400 (one day);\n`-1` uses the maximum. The wait is capped by the deployment.",
+            "description": "Seconds the resume may wait for capacity. Defaults to 86400 (one day);\n`-1` uses the maximum. The wait is capped by the deployment, and has no\neffect where the deployment does not queue wakes.",
             "format": "int64",
             "type": [
               "integer",
@@ -10309,7 +10407,7 @@
             ]
           },
           "version": {
-            "description": "Counter that increases with every change to this sandbox. Compare it\nwith the `version` of a start, resume or restart response to ignore\nolder reads.",
+            "description": "Counter that increases with every change to this sandbox. Compare it\nwith the `version` of a start, resume or restart response to ignore\nolder reads. `0` on a read whose `status` may predate its version:\nread again.",
             "format": "int64",
             "type": "integer"
           }
@@ -10516,6 +10614,17 @@
               "null"
             ]
           },
+          "aws_role": {
+            "description": "The IAM role that signs the sandbox's AWS requests, or null when it\nhas none.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SandboxIdentityAwsRole"
+              }
+            ]
+          },
           "desired_revision": {
             "description": "Revision of the desired state, shared with the sandbox secrets.",
             "format": "int64",
@@ -10560,6 +10669,47 @@
         ],
         "type": "object"
       },
+      "SandboxIdentityAwsRole": {
+        "additionalProperties": false,
+        "description": "An IAM role for the sandbox's AWS requests: the sandbox gets a\nplaceholder access key in `AWS_ACCESS_KEY_ID`, and a request it signs\nwith it to one of `allowed_domains` is signed again at egress with\ntemporary credentials of `role_arn`. Daytona obtains them from AWS STS\n`AssumeRoleWithWebIdentity` with the sandbox's identity token, whose\naudience is `daytona:aws-egress`. A sandbox has one AWS source: an `aws`\nsecret or an `aws_role`.",
+        "properties": {
+          "allowed_domains": {
+            "description": "The AWS hosts whose requests are signed: 1 to 50 hostnames or `*.`\nwildcards below a public suffix. List only the hosts the sandbox\nneeds, such as `*.s3.us-east-1.amazonaws.com`. `*` is not accepted.\nEvery call to IAM, Lake Formation, Deadline Cloud, DataZone and EKS Pod\nIdentity, STS calls other than `GetCallerIdentity`, and some other\ncalls whose answers carry AWS credentials are refused with 403; every\nother call within these hosts is signed, and its answer reaches the\nsandbox, credentials included (an ECR registry token, for example).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          },
+          "role_arn": {
+            "description": "The ARN of an IAM role in the `aws` partition, at most 2048\ncharacters. Its trust policy must allow\n`sts:AssumeRoleWithWebIdentity` for the organization's Daytona\nidentity provider with the audience `daytona:aws-egress`, and should\nmatch the token's subject to the project with `StringLike`\n(`org:<org_id>:project:<project_id>:*`); without that, sandboxes of\nevery project of the organization can use the role.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_arn",
+          "allowed_domains"
+        ],
+        "type": "object"
+      },
+      "SandboxIdentityAwsSessionTags": {
+        "additionalProperties": false,
+        "description": "AWS STS session tags in the `https://aws.amazon.com/tags` claim, which\n`AssumeRoleWithWebIdentity` turns into the session's principal tags. Each\nlabel of the token's `labels` claim is a tag when its value is letters,\nnumbers and spaces of any script and `_ . : / = + - @` (STS's tag value\npattern) and does not start with `aws:`; other labels are left out of\nthe tags. Every key in `claim_labels` must be a session tag key: 1 to 128\nASCII letters, digits, spaces and `_ . : / = + - @`, not starting with\n`aws:`, and no two keys differing only in case. The role's trust policy\nmust allow `sts:TagSession`, or STS refuses every token that carries\ntags. Applies to ES256 tokens; AWS STS does not verify ML-DSA-65.",
+        "properties": {
+          "transitive_tag_keys": {
+            "description": "Keys from `claim_labels` whose tags pass on when the session assumes\nanother role (`transitive_tag_keys`). No token is issued while one of\nthese labels is missing or is not a tag value: in a role chain AWS\nlets the caller set any tag key not passed on, so the sandbox's\nsource answers an error instead.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "SandboxIdentityBinding": {
         "description": "An identity token binding as the sandbox holds it.",
         "properties": {
@@ -10577,6 +10727,17 @@
           "audience": {
             "description": "The token's audience (`aud`).",
             "type": "string"
+          },
+          "aws_session_tags": {
+            "description": "The AWS session tags the token carries, or null for none.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SandboxIdentityAwsSessionTags"
+              }
+            ]
           },
           "claim_labels": {
             "description": "The sandbox label keys the token carries in its `labels` claim.",
@@ -10607,6 +10768,13 @@
               "string",
               "null"
             ]
+          },
+          "sub_template": {
+            "description": "The template of the token's `sub`, or null for the default `sub`.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -10632,6 +10800,17 @@
             "minItems": 1,
             "type": "array"
           },
+          "aws_session_tags": {
+            "description": "AWS session tags from the ES256 tokens' `labels` claim. Omit it for\nnone. Refused when no audience is ES256.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SandboxIdentityAwsSessionTags"
+              }
+            ]
+          },
           "claim_labels": {
             "description": "Up to 5 sandbox label keys whose current values the tokens carry in\ntheir `labels` claim.",
             "items": {
@@ -10655,6 +10834,15 @@
             "maximum": 64,
             "minimum": 1,
             "type": "integer"
+          },
+          "sub_template": {
+            "description": "A template for the tokens' `sub`, which is otherwise\n`org:<org_id>:project:<project_id>:sandbox:<sandbox_id>`. At most 256\nbytes, starting with `org:{org_id}:project:{project_id}:`, printable\nASCII outside its placeholders `{org_id}`, `{project_id}`,\n`{sandbox_id}` and `{labels.<key>}` (a key in `claim_labels`), each\nused at most once. `sandbox:` may follow the start only as\n`sandbox:{sandbox_id}`, and no label may follow it where its value could\nspell `sandbox:`. A label the `labels` claim leaves out, or whose value\nhas control characters, is empty. Refused when its text and the two\nids alone render more than 255 characters, the longest `sub` AWS STS\ndocuments; `{sandbox_id}` and label values can still take a `sub`\npast 255, which STS may refuse. Applies to ES256 tokens; an ML-DSA-65\ntoken keeps the default `sub`. Refused when no audience is ES256.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -10686,6 +10874,17 @@
         "additionalProperties": false,
         "description": "The sandbox's identity settings beside its `identity_tokens`.",
         "properties": {
+          "aws_role": {
+            "description": "The IAM role whose temporary credentials sign the sandbox's AWS\nrequests. Omit it for none.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SandboxIdentityAwsRole"
+              }
+            ]
+          },
           "fetch": {
             "description": "The identity token fetch endpoint. Omit it for none.",
             "oneOf": [
@@ -10722,6 +10921,17 @@
             "maxLength": 512,
             "minLength": 1,
             "type": "string"
+          },
+          "aws_session_tags": {
+            "description": "AWS session tags from the token's `labels` claim. Omit it for none.\nRefused on an ML-DSA-65 binding.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SandboxIdentityAwsSessionTags"
+              }
+            ]
           },
           "claim_labels": {
             "description": "Up to 5 sandbox label keys whose current values the token carries in\nits `labels` claim.",
@@ -10760,6 +10970,15 @@
             "description": "Printable ASCII sent before the token in `header`, such as `Bearer `.\nRequires `header`.",
             "maxLength": 64,
             "pattern": "^[ -~]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sub_template": {
+            "description": "A template for the token's `sub`, which is otherwise\n`org:<org_id>:project:<project_id>:sandbox:<sandbox_id>`. At most 256\nbytes, starting with `org:{org_id}:project:{project_id}:`, printable\nASCII outside its placeholders `{org_id}`, `{project_id}`,\n`{sandbox_id}` and `{labels.<key>}` (a key in `claim_labels`), each\nused at most once. `sandbox:` may follow the start only as\n`sandbox:{sandbox_id}`, and no label may follow it where its value could\nspell `sandbox:`. A label the `labels` claim leaves out, or whose value\nhas control characters, is empty. Refused when its text and the two\nids alone render more than 255 characters, the longest `sub` AWS STS\ndocuments; `{sandbox_id}` and label values can still take a `sub`\npast 255, which STS may refuse. Refused on an ML-DSA-65 binding.",
+            "maxLength": 256,
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -11247,7 +11466,7 @@
         "type": "object"
       },
       "SandboxWakeOperation": {
-        "description": "An accepted start, resume or restart of a sandbox: the [`AsyncOperation`]\nenvelope plus the pending wake.",
+        "description": "An accepted start, resume or restart of a sandbox: the `AsyncOperation`\nenvelope plus the pending wake.",
         "properties": {
           "id": {
             "description": "The ID of the sandbox.",
@@ -11311,6 +11530,10 @@
               "null"
             ]
           },
+          "kind": {
+            "$ref": "#/components/schemas/SecretKind",
+            "description": "What the secret holds: `value`, or `aws` for an AWS access key pair."
+          },
           "name": {
             "description": "The secret name.",
             "example": "OPENAI_API_KEY",
@@ -11324,11 +11547,21 @@
         },
         "required": [
           "allowed_domains",
+          "kind",
           "name",
           "created_at",
           "updated_at"
         ],
         "type": "object"
+      },
+      "SecretKind": {
+        "description": "What a secret holds.",
+        "enum": [
+          "value",
+          "aws"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
       },
       "SecretPage": {
         "description": "GET /secrets response envelope.",
@@ -11574,6 +11807,17 @@
       "SetSandboxIdentityRequest": {
         "additionalProperties": false,
         "properties": {
+          "aws_role": {
+            "description": "The IAM role that signs the sandbox's AWS requests. Omit it, or send\nnull, to remove it. A role that stays keeps the placeholder in\n`AWS_ACCESS_KEY_ID`.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SandboxIdentityAwsRole"
+              }
+            ]
+          },
           "fetch": {
             "description": "The identity token fetch endpoint. Omit it, or send null, to remove\nit.",
             "oneOf": [
@@ -11703,6 +11947,10 @@
             },
             "type": "array"
           },
+          "aws": {
+            "$ref": "#/components/schemas/AwsSecretCredentials",
+            "description": "An AWS access key pair, for an `aws` secret: requests the sandbox\nsigns with the stand-in key in `AWS_ACCESS_KEY_ID` are signed again\nwith it on their way to the secret's allowed domains. Exactly one of\n`value` and `aws` is required. Write-only \u2014 never echoed back.\nEvery call to IAM, Lake Formation, Deadline Cloud, DataZone and EKS Pod\nIdentity, STS calls other than `GetCallerIdentity`, and some other\ncalls whose answers carry AWS credentials are refused with 403; every\nother call within those domains is signed, and its answer reaches the\nsandbox, credentials included (an ECR registry token, for example)."
+          },
           "description": {
             "description": "An optional user-facing description.",
             "type": [
@@ -11711,13 +11959,10 @@
             ]
           },
           "value": {
-            "description": "The secret value (max 64 KiB). Write-only \u2014 never echoed back.",
+            "description": "The secret value (max 64 KiB), for a `value` secret. Exactly one of\n`value` and `aws` is required. Write-only \u2014 never echoed back.",
             "type": "string"
           }
         },
-        "required": [
-          "value"
-        ],
         "type": "object"
       },
       "SignSandboxAccessUrlRequest": {
@@ -12202,7 +12447,7 @@
         "description": "Options for a sandbox start.",
         "properties": {
           "queue_timeout_seconds": {
-            "description": "Seconds the start may wait for capacity. Defaults to 86400 (one day);\n`-1` uses the maximum. The wait is capped by the deployment.",
+            "description": "Seconds the start may wait for capacity. Defaults to 86400 (one day);\n`-1` uses the maximum. The wait is capped by the deployment, and has no\neffect where the deployment does not queue wakes.",
             "format": "int64",
             "type": [
               "integer",
@@ -12743,14 +12988,18 @@
       },
       "UpdateSecretRequest": {
         "additionalProperties": false,
-        "description": "A partial update of an existing secret. Every field is optional; an\nabsent field keeps its stored value. Without `value`, `allowed_domains`\ncan only remove hosts from the stored scope.",
+        "description": "A partial update of an existing secret. Every field is optional; an\nabsent field keeps its stored value. Without `value` or `aws`,\n`allowed_domains` can only remove hosts from the stored scope.",
         "properties": {
           "allowed_domains": {
-            "description": "The replacement egress scope, in the same form as on create. Without\n`value`, every entry must already be covered by the stored scope: a\nrequest can remove hosts the value reaches, never add them. To add\nhosts, send `value` too. Omit it to keep the stored scope.",
+            "description": "The replacement egress scope, in the same form as on create. Without\n`value` or `aws`, every entry must already be covered by the stored\nscope: a request can remove hosts the secret reaches, never add them.\nTo add hosts, send `value` or `aws` too. Omit it to keep the stored\nscope.",
             "items": {
               "type": "string"
             },
             "type": "array"
+          },
+          "aws": {
+            "$ref": "#/components/schemas/AwsSecretCredentials",
+            "description": "The replacement credentials of an `aws` secret, in the same form as on\ncreate. They replace the stored credentials whole: a `session_token`\nleft out is removed. Write-only \u2014 never echoed back. Omit it to keep\nthe stored credentials."
           },
           "description": {
             "description": "The replacement description; `null` clears it. Omit it to keep the\nstored description.",
@@ -12760,7 +13009,7 @@
             ]
           },
           "value": {
-            "description": "The replacement value (max 64 KiB). Write-only \u2014 never echoed back.\nOmit it to keep the stored value.",
+            "description": "The replacement value (max 64 KiB) of a `value` secret. Write-only \u2014\nnever echoed back. Omit it to keep the stored value.",
             "type": "string"
           }
         },
@@ -16464,7 +16713,7 @@
                 }
               }
             },
-            "description": "The image is not a ready macOS image of the project, or has too many layers to be prepared (`CONFLICT`). For a smaller size, the image has not been converted to a disk stack yet, or no Mac of the organization's reservations can shrink an image yet (`CONFLICT`). Another request is preparing the image at this disk size; retry (`CONFLICT`). The organization has no Mac reservation in the region a sandbox created from the image would use (`NO_ACTIVE_RESERVATION`). The Macs of the organization have no space for the preparation (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`)",
+            "description": "The image is not a ready macOS image of the project, or has too many layers to be prepared (`CONFLICT`). For a smaller size, the image has not been converted to a disk stack yet, or no Mac of the organization's reservations can shrink an image yet (`CONFLICT`). Another request is preparing the image at this disk size; retry (`CONFLICT`). The organization has no Mac reservation in the region a sandbox created from the image would use (`NO_ACTIVE_RESERVATION`). The Macs of the organization have no space for the preparation, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -31056,7 +31305,7 @@
                 }
               }
             },
-            "description": "The required permission is missing (`FORBIDDEN`). macOS reservations are unavailable (`FEATURE_NOT_ENABLED`)",
+            "description": "The required permission is missing, or the reservation belongs to another project (`FORBIDDEN`). macOS reservations are unavailable (`FEATURE_NOT_ENABLED`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -31206,7 +31455,7 @@
                 }
               }
             },
-            "description": "The required permission is missing (`FORBIDDEN`). macOS reservations are unavailable (`FEATURE_NOT_ENABLED`)",
+            "description": "The required permission is missing, or the reservation belongs to another project (`FORBIDDEN`). macOS reservations are unavailable (`FEATURE_NOT_ENABLED`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -32108,7 +32357,7 @@
                 }
               }
             },
-            "description": "The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`).",
+            "description": "The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The Mac of the named reservation isn't starting sandboxes at the moment, and another Mac of the organization can take this create without the reservation (`RESERVATION_UNAVAILABLE`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -33329,7 +33578,7 @@
                 }
               }
             },
-            "description": "The idempotency key is invalid, or the fork cannot be placed with the requested settings (`BAD_REQUEST`)",
+            "description": "The idempotency key is invalid, or the fork cannot be placed with the requested settings (`BAD_REQUEST`). The create timeout is out of range (`CREATE_TTL_OUT_OF_RANGE`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -33562,7 +33811,7 @@
         ]
       },
       "put": {
-        "description": "Replaces the sandbox's identity token bindings and fetch endpoint, which share their revision and `ETag` with the sandbox secrets. Each binding puts a placeholder in an environment variable of the sandbox; a request the sandbox sends over verified TLS to one of the binding's `allowed_domains` carries a short-lived identity token in place of the placeholder. With `fetch`, the sandbox fetches identity tokens for the listed audiences from `http://169.254.255.1:15082`.",
+        "description": "Replaces the sandbox's identity token bindings and fetch endpoint, which share their revision and `ETag` with the sandbox secrets. Each binding puts a placeholder in an environment variable of the sandbox; a request the sandbox sends over verified TLS to one of the binding's `allowed_domains` carries a short-lived identity token in place of the placeholder. With `fetch`, the sandbox fetches identity tokens for the listed audiences from `http://169.254.255.1:15082`; with `aws_role`, the AWS requests the sandbox signs with the placeholder key in `AWS_ACCESS_KEY_ID` are signed again at egress with temporary credentials of the role.",
         "operationId": "set_sandbox_identity",
         "parameters": [
           {
@@ -36239,7 +36488,7 @@
                 }
               }
             },
-            "description": "The request is invalid, names an unknown secret, moves an attached secret to another variable, attaches a secret under the variable of an identity token binding, attaches a secret whose allowed domains overlap a passthrough domain of the sandbox's network policy, or the sandbox class is unsupported (`BAD_REQUEST`)",
+            "description": "The request is invalid, names an unknown secret, moves an attached secret to another variable, attaches a secret under the variable of an identity token binding, attaches a secret whose allowed domains overlap a passthrough domain of the sandbox's network policy, attaches more than one aws secret or an aws secret with an env other than AWS_ACCESS_KEY_ID, binds another secret or an env variable to AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY beside an aws secret or an aws_role, attaches an aws secret to a sandbox with an aws_role or to a macOS sandbox, or the sandbox class is unsupported (`BAD_REQUEST`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -36338,7 +36587,7 @@
                 }
               }
             },
-            "description": "Secrets are temporarily unavailable; try again (`SERVICE_UNAVAILABLE`)",
+            "description": "Secrets are temporarily unavailable, or the running sandbox cannot sign AWS requests for a newly attached aws secret yet; try again (`SERVICE_UNAVAILABLE`)",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/Retry-After"
@@ -36716,7 +36965,7 @@
                 }
               }
             },
-            "description": "The sandbox cannot be started in its current configuration (`CONFLICT`). The sandbox's disk is not ready yet; retry the start later (`DISK_NOT_READY`). The Macs of the organization have no space for this size (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`), or found no Mac to reserve (`NO_MAC_AVAILABLE`).",
+            "description": "The sandbox cannot be started in its current configuration (`CONFLICT`). The sandbox's disk is not ready yet; retry the start later (`DISK_NOT_READY`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`), or found no Mac to reserve (`NO_MAC_AVAILABLE`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -37502,7 +37751,7 @@
                 }
               }
             },
-            "description": "The request body is invalid, or it adds hosts to the allowed domains without a new value (`BAD_REQUEST`)",
+            "description": "The request body is invalid, sends the field of the other secret kind, or adds hosts to the allowed domains without a new value or key pair (`BAD_REQUEST`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -37653,7 +37902,7 @@
                 }
               }
             },
-            "description": "The name, request body, or conditional header is invalid (`BAD_REQUEST`)",
+            "description": "The name, request body, or conditional header is invalid, or the write would change the secret's kind (`BAD_REQUEST`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -39873,6 +40122,11 @@
       "extras": [],
       "source": "DAYTONA_API",
       "status": 404
+    },
+    "RESERVATION_UNAVAILABLE": {
+      "extras": [],
+      "source": "DAYTONA_API",
+      "status": 409
     },
     "ROLE_IN_USE": {
       "extras": [],

@@ -90,7 +90,7 @@ _MODELS: dict[str, object] = {
         }
     ),
     "Secret": expect_secret(
-        {"name": "KEY", "allowed_domains": ["example.com"], "created_at": _TIME, "updated_at": _TIME}
+        {"name": "KEY", "kind": "value", "allowed_domains": ["example.com"], "created_at": _TIME, "updated_at": _TIME}
     ),
     "MacReservation": _mac_reservation(
         {

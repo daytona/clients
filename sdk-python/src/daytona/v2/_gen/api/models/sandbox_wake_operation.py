@@ -33,7 +33,7 @@ def _json_default(value: object) -> str:
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 class SandboxWakeOperation(BaseModel):
     """
-    An accepted start, resume or restart of a sandbox: the [`AsyncOperation`] envelope plus the pending wake.
+    An accepted start, resume or restart of a sandbox: the `AsyncOperation` envelope plus the pending wake.
     """ # noqa: E501
     id: StrictStr = Field(description="The ID of the sandbox.")
     start_pending: StrictBool = Field(description="Whether a start, resume or restart this sandbox accepted has not reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.")
