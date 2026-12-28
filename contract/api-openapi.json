@@ -450,6 +450,7 @@
           "PLAN_CHANGE_PENDING",
           "PLAN_MANAGED_BY_OPERATOR",
           "PAYMENT_METHOD_REQUIRED",
+          "UNPAID_INVOICES",
           "BILLING_ACCOUNT_CONFLICT",
           "UNKNOWN_PLAN",
           "PLAN_REQUIRES_SALES",
@@ -2329,7 +2330,7 @@
             "type": "integer"
           },
           "gpu_type": {
-            "description": "The GPU type to run on, or several in order of preference. Absent means\nany type the platform offers by default. An unknown type is a 400 that\nlists the valid ones. `gb10` takes a whole DGX Spark (one container\nwith its one GPU) and cannot be listed with other types.",
+            "description": "The GPU type to run on, or several in order of preference. Absent means\nany type the platform offers by default. An unknown type is a 400 that\nlists the valid ones. `gb10` takes a whole DGX Spark (one container\nwith its one GPU) and cannot be listed with other types. Once it runs,\nthe sandbox reports the machine's measured cores, memory and disk as its\nsize; a value not measured stays the size it was created with.",
             "oneOf": [
               {
                 "type": "null"
@@ -2841,7 +2842,7 @@
             ]
           },
           "reservation": {
-            "description": "Pass a reservation ID to use only that Mac. Pass `\"new\"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. An accepted create can wait for space until `create_timeout_seconds`.",
+            "description": "Pass a reservation ID to use only that Mac. Pass `\"new\"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. A sandbox with `outbound_proxy.transparent_tcp` or an image that used it requires an existing reservation. It cannot use `\"new\"` or auto-reserve. An accepted create can wait for space until `create_timeout_seconds`.",
             "example": "new",
             "type": [
               "string",
@@ -6957,7 +6958,7 @@
             "type": "array"
           },
           "version": {
-            "description": "Policy format version: `4` when `outbound_proxy.identity` is true, `3`\nwhen `outbound_proxy` is set otherwise, else `2`; `3` more (`7`, `6`\nor `5`) when `passthrough_domains` is not empty.",
+            "description": "Policy format version: `4` when `outbound_proxy.identity` is true, `3`\nwhen `outbound_proxy` is set otherwise, else `2`; `3` more (`7`, `6`\nor `5`) when `passthrough_domains` is not empty. `8` with\n`outbound_proxy.transparent_tcp`, `9` with it and\n`outbound_proxy.identity`.",
             "format": "int32",
             "type": "integer"
           }
@@ -8000,6 +8001,10 @@
             "description": "Whether the sandbox sends its identity token to the proxy; omitted\nwhen it does not.",
             "type": "boolean"
           },
+          "transparent_tcp": {
+            "description": "Whether every outbound TCP connection goes through the proxy; omitted\nwhen only web traffic does.",
+            "type": "boolean"
+          },
           "url": {
             "description": "The proxy URL in normalized form: `<scheme>://<host>:<port>`, with the\nhost lowercased, an IPv6 address in brackets, and the scheme's default\nport filled in.",
             "type": "string"
@@ -8023,6 +8028,10 @@
           },
           "identity": {
             "description": "Sends the sandbox's identity token to the proxy on every `CONNECT`,\nin the `Daytona-Identity-Token` header, with the proxy URL's origin as\nthe token's audience. Requires an `https` proxy and permission to read\nthe project's secrets, except when a policy update keeps `identity`\nand the `url` the current policy already has. Defaults to `false`.",
+            "type": "boolean"
+          },
+          "transparent_tcp": {
+            "description": "Sends every outbound TCP connection of the sandbox through the proxy,\nnot only HTTP and HTTPS, so SSH, Git over SSH and database clients\nwork without a proxy setting. macOS sandboxes only. Defaults to\n`false`. The proxy receives `CONNECT` with the hostname and port the\nclient asked for. Everything the proxy can't carry is blocked,\nincluding UDP. DNS lookups in the sandbox return stand-in addresses,\nand the proxy resolves the real ones. `block_all` may be omitted;\n`false`, `allow_domains` and a non-empty `allow_cidrs` or\n`passthrough_domains` are rejected.\nTurning it on in a running sandbox ends its open connections.\nPorts 80 and 443 carry only HTTP and TLS with a server name, respectively.\nSSH on port 443 closes. The sandbox needs a reserved Mac that supports\ntransparent TCP and cannot have volumes. These limits also apply to\ncopies of disks that have received stand-in addresses, even after\nopting out. To turn the option off and still block direct connections,\nkeep `block_all: true` in the replacement policy. Omitting both opens\ndirect access.\nWith `identity`, every connection closes if only the sandbox's\n`ca_certificates` verify the proxy's certificate, because such a proxy\nnever gets the identity token.",
             "type": "boolean"
           },
           "url": {
@@ -11881,14 +11890,14 @@
             ]
           },
           "block_all": {
-            "description": "Default-deny toggle. With a non-null `allow_domains`, omitted or null\nnormalizes to `true`, and an explicit `false` is rejected with\n`400 NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`. With `allow_domains`\nnull, omitted or null normalizes to `false`.",
+            "description": "Default-deny toggle. With a non-null `allow_domains`, omitted or null\nnormalizes to `true`, and an explicit `false` is rejected with\n`400 NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`. With\n`outbound_proxy.transparent_tcp`, omitted or null normalizes to `true`\ntoo, and an explicit `false` is rejected with `400 BAD_REQUEST`.\nOtherwise, omitted or null normalizes to `false`.",
             "type": [
               "boolean",
               "null"
             ]
           },
           "outbound_proxy": {
-            "description": "Sends the sandbox's web egress through this HTTP or HTTPS forward\nproxy. Omitted or null means egress is not proxied. Combines with every\nother rule in the policy; destinations inside `allow_cidrs` are still\nreached directly.",
+            "description": "Sends the sandbox's web egress through this HTTP or HTTPS forward\nproxy. Omitted or null means egress is not proxied. Combines with every\nother rule in the policy; destinations inside `allow_cidrs` are still\nreached directly. With `transparent_tcp` it can't be combined with\n`allow_domains`, `allow_cidrs` or `passthrough_domains`.",
             "oneOf": [
               {
                 "type": "null"
@@ -21507,7 +21516,7 @@
                 }
               }
             },
-            "description": "Billing is still being set up (`BILLING_NOT_PROVISIONED`). The organization is already on the requested plan (`PLAN_UNCHANGED`). An earlier plan change is still in progress (`PLAN_CHANGE_PENDING`). The organization's plan is managed by Daytona and cannot be changed here (`PLAN_MANAGED_BY_OPERATOR`). The requested plan needs a payment method on file (`PAYMENT_METHOD_REQUIRED`). The organization's billing account does not allow this plan (`BILLING_ACCOUNT_CONFLICT`)",
+            "description": "Billing is still being set up (`BILLING_NOT_PROVISIONED`). The organization is already on the requested plan (`PLAN_UNCHANGED`). An earlier plan change is still in progress (`PLAN_CHANGE_PENDING`). The organization's plan is managed by Daytona and cannot be changed here (`PLAN_MANAGED_BY_OPERATOR`). The requested plan needs a payment method on file (`PAYMENT_METHOD_REQUIRED`). The organization has unpaid invoices that its payment method could not pay (`UNPAID_INVOICES`). The organization's billing account does not allow this plan (`BILLING_ACCOUNT_CONFLICT`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -32327,7 +32336,7 @@
                 }
               }
             },
-            "description": "The required permission is missing (`FORBIDDEN`). macOS sandboxes are unavailable (`FEATURE_NOT_ENABLED`)",
+            "description": "The required permission is missing (`FORBIDDEN`). macOS sandboxes, or transparent TCP on them, are not available to the organization (`FEATURE_NOT_ENABLED`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -34588,7 +34597,19 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The required permission is missing (`FORBIDDEN`). The policy turns on transparent TCP, which is not available to the organization (`FEATURE_NOT_ENABLED`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
           },
           "404": {
             "content": {
@@ -40227,6 +40248,11 @@
       "extras": [],
       "source": "DAYTONA_API",
       "status": 400
+    },
+    "UNPAID_INVOICES": {
+      "extras": [],
+      "source": "DAYTONA_API",
+      "status": 409
     },
     "UNSUPPORTED_VOLUME_TYPE": {
       "extras": [],

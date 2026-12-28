@@ -36,8 +36,9 @@ class OutboundProxySettings(BaseModel):
     """ # noqa: E501
     credentials_secret: Optional[StrictStr] = Field(default=None, description="Name of a project secret whose value is `username:password`, sent to the proxy as HTTP basic proxy authorization. The value never enters the sandbox. The secret's `allowed_domains` must include the proxy host; an IP address host requires `[\"*\"]`. Naming a secret requires permission to read the project's secrets, except when a policy update keeps the secret and `url` the current policy already has. Omitted or null means the proxy is used without credentials.")
     identity: Optional[StrictBool] = Field(default=None, description="Sends the sandbox's identity token to the proxy on every `CONNECT`, in the `Daytona-Identity-Token` header, with the proxy URL's origin as the token's audience. Requires an `https` proxy and permission to read the project's secrets, except when a policy update keeps `identity` and the `url` the current policy already has. Defaults to `false`.")
+    transparent_tcp: Optional[StrictBool] = Field(default=None, description="Sends every outbound TCP connection of the sandbox through the proxy, not only HTTP and HTTPS, so SSH, Git over SSH and database clients work without a proxy setting. macOS sandboxes only. Defaults to `false`. The proxy receives `CONNECT` with the hostname and port the client asked for. Everything the proxy can't carry is blocked, including UDP. DNS lookups in the sandbox return stand-in addresses, and the proxy resolves the real ones. `block_all` may be omitted; `false`, `allow_domains` and a non-empty `allow_cidrs` or `passthrough_domains` are rejected. Turning it on in a running sandbox ends its open connections. Ports 80 and 443 carry only HTTP and TLS with a server name, respectively. SSH on port 443 closes. The sandbox needs a reserved Mac that supports transparent TCP and cannot have volumes. These limits also apply to copies of disks that have received stand-in addresses, even after opting out. To turn the option off and still block direct connections, keep `block_all: true` in the replacement policy. Omitting both opens direct access. With `identity`, every connection closes if only the sandbox's `ca_certificates` verify the proxy's certificate, because such a proxy never gets the identity token.")
     url: StrictStr = Field(description="The proxy URL: `http://` or `https://`, a host, and an optional port (default 80 for `http`, 443 for `https`). It must not contain credentials, a path other than `/`, a query, or a fragment. A host that is an IP address in a private or reserved range is rejected. `https` is required when `credentials_secret` is set.")
-    __properties: ClassVar[List[str]] = ["credentials_secret", "identity", "url"]
+    __properties: ClassVar[List[str]] = ["credentials_secret", "identity", "transparent_tcp", "url"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -99,6 +100,7 @@ class OutboundProxySettings(BaseModel):
         _obj = cls.model_validate({
             **({"credentials_secret": obj["credentials_secret"]} if "credentials_secret" in obj else {}),
             **({"identity": obj["identity"]} if "identity" in obj else {}),
+            **({"transparent_tcp": obj["transparent_tcp"]} if "transparent_tcp" in obj else {}),
             "url": obj.get("url")
         })
         return _obj
