@@ -55,6 +55,21 @@ the next release increments:
 Pre-releases are numbered differently: before `2.0.0`, every spec change took
 the next alpha counter (see [Pre-releases](#pre-releases)).
 
+### Dated exceptions
+
+An exception lets a named change ship in a minor 2.x release although the rules
+above would require a new major version. Each entry is dated and lists
+everything it covers.
+
+- **2026-12-23:** The 2.x minor-release exception applies only to 2.20.0
+  (queueing) and releases syncing these API changes: import architecture
+  pinning, regional and cross-region snapshot restores, project regions, builder
+  resources and cancellation, image placement and retries, global images, Mac
+  reservation lookup, regional Mac images, capture in successor regions, nested
+  builder placement, deprecation and removal of legacy image inputs, search
+  filters and image and snapshot region fields. This includes their validation,
+  errors and SDK, CLI and MCP changes. The exception ends with field removal.
+
 ### When the SDK surface moves without the spec
 
 Both SDKs are thin over the spec, so a breaking SDK change without a spec

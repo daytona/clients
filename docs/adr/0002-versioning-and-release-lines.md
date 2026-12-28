@@ -26,7 +26,8 @@ per-SDK patch release. The full policy is in
 API contracts under [`contract/`](../../contract/) since the last release:
 breaking spec changes bump MAJOR, additive ones bump MINOR, and everything
 else is a PATCH. Before `2.0.0`, every spec change takes the next
-`2.0.0-alpha.N` instead.
+`2.0.0-alpha.N` instead. Named changes may ship in a minor release under a
+[dated exception](../VERSIONING.md#dated-exceptions).
 
 **No version bumps in git.** The `version` fields in
 [`../../sdk-python/pyproject.toml`](../../sdk-python/pyproject.toml),
