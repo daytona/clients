@@ -4,6 +4,9 @@
 
 package daytona
 
+// CodeNotFound is NOT_FOUND (GENERIC).
+const CodeNotFound = "NOT_FOUND"
+
 // CodeNotImplemented is NOT_IMPLEMENTED (GENERIC).
 const CodeNotImplemented = "NOT_IMPLEMENTED"
 
@@ -60,6 +63,8 @@ var ErrRequestCancelled = codeSentinel{"REQUEST_CANCELLED", 499}
 
 func catalogStatus8(source, code string) int {
 	switch code {
+	case "NOT_FOUND":
+		return 404
 	case "NOT_IMPLEMENTED":
 		return 501
 	case "PAYMENT_REQUIRED":

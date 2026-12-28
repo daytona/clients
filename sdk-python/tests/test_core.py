@@ -13955,6 +13955,7 @@ async def test_create_macos_rejects_invalid_requests_before_posting():
         (409, "NO_ACTIVE_RESERVATION"),
         (409, "AUTO_RESERVE_LIMIT_REACHED"),
         (409, "MAC_DISK_FULL"),
+        (409, "RESERVATION_UNAVAILABLE"),
         (404, "RESERVATION_NOT_FOUND"),
         (402, "INSUFFICIENT_BALANCE"),
     ],
