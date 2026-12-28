@@ -306,6 +306,9 @@ export class Daytona {
    * reservation id uses only that reservation. With no reservation to use it fails
    * with `ConflictError` (`NO_ACTIVE_RESERVATION`, `NO_FREE_SLOT`,
    * `MAC_DISK_FULL`, `AUTO_RESERVE_LIMIT_REACHED`, `NO_MAC_AVAILABLE`).
+   * `RESERVATION_UNAVAILABLE`, also a `ConflictError`, means that the Mac of the
+   * reservation you named isn't starting sandboxes at the moment: create without
+   * `reservation` to use another of your Macs, or name another reservation.
    * A reservation it buys (`reservation: 'new'` or auto-reserve) throws `LimitExceededError` (a `RateLimitError`) with `limit === 'max_mac_reservations'` when the organization holds its Mac reservation limit.
    * `resources.cpu` (cores), `resources.memoryMib` and `resources.diskMib` (integer MiB)
    * size the sandbox; each omitted

@@ -1105,7 +1105,11 @@ of reservations; or `NO_MAC_AVAILABLE` when buying a reservation, with `reservat
 or through auto-reserve, finds no fitting Mac in the region). Buying a
 reservation when the organization holds its Mac reservation limit throws
 `LimitExceededError` with `limit === 'max_mac_reservations'` instead.
-`MAC_DISK_FULL` never buys a reservation. Starting a stopped or paused macOS sandbox
+`MAC_DISK_FULL` never buys a reservation. `RESERVATION_UNAVAILABLE` means that
+the Mac of the reservation you named isn't starting sandboxes at the moment. It
+has nothing to do with the size, so a smaller sandbox does not help. Create
+without `reservation` to use another of your Macs, or name another reservation.
+Starting a stopped or paused macOS sandbox
 (`start()`) uses its disk and size on any Mac of the organization; it throws
 `NO_FREE_SLOT` when no Mac has space for its size and `MAC_DISK_FULL` when the
 Mac with space is low on free disk space. With no Mac

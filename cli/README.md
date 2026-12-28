@@ -693,6 +693,8 @@ reservation in the region and auto-reserve on, `sandbox start` buys one, and
 can be refused at the organization's Mac reservation limit
 (`max_mac_reservations`). `NO_FREE_SLOT` means no Mac has room for the
 sandbox's size; `MAC_DISK_FULL` means the Mac with room is low on free disk.
+`RESERVATION_UNAVAILABLE` means that the reserved Mac you named isn't starting
+sandboxes at the moment. Leave the reservation out to use another of your Macs.
 Delete erases the disk. A reservation end or a Mac
 failure stops a persistent sandbox that has started and never deletes it; a Mac
 failure can lose its most recent writes. An ephemeral sandbox ends with its reservation, or with

@@ -694,7 +694,11 @@ class AsyncDaytona:
         when it is unavailable. With no reservation
         to use it raises :class:`ConflictError` (``NO_ACTIVE_RESERVATION``,
         ``NO_FREE_SLOT``, ``MAC_DISK_FULL``, ``AUTO_RESERVE_LIMIT_REACHED``,
-        ``NO_MAC_AVAILABLE``). ``name``, ``idempotency_key``, ``wait_seconds``
+        ``NO_MAC_AVAILABLE``). ``RESERVATION_UNAVAILABLE``, also a
+        :class:`ConflictError`, means that the Mac of the reservation you named
+        isn't starting sandboxes at the moment: create without ``reservation``
+        to use another of your Macs, or name another reservation.
+        ``name``, ``idempotency_key``, ``wait_seconds``
         and ``create_timeout_seconds`` behave as on :meth:`create`, and like
         :meth:`create` this raises :class:`SandboxTerminalStateError` for a
         terminal response or wait, with ``operation="create"``.
