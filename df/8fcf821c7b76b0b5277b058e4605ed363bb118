@@ -1,0 +1,136 @@
+cli/cmd/sandbox_actions.go
+  h_5fc330b445be98 124
+cli/cmd/completion.go
+  h_5fc330b445be98 41-42,48
+sdk-python/tests/test_malformed_responses.py
+  h_5fc330b445be98 183
+changelog.d/windows-sandboxes.added.md
+  h_5fc330b445be98 1-10
+sdk-python/src/daytona/v2/_core.py
+  h_5fc330b445be98 974,981-982,2749,2752-2755
+sdk-go/gpu_create_test.go
+  h_5fc330b445be98 357
+changelog.d/cli-create-windows.added.md
+  h_5fc330b445be98 1-8
+sdk-typescript/tests/windows-create.test.ts
+  h_5fc330b445be98 1-115
+sdk-typescript/src/v2/types.ts
+  h_5fc330b445be98 307,833-863,966
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  h_5fc330b445be98 345-347,1062-1064
+sdk-go/sandbox_lifecycle_fork_test.go
+  h_5fc330b445be98 65-66
+cli/internal/mcp/tools/render_errors.go
+  h_5fc330b445be98 104
+cli/internal/input/request_fields_test.go
+  h_5fc330b445be98 38
+sdk-typescript/src/v2/Sandbox.ts
+  h_5fc330b445be98 205,231,1229-1230
+cli/cmd/sandbox_create_windows_class_test.go
+  h_5fc330b445be98 1-65
+cli/cmd/sandbox_logs.go
+  h_5fc330b445be98 219
+sdk-python/src/daytona/v2/sandbox.py
+  h_5fc330b445be98 390-392,554-556,2053-2055,2563,3021-3022,3289-3290,3294
+e2e/e2e.ts
+  h_5fc330b445be98 9,13-14,101-125,221-222
+sdk-typescript/src/v2/clientCreateOptions.ts
+  h_5fc330b445be98 20,24-28
+sdk-python/tests/test_wait_request_budget.py
+  h_5fc330b445be98 79-80
+sdk-go/windows_create_test.go
+  h_5fc330b445be98 1-80
+sdk-go/sandbox_policy_options.go
+  h_5fc330b445be98 100-102,119-122
+sdk-typescript/tests/unit.test.ts
+  h_5fc330b445be98 8755-8756
+sdk-go/e2e/windows_test.go
+  h_5fc330b445be98 1-43
+sdk-go/sandbox_search_query.go
+  h_5fc330b445be98 86,91
+sdk-typescript/src/v2/clientSearch.ts
+  h_5fc330b445be98 79
+e2e/e2e.py
+  h_5fc330b445be98 22-24,41,50,140-161,313-314
+sdk-go/README.md
+  h_5fc330b445be98 228-229,621,707-730,859
+e2e/run.sh
+  h_5fc330b445be98 16-18
+sdk-typescript/src/v2/clientCreateRequests.ts
+  h_5fc330b445be98 7,11,49,72,82,190-191,204-205,217-247,274,285
+sdk-go/windows_create.go
+  h_5fc330b445be98 1-114
+cli/internal/workload/sandbox.go
+  h_5fc330b445be98 26-29
+sdk-go/lifecycle_persistence_test.go
+  h_5fc330b445be98 26-27
+sdk-typescript/src/v2/Daytona.ts
+  h_5fc330b445be98 28,35,261,322-352
+cli/cmd/sandbox_create.go
+  h_5fc330b445be98 69,78-79,215,228-229,244-245,293-296
+cli/cmd/command_flags.go
+  h_5fc330b445be98 134-138,153,242
+sdk-python/tests/test_windows_create.py
+  h_5fc330b445be98 1-140
+sdk-typescript/src/v2/clientOptionKeys.ts
+  h_5fc330b445be98 12,30-32
+cli/cmd/sandbox_actions_more_test.go
+  h_5fc330b445be98 281-283
+sdk-typescript/src/v2/http.ts
+  h_5fc330b445be98 63,2499-2500,2530
+sdk-go/sandbox_lifecycle_fork.go
+  h_5fc330b445be98 20,32-33,110,118,165
+sdk-go/toolbox_routes_dynamic_test.go
+  h_5fc330b445be98 16,84
+sdk-python/tests/test_model_serialization.py
+  h_5fc330b445be98 140
+sdk-python/src/daytona/v2/_otel.py
+  h_5fc330b445be98 236
+sdk-go/events_destination.go
+  h_5fc330b445be98 28
+cli/internal/input/request_fields_gen.go
+  h_5fc330b445be98 36,75,140,168,179,209,219,277,317,363-371,376-380,384-386,388-428
+sdk-typescript/README.md
+  h_5fc330b445be98 704,1148-1179,2002-2003
+sdk-go/sandbox_info.go
+  h_5fc330b445be98 236-237
+cli/hack/mcpgen/classification.json
+  h_5fc330b445be98 16
+sdk-python/src/daytona/v2/types.py
+  h_5fc330b445be98 166,700,799
+cli/cmd/sandbox_create_windows_class.go
+  h_5fc330b445be98 1-35
+sdk-python/src/daytona/v2/_sync/daytona.py
+  h_5fc330b445be98 268-269,697-769
+sdk-typescript/src/v2/index.ts
+  h_5fc330b445be98 234
+cli/cmd/sandbox_fork.go
+  h_5fc330b445be98 28,69-70
+sdk-typescript/src/v2/gen/api-types.ts
+  h_5fc330b445be98 103
+sdk-go/sandbox_info_parse.go
+  h_5fc330b445be98 50-51
+sdk-typescript/tests/wait-request-budget.test.ts
+  h_5fc330b445be98 64-65
+sdk-python/src/daytona/v2/daytona.py
+  h_5fc330b445be98 458-459,781-859,1292,1322,2516,2569,2667-2668,2675,2677,2730-2731
+cli/cmd/sandbox_exec.go
+  h_5fc330b445be98 39
+sdk-python/README.md
+  h_5fc330b445be98 800,1212-1213,1428-1459
+cli/cmd/sandbox_lifecycle.go
+  h_5fc330b445be98 17-18,21,57,63,65,107-108
+cli/README.md
+  h_5fc330b445be98 660-682,841,848-849,926,1880
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df8fcf821c7b76b0b5277b058e4605ed363bb118",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

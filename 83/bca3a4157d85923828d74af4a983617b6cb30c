@@ -1,0 +1,58 @@
+changelog.d/mac-reservation-software.added.md
+  h_5fc330b445be98 1-11
+cli/README.md
+  h_5fc330b445be98 608-616
+cli/cmd/reservation.go
+  h_5fc330b445be98 7,11,227-248,251,269
+cli/cmd/reservation_test.go
+  h_5fc330b445be98 195-228
+sdk-go/reservation_enums.go
+  h_5fc330b445be98 58-81,112-123
+sdk-go/reservation_parse.go
+  h_5fc330b445be98 47-52,61-78
+sdk-go/reservation_parse_test.go
+  h_5fc330b445be98 12-13,21,64,82,142-207
+sdk-go/reservation_test.go
+  h_5fc330b445be98 26-30,56-61
+sdk-go/reservation_types.go
+  h_5fc330b445be98 70-93
+sdk-python/README.md
+  h_5fc330b445be98 1398-1404
+sdk-python/src/daytona/v2/__init__.py
+  h_5fc330b445be98 144,146,672,674
+sdk-python/src/daytona/v2/_exports.py
+  h_5fc330b445be98 252,254
+sdk-python/src/daytona/v2/services.py
+  h_5fc330b445be98 70,72,100,102,1459-1469,1528-1543
+sdk-python/src/daytona/v2/types.py
+  h_5fc330b445be98 48-59,1006-1026,1063-1067
+sdk-python/tests/test_reservation_fields.py
+  h_5fc330b445be98 5-6,13,17,46-60,65-66,98-104,152,186-234
+sdk-typescript/README.md
+  h_5fc330b445be98 1119-1125
+sdk-typescript/src/v2/Reservations.ts
+  h_5fc330b445be98 14,18,98,102-111
+sdk-typescript/src/v2/gen/api-types.ts
+  h_5fc330b445be98 83
+sdk-typescript/src/v2/index.ts
+  h_5fc330b445be98 360,362
+sdk-typescript/src/v2/macTypes.ts
+  h_5fc330b445be98 8,82-103,141-145
+sdk-typescript/src/v2/responseFields.ts
+  h_5fc330b445be98 142-146,155
+sdk-typescript/src/v2/types.ts
+  h_5fc330b445be98 1910
+sdk-typescript/tests/reservation-fields.test.ts
+  h_5fc330b445be98 12,41-46,63-66,195,203-230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83bca3a4157d85923828d74af4a983617b6cb30c",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+contract/api-openapi.json
+  h_5fc330b445be98 6200-6210,6281-6295,6324-6361,10521-10535,10554-10564,10594-10600,10626-10636,10660-10668,10737-10747,10789-10797
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c79926b54af579008413130388ced184b66f869a",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

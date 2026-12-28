@@ -1,0 +1,44 @@
+changelog.d/queueing-capacity-waits.breaking.md
+  h_5fc330b445be98 3-5
+cli/README.md
+  h_5fc330b445be98 1709
+cli/cmd/sandbox_create.go
+  h_5fc330b445be98 127
+cli/cmd/sandbox_queue_test.go
+  h_5fc330b445be98 372
+sdk-go/README.md
+  h_5fc330b445be98 894-895
+sdk-go/create_options.go
+  h_5fc330b445be98 26-28,104-106
+sdk-go/gpu_create.go
+  h_5fc330b445be98 61-63,119-120
+sdk-go/macos_create.go
+  h_5fc330b445be98 17-18
+sdk-go/macos_options.go
+  h_5fc330b445be98 44-46
+sdk-go/sandbox_create.go
+  h_5fc330b445be98 33-34
+sdk-python/README.md
+  h_5fc330b445be98 344-345,353-354,1204-1205
+sdk-python/src/daytona/v2/_sync/daytona.py
+  h_5fc330b445be98 190-191,198-199
+sdk-python/src/daytona/v2/daytona.py
+  h_5fc330b445be98 382-383,390-391
+sdk-typescript/README.md
+  h_5fc330b445be98 2608-2609
+sdk-typescript/src/v2/Daytona.ts
+  h_5fc330b445be98 266-267
+sdk-typescript/src/v2/types.ts
+  h_5fc330b445be98 700-701,708-710
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b9f2b9480353cd99da0f268cb7d5d501da32ea24",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

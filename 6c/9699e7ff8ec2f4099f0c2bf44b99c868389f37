@@ -1,0 +1,18 @@
+sdk-python/gen/mark_sensitive.py
+  h_5fc330b445be98 37-38
+sdk-python/src/daytona/v2/_gen/api/models/aws_secret_credentials.py
+  h_5fc330b445be98 24,35-69,78,112-123
+sdk-python/tests/test_generated_model_redaction.py
+  h_5fc330b445be98 21,27,90-110,158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6c9699e7ff8ec2f4099f0c2bf44b99c868389f37",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

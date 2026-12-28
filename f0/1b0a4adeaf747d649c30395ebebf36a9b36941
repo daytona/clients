@@ -1,0 +1,26 @@
+changelog.d/mac-reservation-software.added.md
+  h_5fc330b445be98 3-5,10-11
+cli/README.md
+  h_5fc330b445be98 608,614
+sdk-go/reservation_types.go
+  h_5fc330b445be98 73-74
+sdk-python/README.md
+  h_5fc330b445be98 1404
+sdk-python/src/daytona/v2/types.py
+  h_5fc330b445be98 1066-1067
+sdk-typescript/README.md
+  h_5fc330b445be98 1121-1123,1126
+sdk-typescript/src/v2/macTypes.ts
+  h_5fc330b445be98 143-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f01b0a4adeaf747d649c30395ebebf36a9b36941",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
