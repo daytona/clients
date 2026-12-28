@@ -68,7 +68,9 @@ everything it covers.
   reservation lookup, regional Mac images, capture in successor regions, nested
   builder placement, deprecation and removal of legacy image inputs, search
   filters and image and snapshot region fields. This includes their validation,
-  errors and SDK, CLI and MCP changes. The exception ends with field removal.
+  errors and SDK, CLI and MCP changes. Any other breaking change in the same
+  release follows the rules above. The exception ends with the release that
+  removes the legacy image inputs.
 
 ### When the SDK surface moves without the spec
 
