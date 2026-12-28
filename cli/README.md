@@ -646,11 +646,11 @@ length, and `reservation get` shows a reservation's `term_days`.
 `software_features`, the create options that Mac supports, such as
 `network_policy` or `ca_certificates`. Your Macs can support different options; a
 create that names a reservation and uses an option that is not listed is
-refused. The four rows show `-` unless the reservation is active and its Mac
-online, or when the API does not report them; a Mac that has just stopped
-reporting can still show its last report. `software_features` shows `none` for a
-Mac that supports none of the options. JSON output has the values in the
-`software` object.
+refused. The rows show what the API reports. That is `-` for a reservation that
+is not active and for a Mac that is offline, except that a Mac that has just
+stopped reporting can still show its last report. `software_features` shows
+`none` for a Mac that supports none of the options. JSON output has the values
+in the `software` object.
 
 Every `sandbox create*` sends an `Idempotency-Key` too, as the SDKs do:
 `--idempotency-key` (or the `--file` body's `idempotency_key`), else one
@@ -1706,8 +1706,8 @@ whole seconds where the API stores seconds:
 | `--lifecycle-timeout` / `--on-lifecycle-timeout ACTION` | `sandbox create*`, `sandbox update` | the sandbox's wall-clock lifetime and the action when it ends (the earliest time the action runs, not an exact time: the platform acts shortly after the deadline passes; the same holds for `--idle-timeout`) |
 | `--idle-timeout` / `--on-idle-timeout ACTION` | `sandbox create*`, `sandbox update` | idle time before the action, at least `1m` (the API's minimum); `sandbox update --idle-timeout off` clears it |
 | `--server-wait` | `sandbox create*` | how long the server holds the create response (`0s` answers at once; server default `3s`); the CLI still waits for `running` unless `--no-wait`, which neither `--server-wait` nor a `--file` `wait_seconds` combines with |
-| `--create-timeout` | `sandbox create*`, `sandbox fork` | how long the sandbox may take to be placed and reach `running` before the create ends `failed` (a fork may instead be removed); `max` asks for the deployment's maximum (server default: the organization's default queue timeout when one is set, otherwise one day). A short value (for example `30s`) is the fail-fast opt-out. Sent only when given. On `sandbox create*`, `--create-ttl` is its earlier name and still works; pass only one (`sandbox fork` takes only `--create-timeout`) |
-| `--create-timeout` | `image create`, `image build` | how long the build may wait for a builder before the image ends `failed` with `queue_timed_out` (exit code 8); `max` asks for the deployment's maximum (server default one day, capped by the deployment). Sent only when given |
+| `--create-timeout` | `sandbox create*`, `sandbox fork` | how long the sandbox may take to be placed and reach `running` before the create ends `failed` (a fork may instead be removed); `max` asks for the deployment's maximum (server default: one day where the server keeps timed-out creates, otherwise one hour; for a fork one day, capped by the deployment). A short value (for example `30s`) is the fail-fast opt-out. Sent only when given. On `sandbox create*`, `--create-ttl` is its earlier name and still works; pass only one (`sandbox fork` takes only `--create-timeout`) |
+| `--create-timeout` | `image create`, `image build` | how long the build may wait for a builder before the image ends `failed` with `queue_timed_out` (exit code 8); `max` asks for the deployment's maximum (server default: the deployment's build queue limit). Sent only when given |
 | `--queue-timeout` | `sandbox start`, `resume`, `restart` | how long the start may wait in the queue for capacity; `max` sends `-1`, the deployment's maximum (server default one day, capped by the deployment). Sent only when given; `sandbox stop` cancels a pending start |
 | `--ttl` | `sandbox port preview-url --signed` | lifetime of a signed preview URL (default `60s`) |
 | `--escalate-after` | `sandbox process signal` | when to send `--escalate-to` |

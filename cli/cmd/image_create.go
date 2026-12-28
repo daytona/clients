@@ -143,7 +143,7 @@ func newImageBuildCommand() *cobra.Command {
 // create_timeout_seconds only when given.
 func addImageCreateTimeoutFlag(cmd *cobra.Command, target *secondsFlag) {
 	target.keywords = map[string]int64{"max": -1}
-	addSecondsFlag(cmd.Flags(), target, "create-timeout", "", "how long the build may wait for a builder (Go duration; max = the deployment's maximum); server default one day, capped by the deployment. "+
+	addSecondsFlag(cmd.Flags(), target, "create-timeout", "", "how long the build may wait for a builder (Go duration; max = the deployment's maximum); server default the deployment's build queue limit. "+
 		"When it passes the image ends failed with queue_timed_out (exit code 8); once a builder starts, the build's own limits apply")
 }
 

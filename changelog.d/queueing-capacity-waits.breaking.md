@@ -1,6 +1,7 @@
 **Waiting for capacity** — the SDKs, the CLI and the MCP tools follow the
 platform's queueing contract, where creates, starts, resumes and restarts are
-accepted when no runner has room and wait for one (one day by default):
+accepted when no runner has room and wait for one (one day by default; one hour
+for a create where the server does not keep timed-out creates):
 a create never placed before its `create_timeout_seconds` now raises the new
 `QueueTimeoutError` (Go `*QueueTimeoutError`; a subclass of
 `SandboxTerminalStateError`, still caught by code that catches that error, and

@@ -2604,8 +2604,8 @@ capacity until its queue deadline and was not placed; `timeoutAt` is that
 deadline (RFC 3339) when known, and `operation` names the call:
 
 - `create` (any `create*()`): the create was never placed before its
-  `createTimeoutSeconds` (server default: the organization's default queue
-  timeout when one is set, otherwise one day). The sandbox stays readable
+  `createTimeoutSeconds` (server default: one day where the server keeps
+  timed-out creates, otherwise one hour). The sandbox stays readable
   as `error` (`rawState` `failed`, `reason` `queue_timed_out`) until you
   delete it. A retry with the same idempotency key within one hour returns
   the same failed sandbox and throws again: retry with a new key (in another
@@ -2615,7 +2615,7 @@ deadline (RFC 3339) when known, and `operation` names the call:
 
 An image build no builder took before its `createTimeoutSeconds`
 (`images.build()`, `images.buildFromContext()`, `images.pull()` and
-`createFromBuild()` accept it; omitted, the server's default of one day
+`createFromBuild()` accept it; omitted, the server's build queue limit
 applies, `-1` asks for the deployment's maximum, and the image methods refuse
 `0` with `BadRequestError` before any upload or request) fails with `error`
 `queue_timed_out`:
