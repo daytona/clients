@@ -32,6 +32,12 @@
       "expect": [{ "create": "gpu", "type": "rtx-pro-6000", "notes": [] }]
     },
     {
+      "name": "an uppercase spelling of a type only v2 names, in a list",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=[\"T4\", GpuType.H100])))",
+      "ts": "await client.create({ image: 'img', resources: { gpuType: ['T4', GpuType.H100] } });",
+      "expect": [{ "create": "gpu", "type": ["t4", "h100"], "notes": [] }]
+    },
+    {
       "name": "a type name holding a placeholder and a colon",
       "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=\"X{value}:Y\")))",
       "ts": "await client.create({ image: 'img', resources: { gpuType: 'X{value}:Y' } });",
