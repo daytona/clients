@@ -18,11 +18,13 @@ from pydantic import BaseModel
 
 from daytona.v2._gen import api as api_models
 from daytona.v2._gen import toolbox as toolbox_models
+from daytona.v2._gen.api.models.aws_secret_credentials import AwsSecretCredentials
 from daytona.v2._gen.api.models.build_context_upload import BuildContextUpload
 from daytona.v2._gen.api.models.lookup_invitation_request import LookupInvitationRequest
 from daytona.v2._gen.api.models.preview_url import PreviewUrl
 from daytona.v2._gen.api.models.project_api_key_with_token import ProjectApiKeyWithToken
 from daytona.v2._gen.api.models.set_registry_request import SetRegistryRequest
+from daytona.v2._gen.api.models.set_secret_request import SetSecretRequest
 from daytona.v2._gen.api.models.signed_preview_url import SignedPreviewUrl
 from daytona.v2._gen.api.models.update_secret_request import UpdateSecretRequest
 from daytona.v2._gen.api.models.webhook_portal_access import WebhookPortalAccess
@@ -85,6 +87,27 @@ def test_redaction_keeps_other_fields_and_missing_credentials_visible() -> None:
     assert shown["password"] is None
 
 
+def test_aws_credentials_are_redacted_alone_and_inside_secret_requests() -> None:
+    aws = {
+        "access_key_id": "AKIAIOSFODNN7EXAMPLE",
+        "secret_access_key": "aws-secret-access-key-value",
+        "session_token": "aws-session-token-value",
+    }
+    credentials = AwsSecretCredentials.from_dict(aws)
+    created = SetSecretRequest.from_dict({"aws": aws, "allowed_domains": ["*.amazonaws.com"]})
+    updated = UpdateSecretRequest.from_dict({"aws": aws})
+    assert credentials is not None and created is not None and updated is not None
+
+    for model in (credentials, created, updated):
+        for diagnostic in (model.to_str(), repr(model), str(model)):
+            assert aws["secret_access_key"] not in diagnostic
+            assert aws["session_token"] not in diagnostic
+            assert aws["access_key_id"] in diagnostic
+    assert credentials.to_dict() == json.loads(credentials.to_json()) == aws
+    for request in (created, updated):
+        assert request.to_dict()["aws"] == json.loads(request.to_json())["aws"] == aws
+
+
 def test_flattened_all_of_credentials_are_redacted() -> None:
     created = ProjectApiKeyWithToken.from_dict(
         {
@@ -132,6 +155,7 @@ def test_generated_redaction_matches_the_marking_of_the_contract() -> None:
     for model, props in {
         "SetSecretRequest": {"value"},
         "UpdateSecretRequest": {"value"},
+        "AwsSecretCredentials": {"secret_access_key", "session_token"},
         "WebhookPortalAccess": {"token", "url"},
         "SetOtelConfigRequest": {"headers"},
         "CloneRequest": {"username", "password"},
