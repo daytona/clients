@@ -70,7 +70,7 @@ everything it covers.
   filters and image and snapshot region fields. This includes their validation,
   errors and SDK, CLI and MCP changes. Any other breaking change in the same
   release follows the rules above. The exception ends with the release that
-  removes the legacy image inputs.
+  removes the region fields from images and snapshots.
 
 ### When the SDK surface moves without the spec
 
