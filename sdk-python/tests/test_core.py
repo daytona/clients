@@ -54,6 +54,7 @@ from daytona.v2 import (
     SandboxTerminalStateError,
     Secret,
     Snapshot,
+    UnpaidInvoicesError,
     UsageLimit,
     codes,
 )
@@ -7904,6 +7905,10 @@ def test_source_and_code_dispatch_precedes_generic_and_status_fallback():
             501, {"code": "BILLING_DISABLED", "message": "disabled", "source": "DAYTONA_API"}
         ),
         BillingDisabledError,
+    )
+    assert isinstance(
+        parse_error_payload(409, {"code": "UNPAID_INVOICES", "message": "unpaid", "source": "DAYTONA_API"}),
+        UnpaidInvoicesError,
     )
     assert isinstance(
         parse_error_payload(

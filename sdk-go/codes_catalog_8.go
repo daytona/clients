@@ -4,6 +4,9 @@
 
 package daytona
 
+// CodeMethodNotAllowed is METHOD_NOT_ALLOWED (GENERIC).
+const CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
+
 // CodeNotFound is NOT_FOUND (GENERIC).
 const CodeNotFound = "NOT_FOUND"
 
@@ -63,6 +66,8 @@ var ErrRequestCancelled = codeSentinel{"REQUEST_CANCELLED", 499}
 
 func catalogStatus8(source, code string) int {
 	switch code {
+	case "METHOD_NOT_ALLOWED":
+		return 405
 	case "NOT_FOUND":
 		return 404
 	case "NOT_IMPLEMENTED":

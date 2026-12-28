@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeUnpaidInvoices is UNPAID_INVOICES (API).
+const CodeUnpaidInvoices = "UNPAID_INVOICES"
+
+// ErrUnpaidInvoices matches code UNPAID_INVOICES, independently of its source.
+var ErrUnpaidInvoices = codeSentinel{"UNPAID_INVOICES", 409}
+
 // CodeV0BridgeUnavailable is V0_BRIDGE_UNAVAILABLE (API).
 const CodeV0BridgeUnavailable = "V0_BRIDGE_UNAVAILABLE"
 
@@ -106,11 +112,12 @@ const CodeInternalServerError = "INTERNAL_SERVER_ERROR"
 // ErrInternalServerError matches code INTERNAL_SERVER_ERROR, independently of its source.
 var ErrInternalServerError = codeSentinel{"INTERNAL_SERVER_ERROR", 500}
 
-// CodeMethodNotAllowed is METHOD_NOT_ALLOWED (GENERIC).
-const CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
-
 func catalogStatus7(source, code string) int {
 	switch code {
+	case "UNPAID_INVOICES":
+		if source == "DAYTONA_API" {
+			return 409
+		}
 	case "V0_BRIDGE_UNAVAILABLE":
 		if source == "DAYTONA_API" {
 			return 503
@@ -173,8 +180,6 @@ func catalogStatus7(source, code string) int {
 		return 410
 	case "INTERNAL_SERVER_ERROR":
 		return 500
-	case "METHOD_NOT_ALLOWED":
-		return 405
 	}
 	return 0
 }

@@ -385,6 +385,7 @@ ROOT_EXPORTS = [
     "TransferCancelSignal",
     "TransferProgressCallback",
     "AuthenticationError",
+    "UnpaidInvoicesError",
     "UnprocessableEntityError",
     "UnsupportedMediaTypeError",
     "UnsupportedOperationError",
