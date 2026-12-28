@@ -36,11 +36,12 @@ class Region(BaseModel):
     """ # noqa: E501
     api_base_url: Optional[StrictStr] = Field(default=None, description="API base URL when this region publishes one.")
     available: StrictBool = Field(description="Whether this region can be requested when creating a sandbox. For a region containing other regions, at least one must accept new sandboxes. This is not a health or capacity guarantee.")
+    classes: Optional[List[StrictStr]] = Field(default=None, description="Sandbox classes (`linux`, `windows`, `gpu`, `macos`) a create naming this region can run, as the deployment's configuration declares them, sorted. For a region containing other regions, the union over the regions inside it that accept automatic placement. Describes configuration, not live capacity. Absent when the classes are not declared: do not filter such a region out for any class. More values may be added.")
     id: StrictStr = Field(description="Region ID, the value a create request names in `region_id`.")
     name: StrictStr = Field(description="Display name.")
     parent_region_ids: List[StrictStr] = Field(description="IDs of the containing regions, outermost first; the last is the direct parent. Empty for `earth`. All IDs appear in this response. A create that names one of these regions is placed here only if this region accepts automatic placement, and membership does not guarantee capacity.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["api_base_url", "available", "id", "name", "parent_region_ids"]
+    __properties: ClassVar[List[str]] = ["api_base_url", "available", "classes", "id", "name", "parent_region_ids"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -95,6 +96,11 @@ class Region(BaseModel):
         if self.api_base_url is None and "api_base_url" in self.model_fields_set:
             _dict['api_base_url'] = None
 
+        # set to None if classes (nullable) is None
+        # and model_fields_set contains the field
+        if self.classes is None and "classes" in self.model_fields_set:
+            _dict['classes'] = None
+
         return _dict
 
     @classmethod
@@ -109,6 +115,7 @@ class Region(BaseModel):
         _obj = cls.model_validate({
             **({"api_base_url": obj["api_base_url"]} if "api_base_url" in obj else {}),
             "available": obj.get("available"),
+            **({"classes": obj["classes"]} if "classes" in obj else {}),
             "id": obj.get("id"),
             "name": obj.get("name"),
             "parent_region_ids": obj.get("parent_region_ids")

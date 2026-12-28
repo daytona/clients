@@ -81,7 +81,7 @@ func (p *idempotentPlatform) reply(r *http.Request, raw []byte) runtimeReply {
 		p.operations = map[string]idempotentOperation{}
 	}
 	id := fmt.Sprintf("sbx_created%d", len(p.operations)+1)
-	reply := fmt.Sprintf(`{"id":%q,"name":"fixture","status":"pending","toolbox_proxy_url":"https://tools.example.test","wait_cap_seconds":0}`, id)
+	reply := fmt.Sprintf(`{"id":%q,"name":"fixture","status":"pending","toolbox_proxy_url":"https://tools.example.test","region_id":"us","wait_cap_seconds":0}`, id)
 	if source, fork := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/sandboxes/"), "/fork"); fork {
 		reply = fmt.Sprintf(`{"id":%q,"forked_from":%q,"status":"pending","toolbox_proxy_url":"https://tools.example.test"}`, id, source)
 	}

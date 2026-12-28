@@ -130,7 +130,7 @@ func TestProjectToolsAgainstAPIContract(t *testing.T) {
 					_, _ = io.WriteString(w, `{"code":"FORBIDDEN","message":"read:limits"}`)
 				case "/sandboxes":
 					w.WriteHeader(202)
-					_, _ = io.WriteString(w, `{"id":"s1","name":"fixture","status":"running","toolbox_proxy_url":"https://tools.example.test","wait_cap_seconds":30}`)
+					_, _ = io.WriteString(w, `{"id":"s1","name":"fixture","status":"running","toolbox_proxy_url":"https://tools.example.test","region_id":"us","wait_cap_seconds":30}`)
 				case "/sandboxes/s1":
 					if req.Method == http.MethodDelete {
 						w.WriteHeader(202)

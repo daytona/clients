@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const macPurchaseCreated = `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"33333333-3333-3333-3333-333333333333","name":"macbox","status":"pending","wait_cap_seconds":3,"reservation_id":null}`
+const macPurchaseCreated = `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"33333333-3333-3333-3333-333333333333","name":"macbox","status":"pending","region_id":"us","wait_cap_seconds":3,"reservation_id":null}`
 
 func macPurchaseCommands() [][]string {
 	return [][]string{

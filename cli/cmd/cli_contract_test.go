@@ -562,7 +562,7 @@ func TestSandboxCreateFileMapKeysAreSentAsGiven(t *testing.T) {
 		path:     "/sandboxes",
 		status:   202,
 		bodyJSON: `{"env":{"PATH":"1","path":"2"},"labels":{"a":"1","A":"2"}}`,
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")}})
 	require.NoError(t, err)
 }

@@ -36,7 +36,7 @@ class UpdateMacosSettingsRequest(BaseModel):
     """ # noqa: E501
     macos_auto_reserve: Optional[StrictBool] = Field(default=None, description="Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not.")
     macos_auto_reserve_max_reservations: Optional[StrictInt] = Field(default=None, description="Maximum number of automatically created reservations.")
-    macos_reservation_project_binding: Optional[StrictBool] = Field(default=None, description="Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project.")
+    macos_reservation_project_binding: Optional[StrictBool] = Field(default=None, description="Whether each Mac reservation runs only sandboxes of its own project. A reservation whose project was deleted runs sandboxes of every project.")
     __properties: ClassVar[List[str]] = ["macos_auto_reserve", "macos_auto_reserve_max_reservations", "macos_reservation_project_binding"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(

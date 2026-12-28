@@ -15,7 +15,7 @@ import (
 )
 
 func TestSandboxCreateMacos_sizesReservationAndPersistence(t *testing.T) {
-	created := `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"33333333-3333-3333-3333-333333333333","name":"macbox","status":"pending","wait_cap_seconds":3,"reservation_id":null,"access_token":"mac-create-secret"}`
+	created := `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"33333333-3333-3333-3333-333333333333","name":"macbox","status":"pending","region_id":"us","wait_cap_seconds":3,"reservation_id":null,"access_token":"mac-create-secret"}`
 	stdout, stderr, err := runCLI(t, []string{
 		"sandbox", "create-macos", "--image", "base-macos", "--reservation", "region-a:res-1", "--cores", "10", "--memory", "16384", "--disk", "163840", "--persistent", "--secret", "API_KEY", "--no-wait",
 	}, []expectedRequest{{
@@ -196,7 +196,7 @@ func TestSandboxCreateMacos_sendsNetworkPolicy(t *testing.T) {
 		path:     "/sandboxes/macos",
 		status:   202,
 		bodyJSON: `{"image":"base-macos","network_policy":{"block_all":true,"allow_cidrs":["93.184.215.14/32"],"allow_domains":["example.com"]}}`,
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"0b0e5a52-31f6-4c2e-9a1e-4c1d1f6a7b02","name":"mac","status":"pending","wait_cap_seconds":3,"reservation_id":null}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"0b0e5a52-31f6-4c2e-9a1e-4c1d1f6a7b02","name":"mac","status":"pending","region_id":"us","wait_cap_seconds":3,"reservation_id":null}`,
 	}, {method: http.MethodGet, path: "/sandboxes/0b0e5a52-31f6-4c2e-9a1e-4c1d1f6a7b02", status: 200, response: sandboxDetailFixture("0b0e5a52-31f6-4c2e-9a1e-4c1d1f6a7b02", "macos", "pending")}})
 	require.NoError(t, err)
 

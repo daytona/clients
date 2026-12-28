@@ -18,7 +18,7 @@ import (
 const gpuSandboxID = "44444444-4444-4444-4444-444444444444"
 
 func gpuCreated() string {
-	return `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + gpuSandboxID + `","name":"trainer","status":"pending","wait_cap_seconds":3,"access_token":"gpu-create-secret"}`
+	return `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + gpuSandboxID + `","name":"trainer","status":"pending","region_id":"us","wait_cap_seconds":3,"access_token":"gpu-create-secret"}`
 }
 
 func gpuDetail(class, gpuCount string) string {

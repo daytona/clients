@@ -81,12 +81,13 @@ class SandboxCreateOperation(BaseModel):
     image: Optional[ImageReference] = Field(default=None, description="The image the sandbox boots. For a create without `image`, this is the platform default image; omitted for a sandbox restored from a snapshot.")
     lifecycle_policy: Optional[LifecyclePolicy] = Field(default=None, description="Automatic timeout and idle-expiry behavior: the object `GET /sandboxes/{id}` returns, as the create set it (on an idempotent replay, as the sandbox has it now). Starting the sandbox restarts `timeout_at` and `idle_timeout_at`, so after a start, even one `status` already reports as `running`, `GET /sandboxes/{id}` returns the new deadlines. Null when the policy could not be read.")
     name: StrictStr = Field(description="Sandbox name (caller-provided or the generated `sandbox-<short-id>`).")
+    region_id: StrictStr = Field(description="The region the sandbox reports, as `GET /sandboxes/{id}` returns it.")
     reservation_id: Optional[StrictStr] = Field(default=None, description="The Mac reservation that the sandbox runs on; null until the sandbox reaches a Mac.")
     status: StrictStr = Field(description="Initial lifecycle status — `pending`, or the sandbox's current status on an idempotent replay.")
     toolbox_proxy_url: StrictStr = Field(description="The sandbox’s toolbox base URL, also returned by `GET /sandboxes/{id}`. Use this URL for sandbox operations.")
     wait_cap_seconds: Annotated[int, Field(strict=True, ge=0)] = Field(description="Maximum server-side create wait in seconds. `0` when the server skipped the hold because the organization already has its limit of held creates; wait for the rest of `wait_seconds` client-side.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["access_token", "access_token_expires_at", "create_timeout_at", "id", "image", "lifecycle_policy", "name", "reservation_id", "status", "toolbox_proxy_url", "wait_cap_seconds"]
+    __properties: ClassVar[List[str]] = ["access_token", "access_token_expires_at", "create_timeout_at", "id", "image", "lifecycle_policy", "name", "region_id", "reservation_id", "status", "toolbox_proxy_url", "wait_cap_seconds"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["access_token", ])
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
@@ -202,6 +203,7 @@ class SandboxCreateOperation(BaseModel):
             **({"image": ImageReference.from_dict(obj["image"]) if obj["image"] is not None else None} if "image" in obj else {}),
             **({"lifecycle_policy": LifecyclePolicy.from_dict(obj["lifecycle_policy"]) if obj["lifecycle_policy"] is not None else None} if "lifecycle_policy" in obj else {}),
             "name": obj.get("name"),
+            "region_id": obj.get("region_id"),
             **({"reservation_id": obj["reservation_id"]} if "reservation_id" in obj else {}),
             "status": obj.get("status"),
             "toolbox_proxy_url": obj.get("toolbox_proxy_url"),

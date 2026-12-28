@@ -20,7 +20,7 @@ func TestSandboxCreate_sendsPersistence_whenLinux(t *testing.T) {
 			id := "11111111-1111-1111-1111-111111111111"
 			// When
 			_, _, err := runCLI(t, []string{"sandbox", "create", "--persistent=" + value, "--no-wait"}, []expectedRequest{
-				{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{"persistent":` + value + `}`, response: `{"name":"box","toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","status":"pending","wait_cap_seconds":3}`},
+				{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{"persistent":` + value + `}`, response: `{"name":"box","toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","status":"pending","region_id":"us","wait_cap_seconds":3}`},
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "pending")},
 			})
 			// Then
@@ -36,7 +36,7 @@ func TestSandboxCreate_acceptsLifecycle_whenLinuxPersistent(t *testing.T) {
 			id := "11111111-1111-1111-1111-111111111111"
 			// When
 			_, _, err := runCLI(t, []string{"sandbox", "create", "--persistent", "--on-lifecycle-timeout", action, "--lifecycle-timeout", "1h", "--no-wait"}, []expectedRequest{
-				{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{"persistent":true,"lifecycle_policy":{"timeout_seconds":3600,"on_timeout":"` + action + `"}}`, response: `{"name":"box","toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","status":"pending","wait_cap_seconds":3}`},
+				{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{"persistent":true,"lifecycle_policy":{"timeout_seconds":3600,"on_timeout":"` + action + `"}}`, response: `{"name":"box","toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","status":"pending","region_id":"us","wait_cap_seconds":3}`},
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "pending")},
 			})
 			// Then
@@ -52,7 +52,7 @@ func TestSandboxCreate_acceptsPersistenceFromFile_whenLinux(t *testing.T) {
 	id := "11111111-1111-1111-1111-111111111111"
 	// When
 	_, _, err := runCLI(t, []string{"sandbox", "create", "--file", path, "--no-wait"}, []expectedRequest{
-		{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{"persistent":true,"lifecycle_policy":{"on_timeout":"pause"}}`, response: `{"name":"box","toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","status":"pending","wait_cap_seconds":3}`},
+		{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{"persistent":true,"lifecycle_policy":{"on_timeout":"pause"}}`, response: `{"name":"box","toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","status":"pending","region_id":"us","wait_cap_seconds":3}`},
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "pending")},
 	})
 	// Then
@@ -75,7 +75,7 @@ func TestSandboxCreateFromSnapshot_defersLifecycleSupport_whenPersistenceInherit
 			id := "11111111-1111-1111-1111-111111111111"
 			// When
 			_, _, err := runCLI(t, []string{"sandbox", "create-from-snapshot", "snap_example", "--on-lifecycle-timeout", action, "--no-wait"}, []expectedRequest{
-				{method: http.MethodPost, path: "/sandboxes/from-snapshot", status: 202, bodyJSON: `{"snapshot":"snap_example","lifecycle_policy":{"on_timeout":"` + action + `"}}`, response: `{"name":"box","toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","status":"pending","wait_cap_seconds":3}`},
+				{method: http.MethodPost, path: "/sandboxes/from-snapshot", status: 202, bodyJSON: `{"snapshot":"snap_example","lifecycle_policy":{"on_timeout":"` + action + `"}}`, response: `{"name":"box","toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","status":"pending","region_id":"us","wait_cap_seconds":3}`},
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "pending")},
 			})
 			// Then

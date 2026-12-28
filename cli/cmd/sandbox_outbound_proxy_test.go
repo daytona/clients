@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const proxyCreateResponse = `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`
+const proxyCreateResponse = `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`
 
 func proxyCreateRequests(bodyJSON string) []expectedRequest {
 	return []expectedRequest{{
