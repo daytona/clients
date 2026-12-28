@@ -65,6 +65,39 @@ func TestCreateOutboundProxy(t *testing.T) {
 	}
 }
 
+func TestMacOSOutboundProxyTransparentTCP(t *testing.T) {
+	proxy := map[string]any{"url": "https://p.example:443", "credentials_secret": "creds", "transparent_tcp": true}
+	policy := map[string]any{"version": 3, "block_all": true, "allow_cidrs": []string{}, "outbound_proxy": proxy}
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/macos": jsonHandler(t, map[string]any{"id": "sbx", "status": "running"}),
+		"PUT /sandboxes/sbx/network-policy": policyResponse(t, map[string]any{
+			"desired_revision": 2, "desired": policy, "status": "pending",
+		}),
+		"GET /sandboxes/sbx/network-policy": policyResponse(t, map[string]any{
+			"desired_revision": 2, "desired": policy, "applied_revision": 2, "applied": policy, "status": "applied",
+		}),
+	})
+	client := newTestClient(t, fake.Server)
+	spec := NetworkPolicySpec{OutboundProxy: &OutboundProxySpec{
+		URL: "https://p.example", CredentialsSecret: "creds", TransparentTCP: true,
+	}}
+	const body = `{"outbound_proxy":{"url":"https://p.example","credentials_secret":"creds","transparent_tcp":true}}`
+	sandbox, err := client.CreateMacOS(t.Context(), "base", &CreateMacOSOptions{Wait: NoWait, NetworkPolicy: &spec})
+	require.NoError(t, err)
+	require.JSONEq(t, body, string(requestField(t, fake.requests()[0].Body, "network_policy")))
+
+	updated, err := sandbox.UpdateNetworkPolicy(t.Context(), spec, &IfMatchOptions{IfMatch: `"np-1"`})
+	require.NoError(t, err)
+	require.JSONEq(t, body, string(fake.requests()[1].Body))
+	want := &OutboundProxy{URL: "https://p.example:443", CredentialsSecret: "creds", TransparentTCP: true}
+	require.Equal(t, want, updated.Desired.OutboundProxy)
+
+	info, err := sandbox.GetNetworkPolicy(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, want, info.Desired.OutboundProxy)
+	require.Equal(t, want, info.Applied.OutboundProxy)
+}
+
 func TestSandboxNetworkUpdateOutboundProxy(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -148,6 +181,12 @@ func TestSandboxNetworkReadsOutboundProxy(t *testing.T) {
 			map[string]any{"url": "http://p.example:80", "credentials_secret": 7},
 			nil,
 			"response field desired.outbound_proxy.credentials_secret has an invalid type",
+		},
+		{
+			"non-boolean transparent TCP",
+			map[string]any{"url": "https://p.example:443", "transparent_tcp": "true"},
+			nil,
+			"response field desired.outbound_proxy.transparent_tcp has an invalid type",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

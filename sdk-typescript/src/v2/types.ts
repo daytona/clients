@@ -393,7 +393,7 @@ export interface PortMapping {
 }
 
 /**
- * The HTTP or HTTPS forward proxy a network policy sends web egress through.
+ * The HTTP or HTTPS forward proxy a network policy sends egress through.
  * `url` is `http://` or `https://`, a host and an optional port.
  * `credentialsSecret` names a project secret whose value is
  * `username:password`, sent to the proxy as basic proxy authorization; it
@@ -404,13 +404,21 @@ export interface PortMapping {
 export interface OutboundProxyInput {
   readonly url: string
   readonly credentialsSecret?: string | null
+  /**
+   * On macOS, proxy all outbound TCP instead of just web traffic. Requires
+   * a supported reserved Mac, no volumes and no allow or passthrough lists.
+   * The proxy resolves names. Other traffic, including UDP, is blocked.
+   * Enabling this ends open connections. Omit `blockAll` or set it to `true`;
+   * keep `blockAll: true` when opting out to prevent direct connections.
+   */
+  readonly transparentTcp?: boolean
 }
 
 export interface NetworkPolicyInput {
   readonly blockAll?: boolean | null
   readonly allowCidrs?: readonly string[]
   readonly allowDomains?: readonly string[] | null
-  /** Sends web egress through a forward proxy. `null` sends an explicit "not proxied". */
+  /** Sends web traffic (all TCP with `transparentTcp`) through a forward proxy. `null` explicitly removes it. */
   readonly outboundProxy?: OutboundProxyInput | null
   /**
    * Entries of `allowDomains` whose TCP 443 connections are relayed by SNI
@@ -447,6 +455,8 @@ export interface VolumeMount {
 export interface OutboundProxy {
   readonly url: string
   readonly credentialsSecret?: string
+  /** Whether all outbound TCP goes through the proxy. Absent for web traffic only. */
+  readonly transparentTcp?: boolean
 }
 
 export interface NetworkPolicy {
@@ -841,6 +851,8 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
    * auto-reserve setting allows it, the server buys a reservation. `'new'`: buy a
    * reservation of the cheapest model that fits. Any other value is a reservation
    * id as `reservations.list()` returns it.
+   * `transparentTcp` or an image that used it requires an existing reservation:
+   * neither `'new'` nor auto-reserve is available.
    * A reservation ID uses only that reservation. An accepted create can wait
    * for space on a Mac until `createTimeoutSeconds`.
    */

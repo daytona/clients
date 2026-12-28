@@ -133,6 +133,90 @@ func TestSandboxNetworkPolicySet_outboundProxy(t *testing.T) {
 	assert.JSONEq(t, `{"block_all":true}`, bodies[1])
 }
 
+func TestSandboxCreateMacos_transparentTCP(t *testing.T) {
+	const body = `{"image":"base-macos","network_policy":{"outbound_proxy":{"url":"https://p.example","transparent_tcp":true}}}`
+	file := filepath.Join(t.TempDir(), "create.json")
+	require.NoError(t, os.WriteFile(file, []byte(body), 0o600))
+	for _, args := range [][]string{
+		{"--image", "base-macos", "--outbound-proxy", "https://p.example", "--outbound-proxy-transparent-tcp"},
+		{"--file", file},
+	} {
+		// No --yes: the API can choose an existing reservation but cannot buy one.
+		_, _, err := runCLI(t, append([]string{"sandbox", "create-macos", "--no-wait"}, args...), []expectedRequest{
+			{method: http.MethodPost, path: "/sandboxes/macos", status: 202, bodyJSON: body, response: proxyCreateResponse},
+			{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200,
+				response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "macos", "pending")},
+		})
+		require.NoError(t, err)
+	}
+	// Replacing the file's proxy restores the purchase confirmation, even if
+	// the URL is the same.
+	for _, args := range [][]string{nil, {"--outbound-proxy-transparent-tcp=false"}, {"--reservation", "new"}} {
+		_, _, err := runCLI(t, append([]string{"sandbox", "create-macos", "--file", file, "--outbound-proxy", "https://p.example"}, args...), nil)
+		require.ErrorContains(t, err, "refusing to buy")
+	}
+}
+
+func TestSandboxCreateMacos_transparentTCPUsageErrors(t *testing.T) {
+	const proxy = `"outbound_proxy":{"url":"https://p.example","transparent_tcp":true}`
+	const policy = `{"network_policy":{` + proxy + `}}`
+	for _, tc := range []struct {
+		name    string
+		body    string
+		args    []string
+		message string
+	}{
+		{"file proxy not explicit", policy, []string{"--outbound-proxy-transparent-tcp"}, "needs --outbound-proxy"},
+		{"false still needs proxy", `{}`, []string{"--outbound-proxy-transparent-tcp=false"}, "needs --outbound-proxy"},
+		{"new reservation", policy, []string{"--reservation", "new"}, "existing reservation"},
+		{"volume", policy, []string{"--volume", "data:/data"}, "--volume"},
+		{"open policy", policy, []string{"--block-all=false"}, "--block-all=false"},
+		{"CIDR", policy, []string{"--allow-cidr", "10.0.0.0/8"}, "cannot be combined"},
+		{"passthrough", policy, []string{"--passthrough-domain", "p.example"}, "cannot be combined"},
+		{"empty domain list", `{"network_policy":{"allow_domains":[]}}`, []string{"--outbound-proxy", "https://p.example", "--outbound-proxy-transparent-tcp"}, "--allow-domain"},
+		{"malformed", `{"network_policy":{"outbound_proxy":{"url":"https://p.example","transparent_tcp":"true"}}}`, nil, "transparent_tcp"},
+		{"null", `{"network_policy":{"outbound_proxy":{"url":"https://p.example","transparent_tcp":null}}}`, nil, "must be a boolean"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "create.json")
+			require.NoError(t, os.WriteFile(file, []byte(tc.body), 0o600))
+			_, _, err := runCLI(t, append([]string{"sandbox", "create-macos", "--image", "base-macos", "--file", file}, tc.args...), nil)
+			require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+			require.ErrorContains(t, err, tc.message)
+		})
+	}
+
+	_, _, err := runCLI(t, []string{"sandbox", "create", "--outbound-proxy", "https://p.example", "--outbound-proxy-transparent-tcp"}, nil)
+	require.ErrorContains(t, err, "unknown flag: --outbound-proxy-transparent-tcp")
+}
+
+func TestSandboxNetworkPolicy_transparentTCP(t *testing.T) {
+	const rules = `{"version":8,"block_all":true,"allow_cidrs":[],"outbound_proxy":{"url":"https://p.example:443","transparent_tcp":true}}`
+	const response = `{"desired":` + rules + `,"applied":` + rules + `,"desired_revision":2,"applied_revision":2,"status":"applied"}`
+	detail := expectedRequest{method: http.MethodGet, path: "/sandboxes/" + settingsSandboxID, status: 200,
+		response: sandboxDetailFixture(settingsSandboxID, "macos", "running")}
+	policy := expectedRequest{method: http.MethodGet, path: detail.path + "/network-policy", status: 200, response: response,
+		headers: map[string]string{"ETag": `"np-2"`}}
+	update := policy
+	update.method = http.MethodPut
+	update.status = http.StatusAccepted
+	update.bodyJSON = `{"outbound_proxy":{"url":"https://p.example","transparent_tcp":true}}`
+	update.check = func(t *testing.T, r *http.Request, _ []byte) {
+		assert.Equal(t, `"np-1"`, r.Header.Get("If-Match"))
+	}
+	stdout, _, err := runCLI(t, []string{"sandbox", "network-policy", "set", settingsSandboxID, "--if-match", `"np-1"`,
+		"--outbound-proxy", "https://p.example", "--outbound-proxy-transparent-tcp"}, []expectedRequest{detail, update})
+	require.NoError(t, err)
+	require.Equal(t, `"np-2"`, requireJSONStdout(t, stdout)["etag"])
+	stdout, _, err = runCLI(t, []string{"sandbox", "network-policy", "get", settingsSandboxID}, []expectedRequest{detail, policy})
+	require.NoError(t, err)
+	out := requireJSONStdout(t, stdout)
+	for _, key := range []string{"desired", "applied"} {
+		proxy := out[key].(map[string]any)["outbound_proxy"]
+		require.Equal(t, map[string]any{"url": "https://p.example:443", "transparent_tcp": true}, proxy)
+	}
+}
+
 func TestSandboxNetworkPolicySet_outboundProxyUsageErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -144,6 +228,12 @@ func TestSandboxNetworkPolicySet_outboundProxyUsageErrors(t *testing.T) {
 		// A proxy alone would drop the current rules and open egress.
 		{"proxy without rules", []string{"--outbound-proxy", "https://p.example"}, "--outbound-proxy needs --allow-domain, --allow-cidr or --block-all"},
 		{"secret alone", []string{"--outbound-proxy-credentials-secret", "creds"}, "--outbound-proxy needs --allow-domain, --allow-cidr or --block-all"},
+		{"transparent without proxy", []string{"--outbound-proxy-transparent-tcp"}, "--outbound-proxy-transparent-tcp needs --outbound-proxy"},
+		{"false without rules", []string{"--outbound-proxy", "https://p.example", "--outbound-proxy-transparent-tcp=false"}, "--outbound-proxy needs --allow-domain"},
+		{"transparent open", []string{"--outbound-proxy", "https://p.example", "--outbound-proxy-transparent-tcp", "--block-all=false"}, "implies --block-all"},
+		{"transparent domains", []string{"--outbound-proxy", "https://p.example", "--outbound-proxy-transparent-tcp", "--allow-domain", "a.example"}, "cannot be combined"},
+		{"transparent CIDRs", []string{"--outbound-proxy", "https://p.example", "--outbound-proxy-transparent-tcp", "--allow-cidr", "10.0.0.0/8"}, "cannot be combined"},
+		{"transparent passthrough", []string{"--outbound-proxy", "https://p.example", "--outbound-proxy-transparent-tcp", "--passthrough-domain", "a.example"}, "cannot be combined"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"sandbox", "network-policy", "set", settingsSandboxID, "--if-match", `"np-1"`}, tc.args...)

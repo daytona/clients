@@ -6,6 +6,7 @@
 import { Daytona } from '../src/v2/Daytona'
 import { serializeNetworkPolicyInput } from '../src/v2/NetworkPolicy'
 import { BadRequestError, ConflictError, ServiceUnavailableError, type OutboundProxy } from '../src/v2/index'
+import { clientAt } from './helpers/client'
 import { lazySandbox } from './lazySandbox'
 import { jsonBody, startFakeApi, type PlannedResponse } from './networkPolicyTestServer'
 
@@ -72,6 +73,44 @@ describe('network policy outbound proxy', () => {
     expect((jsonBody(posts[2]!) as Record<string, unknown>).network_policy).toEqual({
       outbound_proxy: { url: 'http://proxy.example.com' },
     })
+  })
+
+  it('sends transparent TCP on macOS create and update, reads it back and opts out without opening direct access', async () => {
+    const url = 'https://proxy.example.com:443'
+    const outboundProxy = { url, credentialsSecret: 'proxy-creds', transparentTcp: true }
+    const wire = { url, credentials_secret: 'proxy-creds', transparent_tcp: true }
+    const policy = { version: 8, block_all: true, allow_cidrs: [], outbound_proxy: wire }
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx' } },
+      policyResponse(policy),
+      {
+        status: 200,
+        headers: { ETag: '"np-2"' },
+        body: { desired: policy, desired_revision: 2, applied: policy, applied_revision: 2 },
+      },
+      policyResponse({ version: 3, block_all: true, allow_cidrs: [], outbound_proxy: { url } }),
+    ])
+    const client = clientAt(api.url)
+    try {
+      const sandbox = await client.v2.createMacos('base-macos', { networkPolicy: { outboundProxy }, waitSeconds: 0 })
+      const updated = await sandbox.updateNetworkPolicy({ blockAll: true, outboundProxy }, { ifMatch: '"np-1"' })
+      expect(updated.desired?.outboundProxy).toStrictEqual(outboundProxy)
+      const current = await sandbox.getNetworkPolicy()
+      expect(current.desired?.outboundProxy?.transparentTcp).toBe(true)
+      expect(current.applied?.outboundProxy).toStrictEqual(outboundProxy)
+      expect(Object.isFrozen(current.applied?.outboundProxy)).toBe(true)
+      const web = await sandbox.updateNetworkPolicy(
+        { blockAll: true, outboundProxy: { url, transparentTcp: false } }, { ifMatch: current.etag },
+      )
+      expect(web.desired?.outboundProxy).toStrictEqual({ url })
+    } finally {
+      await client.close()
+      await api.close()
+    }
+    expect(api.requests[0]).toMatchObject({ method: 'POST', path: '/sandboxes/macos' })
+    expect(jsonBody(api.requests[0]!)).toMatchObject({ network_policy: { outbound_proxy: wire } })
+    expect(jsonBody(api.requests[1]!)).toStrictEqual({ block_all: true, outbound_proxy: wire })
+    expect(jsonBody(api.requests[3]!)).toStrictEqual({ block_all: true, outbound_proxy: { url } })
   })
 
   it('sends outboundProxy and an explicit null on update and reads it back', async () => {
@@ -176,6 +215,9 @@ describe('network policy outbound proxy', () => {
       )).rejects.toMatchObject({ code: 'BAD_REQUEST', source: 'SDK' })
       await expect(client.create('python:3.12', { networkPolicy: { outboundProxy: { url: 8080 } as never } }))
         .rejects.toMatchObject({ code: 'BAD_REQUEST', source: 'SDK' })
+      await expect(client.createMacos('base-macos', {
+        networkPolicy: { outboundProxy: { url: 'https://p.example', transparentTcp: 'false' as never } },
+      })).rejects.toMatchObject({ message: 'networkPolicy.outboundProxy.transparentTcp must be a boolean', code: 'BAD_REQUEST', source: 'SDK' })
     } finally {
       await api.close()
     }
@@ -208,6 +250,7 @@ describe('network policy outbound proxy', () => {
     ['http://p.example', 'desired.outbound_proxy must be an object'],
     [{}, 'desired.outbound_proxy.url must be a string'],
     [{ url: 'http://p.example:80', credentials_secret: 7 }, 'desired.outbound_proxy.credentials_secret must be a string'],
+    [{ url: 'http://p.example:80', transparent_tcp: 'true' }, 'desired.outbound_proxy.transparent_tcp must be a boolean'],
   ])('treats a malformed outbound_proxy %j as a contract error', async (outboundProxy, message) => {
     const api = await startFakeApi([
       policyResponse({ version: 3, block_all: false, allow_cidrs: [], outbound_proxy: outboundProxy }, 200),

@@ -682,6 +682,9 @@ terminal; off a terminal, pass `--yes` or set `DAYTONA_YES=1`. Using an
 existing reservation ID, a `sandbox start` that a live reservation in the
 region serves, or `reservation create --dry-run` does not prompt.
 `reservation update --auto-renew=false` needs no confirmation.
+With `--outbound-proxy-transparent-tcp`, `sandbox create-macos` uses only
+an existing reservation. Omit `--reservation` to let the API choose one that
+fits, or pass its ID. It cannot buy a reservation and does not prompt.
 
 For both Linux and macOS, stop and pause need a persistent sandbox
 (`sandbox create --persistent` or `sandbox create-macos --persistent`).
@@ -1676,13 +1679,27 @@ never prompts:
   IP address host). `network-policy get` shows the proxy in the policy's
   `outbound_proxy`, with the URL normalized. `set` replaces the whole policy:
   without `--outbound-proxy` it leaves the sandbox unproxied, and
-  `--outbound-proxy` needs `--allow-domain`, `--allow-cidr` or `--block-all`
+  a web-only `--outbound-proxy` needs `--allow-domain`, `--allow-cidr` or `--block-all`
   beside it (`--block-all=false` for open egress through the proxy), so that a
   proxy change does not silently drop the current rules. The flag replaces any
   `outbound_proxy` in a `--file` body. If removal on macOS returns
   `MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`, stop a persistent sandbox,
   read its current policy and ETag, then retry the removal. An ephemeral
   sandbox cannot stop; create a replacement without the proxy.
+- On macOS, `sandbox create-macos --image base-macos --outbound-proxy https://proxy.example.com --outbound-proxy-transparent-tcp`
+  sends all outbound TCP through the proxy, including SSH and Git over SSH.
+  DNS lookups return stand-in addresses; the proxy resolves the names. Other
+  traffic, including UDP, is blocked. Port 80 accepts only HTTP and port 443
+  only TLS with a server name, so SSH over port 443 does not work.
+  This needs a supported reserved Mac and no volumes. Those limits also
+  apply to copies of disks that received stand-in addresses, even after
+  turning the option off. Do not pass `--block-all=false`, `--allow-domain`,
+  `--allow-cidr` or `--passthrough-domain`.
+  `sandbox network-policy set <sandbox> --outbound-proxy https://proxy.example.com --outbound-proxy-transparent-tcp`
+  implies `--block-all`. Turning it on closes existing connections.
+  `set` replaces the policy: omitting `--outbound-proxy-transparent-tcp`
+  turns it off. Keep `--block-all` in the replacement to block direct
+  connections; `--block-all=false` opens direct access.
 - `sandbox create --allow-domain api.example.com --passthrough-domain api.example.com`
   (also on `sandbox create-macos`, `sandbox create-gpu` and
   `sandbox network-policy set`) relays the HTTPS connections on TCP port 443

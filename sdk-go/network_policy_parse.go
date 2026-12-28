@@ -99,13 +99,21 @@ func parseOutboundProxy(raw JSONValue, name string) (*OutboundProxy, error) {
 	if err != nil {
 		return nil, err
 	}
-	object = jsonObject{name + ".url": object["url"], name + ".credentials_secret": object["credentials_secret"]}
+	object = jsonObject{
+		name + ".url":                object["url"],
+		name + ".credentials_secret": object["credentials_secret"],
+		name + ".transparent_tcp":    object["transparent_tcp"],
+	}
 	proxy := &OutboundProxy{}
 	proxy.URL, err = field[string](object, name+".url", true)
 	if err != nil {
 		return nil, err
 	}
 	proxy.CredentialsSecret, err = field[string](object, name+".credentials_secret", false)
+	if err != nil {
+		return nil, err
+	}
+	proxy.TransparentTCP, err = field[bool](object, name+".transparent_tcp", false)
 	if err != nil {
 		return nil, err
 	}

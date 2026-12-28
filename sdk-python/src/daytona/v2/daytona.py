@@ -720,7 +720,10 @@ class AsyncDaytona:
 
         ``network_policy`` sets the sandbox's egress policy, as on
         :meth:`create`: it applies from the sandbox's first boot. If the policy
-        cannot be enforced, the API answers ``503``. Change it later with
+        cannot be enforced, the API answers ``503``. Set ``transparent_tcp=True``
+        in ``outbound_proxy`` to proxy all outbound TCP instead of just web
+        traffic. This requires a supported reserved Mac and no volumes
+        (see :class:`OutboundProxyInput`). Change the policy later with
         :meth:`AsyncSandbox.update_network_policy`.
 
         ``ca_certificates`` lists CA certificates to trust for TLS in the

@@ -10,7 +10,7 @@ import { badRequest, enumerableKeys } from './options.js'
 import { deepFrozen } from './frozen.js'
 
 const INPUT_FIELDS = new Set(['blockAll', 'allowCidrs', 'allowDomains', 'outboundProxy', 'passthroughDomains'])
-const OUTBOUND_PROXY_FIELDS = new Set(['url', 'credentialsSecret'])
+const OUTBOUND_PROXY_FIELDS = new Set(['url', 'credentialsSecret', 'transparentTcp'])
 
 export function createNetworkPolicyCreateField(options: { readonly networkPolicy?: NetworkPolicyInput | null }): Record<string, unknown> | null | undefined {
   if (!Object.prototype.hasOwnProperty.call(options, 'networkPolicy')) return undefined
@@ -105,6 +105,10 @@ function serializeOutboundProxy(input: unknown): Record<string, unknown> {
       body.credentials_secret = secret
     }
   }
+  const transparentTcp = input.transparentTcp
+  if (transparentTcp !== undefined && requiredBoolean(transparentTcp, 'networkPolicy.outboundProxy.transparentTcp')) {
+    body.transparent_tcp = true
+  }
   return body
 }
 
@@ -150,7 +154,9 @@ function optionalOutboundProxy(value: unknown, fieldName: string): OutboundProxy
   if (secret !== undefined && secret !== null && typeof secret !== 'string') {
     throw badRequest(`${fieldName}.credentials_secret must be a string`)
   }
-  return typeof secret === 'string' ? { url: data.url, credentialsSecret: secret } : { url: data.url }
+  const proxy = typeof secret === 'string' ? { url: data.url, credentialsSecret: secret } : { url: data.url }
+  if (data.transparent_tcp === undefined) return proxy
+  return { ...proxy, transparentTcp: requiredBoolean(data.transparent_tcp, `${fieldName}.transparent_tcp`) }
 }
 
 function requestStringArray(value: unknown, fieldName: string): string[] {

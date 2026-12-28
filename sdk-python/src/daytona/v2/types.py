@@ -589,7 +589,7 @@ class VolumeMount:
 
 
 class OutboundProxyInput(TypedDict):
-    """The HTTP or HTTPS forward proxy a network policy sends web egress through.
+    """The HTTP or HTTPS forward proxy for web traffic or, on macOS, all TCP connections.
 
     ``url`` is ``http://`` or ``https://``, a host and an optional port.
     ``credentials_secret`` names a project secret whose value is
@@ -597,10 +597,16 @@ class OutboundProxyInput(TypedDict):
     needs an ``https`` URL, and the secret's ``allowed_domains`` must include
     the proxy host (``["*"]`` for an IP address host). Omitting it, or passing
     ``None`` or ``""``, uses the proxy without credentials.
+
+    ``transparent_tcp=True`` sends all outbound TCP through the proxy and
+    blocks other traffic, including UDP. It requires a supported reserved Mac
+    and no volumes. Omit the allow lists and ``passthrough_domains``; omit
+    ``block_all`` or set it to ``True``. Enabling it ends open connections.
     """
 
     url: str
     credentials_secret: NotRequired[Optional[str]]
+    transparent_tcp: NotRequired[bool]
 
 
 class NetworkPolicyInput(TypedDict, total=False):
@@ -621,11 +627,13 @@ class OutboundProxy:
     """The forward proxy a policy sends egress through, as the API reports it.
 
     ``url`` is normalized (``<scheme>://<host>:<port>``); ``credentials_secret``
-    is ``None`` when the proxy is used without credentials.
+    is ``None`` when the proxy is used without credentials. ``transparent_tcp``
+    is ``False`` when only web traffic goes through the proxy.
     """
 
     url: str
     credentials_secret: Optional[str] = None
+    transparent_tcp: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

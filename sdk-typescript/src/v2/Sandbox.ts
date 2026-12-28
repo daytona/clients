@@ -1781,11 +1781,13 @@ export class Sandbox {
   }
 
   /**
-   * Replace the sandbox's whole network policy. Fields left out are not kept
-   * from the current policy: an update with only `outboundProxy` drops
-   * `blockAll` and the allow lists (open egress through the proxy), and one
-   * without `outboundProxy` removes the proxy. `ifMatch` is the `etag` of the
-   * last read or update.
+   * Replace the sandbox's whole network policy. Sending only a web proxy
+   * drops `blockAll` and any allow lists. Omitting `outboundProxy` removes
+   * the proxy. Omitting `outboundProxy.transparentTcp` turns off
+   * transparent TCP even if you keep the proxy. Keep `blockAll: true` when
+   * opting out or non-web traffic such as SSH can connect directly.
+   * Turning transparent TCP on ends open connections on a running sandbox.
+   * `ifMatch` is the `etag` of the last read or update.
    */
   public async updateNetworkPolicy(
     networkPolicy: NetworkPolicyInput,
