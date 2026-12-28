@@ -20,7 +20,7 @@ from typing_extensions import Self
 
 class MacReservationFeature(str, Enum):
     """
-    A create option that needs support from the Mac.  - `network_policy`: limit the sandbox's outbound network access with `network_policy`. - `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`. - `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`. - `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`. - `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them. - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`. - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`. - `ca_certificates`: trust your own certificate authorities with `ca_certificates`.
+    A create option that needs support from the Mac.  - `network_policy`: limit the sandbox's outbound network access with `network_policy`. - `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`. - `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`. - `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`. - `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them. - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`. - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`. - `ca_certificates`: trust your own certificate authorities with `ca_certificates`. - `desktop_resolution`: choose the desktop size with `desktop.resolution`.
     """
 
     """
@@ -34,6 +34,7 @@ class MacReservationFeature(str, Enum):
     IDENTITY_TOKENS = 'identity_tokens'
     IDENTITY_FETCH = 'identity_fetch'
     CA_CERTIFICATES = 'ca_certificates'
+    DESKTOP_RESOLUTION = 'desktop_resolution'
     UNKNOWN_DEFAULT_OPEN_API = 'unknown_default_open_api'
 
     @classmethod

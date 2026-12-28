@@ -190,7 +190,7 @@ export interface paths {
         };
         /**
          * Get the GPU catalog
-         * @description Shows, per region and GPU type, which GPU counts a sandbox is accepted for and which recently could start with default resources. Availability is a recent observation, not a reservation.
+         * @description Shows, per region and GPU type, which GPU counts a sandbox is accepted for and which recently could start with default resources. Availability is a recent observation, not a reservation. A row for a region that contains others aggregates the GPU capacity of the locations inside it that have no row of their own.
          */
         get: operations["get_gpu_catalog"];
         put?: never;
@@ -1675,6 +1675,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orgs/{org_id}/reservations/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create reservation moves to another project
+         * @description Moves up to 100 active Mac reservations of one region to another project of the same organization. You need permission to change sandboxes in both projects, or in the destination project alone if the source project was deleted. Each reservation keeps its Mac, its paid time, its renewal settings and the sandboxes on it, and the destination project pays for renewals from then on.
+         */
+        post: operations["create_reservation_moves"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs/{org_id}/roles": {
         parameters: {
             query?: never;
@@ -2270,6 +2290,26 @@ export interface paths {
          * @description Reserves up to 100 Macs of one model in one region. Each Mac has its own reservation and charge for all periods purchased.
          */
         post: operations["create_reservations_bulk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reservations/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Mac reservations early
+         * @description Ends up to 100 active Mac reservations of one region now instead of at the end of their paid time. The unused time is not refunded, and a reservation can be ended only once you have had its Mac for 24 hours, the shortest rental that Apple's license allows. No sandbox is stopped: a reservation whose Mac still holds one, or the only copy of its disk, is refused, and the others end.
+         */
+        post: operations["stop_reservations"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3861,7 +3901,7 @@ export interface components {
          * @description Stable machine-readable error codes, returned as `ErrorBody.code`
          *     when `source` is `DAYTONA_API`.
          */
-        ApiErrorCode: ("ORG_SUSPENDED" | "SANDBOX_ABUSE_HOLD" | "PROJECT_BUDGET_EXCEEDED" | "FEATURE_NOT_ENABLED" | "ENTITLEMENT_REQUIRED" | "EMAIL_ACCESS_DENIED" | "GPU_ACCESS_UNDER_REVIEW" | "SIGNUP_NOT_INVITED" | "USER_SUSPENDED" | "OVERLOADED" | "DELETE_LOCK_TIMEOUT" | "RATE_LIMITED" | "LIMIT_EXCEEDED" | "IMAGE_TOO_LARGE" | "SNAPSHOT_TOO_LARGE" | "IF_MATCH_REQUIRED" | "STALE_SECRETS_REVISION" | "SECRETS_TRANSITION_IN_PROGRESS" | "STALE_NETWORK_POLICY_REVISION" | "STALE_PROCESS_EXIT_ACTION" | "SECRET_ALREADY_EXISTS" | "NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL" | "NETWORK_POLICY_TRANSITION_IN_PROGRESS" | "MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP" | "SANDBOX_TRANSITION_IN_PROGRESS" | "BILLING_DISABLED" | "BILLING_UNREACHABLE" | "BILLING_UNAVAILABLE" | "BILLING_NOT_PROVISIONED" | "CHARGE_NOT_FOUND" | "INVOICE_NOT_FOUND" | "COUPON_NOT_FOUND" | "COUPON_EXPIRED" | "COUPON_LIMIT_REACHED" | "COUPON_ALREADY_REDEEMED" | "INVOICE_NOT_FINALIZED" | "INVOICE_NOT_PAYABLE" | "CHARGE_NOT_SUCCEEDED" | "PLAN_UNCHANGED" | "PLAN_CHANGE_PENDING" | "PLAN_MANAGED_BY_OPERATOR" | "PAYMENT_METHOD_REQUIRED" | "BILLING_ACCOUNT_CONFLICT" | "UNKNOWN_PLAN" | "PLAN_REQUIRES_SALES" | "AUTOMATIC_TOP_UP_NOT_AVAILABLE" | "SEARCH_NOT_CONFIGURED" | "SEARCH_UNAVAILABLE" | "WEBHOOKS_NOT_CONFIGURED" | "WEBHOOKS_NOT_INITIALIZED" | "WEBHOOKS_PROVIDER_UNAVAILABLE" | "UNSUPPORTED_VOLUME_TYPE" | "BUCKET_CREATE_FAILED" | "BUCKET_DELETE_FAILED" | "BUCKET_NOT_EMPTY" | "ORIGIN_IMPORT_ONLY" | "READ_ONLY_UNSUPPORTED" | "VOLUME_NOT_FOUND" | "WORKLOAD_PLANE_ELSEWHERE" | "MANAGEMENT_PLANE_ELSEWHERE" | "NOT_SUPPORTED_FOR_CLASS" | "INVALID_FOR_SOURCE" | "ROLE_IN_USE" | "MEMBERSHIP_EDITS_FROZEN" | "USAGE_UNAVAILABLE" | "BAD_RANGE" | "BAD_RESOLUTION" | "BILLING_FORBIDDEN" | "BILLING_ERROR" | "PLACEMENT_UNAVAILABLE" | "REGION_UNAVAILABLE" | "SOURCE_AMBIGUOUS" | "CREATE_BODY_TOO_LARGE" | "NO_ACTIVE_RESERVATION" | "NO_FREE_SLOT" | "RESERVATION_NOT_FOUND" | "RESERVATION_UNAVAILABLE" | "NO_MAC_AVAILABLE" | "MAC_DISK_FULL" | "DISK_NOT_READY" | "AUTO_RESERVE_LIMIT_REACHED" | "IDEMPOTENCY_KEY_REUSED" | "INSUFFICIENT_BALANCE" | "CHARGE_FAILED" | "ECR_CREDENTIALS_INVALID" | "ECR_ACCOUNT_MISMATCH" | "ECR_OWNERSHIP_UNVERIFIABLE" | "BUCKET_ROLE_INVALID" | "BUCKET_ROLE_UNVERIFIABLE" | "IMAGE_NOT_FOUND" | "IMAGE_NOT_READY" | "IMAGE_BUILD_FAILED" | "DEFAULT_IMAGE_NOT_CONFIGURED" | "IMAGE_FORMAT_OUTDATED" | "IMAGE_CLASS_MISMATCH" | "IMAGE_NAME_TAKEN" | "IMAGE_NAME_RESERVED" | "IDLE_OUT_OF_RANGE" | "CREATE_TTL_OUT_OF_RANGE" | "SNAPSHOT_NOT_FOUND" | "SNAPSHOT_NOT_READY" | "SNAPSHOT_CLASS_MISMATCH" | "SNAPSHOT_IN_PROGRESS" | "IMPORTED_KEY_ALWAYS_SYNCED" | "KEY_SYNC_NOT_APPLICABLE" | "V0_BRIDGE_UNAVAILABLE" | "V0_SANDBOX_NOT_FOUND" | "V0_SANDBOX_NOT_IMPORTABLE" | "V0_BACKUP_REGISTRY_UNCONFIGURED" | "V0_MIGRATION_DEFAULT_PROJECT_ONLY" | "INVALID_PARENT_REGION" | "INVALID_SANDBOX_CIDR" | "INVALID_PREVIEW_DOMAIN" | "INVALID_TOOLBOX_PROXY_URL" | "REGION_NOT_FOUND" | "REGION_LIMIT_REACHED" | "REGION_NOT_EMPTY" | "REGION_SUBNETS_EXHAUSTED" | "RUNNER_HAS_SANDBOXES" | "NOT_FOUND" | "UNAUTHORIZED" | "FORBIDDEN" | "BAD_REQUEST" | "PAYMENT_REQUIRED" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "CONFLICT" | "GONE" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "UNPROCESSABLE_ENTITY" | "TOO_MANY_REQUESTS" | "SERVICE_UNAVAILABLE" | "NOT_IMPLEMENTED" | "BAD_GATEWAY" | "GATEWAY_TIMEOUT" | "INTERNAL_SERVER_ERROR") | (string & {});
+        ApiErrorCode: ("ORG_SUSPENDED" | "SANDBOX_ABUSE_HOLD" | "PROJECT_BUDGET_EXCEEDED" | "FEATURE_NOT_ENABLED" | "ENTITLEMENT_REQUIRED" | "EMAIL_ACCESS_DENIED" | "GPU_ACCESS_UNDER_REVIEW" | "SIGNUP_NOT_INVITED" | "USER_SUSPENDED" | "OVERLOADED" | "DELETE_LOCK_TIMEOUT" | "RATE_LIMITED" | "LIMIT_EXCEEDED" | "IMAGE_TOO_LARGE" | "SNAPSHOT_TOO_LARGE" | "IF_MATCH_REQUIRED" | "STALE_SECRETS_REVISION" | "SECRETS_TRANSITION_IN_PROGRESS" | "STALE_NETWORK_POLICY_REVISION" | "STALE_PROCESS_EXIT_ACTION" | "SECRET_ALREADY_EXISTS" | "NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL" | "NETWORK_POLICY_TRANSITION_IN_PROGRESS" | "MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP" | "SANDBOX_TRANSITION_IN_PROGRESS" | "BILLING_DISABLED" | "BILLING_UNREACHABLE" | "BILLING_UNAVAILABLE" | "BILLING_NOT_PROVISIONED" | "CHARGE_NOT_FOUND" | "INVOICE_NOT_FOUND" | "COUPON_NOT_FOUND" | "COUPON_EXPIRED" | "COUPON_LIMIT_REACHED" | "COUPON_ALREADY_REDEEMED" | "INVOICE_NOT_FINALIZED" | "INVOICE_NOT_PAYABLE" | "CHARGE_NOT_SUCCEEDED" | "PLAN_UNCHANGED" | "PLAN_CHANGE_PENDING" | "PLAN_MANAGED_BY_OPERATOR" | "PAYMENT_METHOD_REQUIRED" | "UNPAID_INVOICES" | "BILLING_ACCOUNT_CONFLICT" | "UNKNOWN_PLAN" | "PLAN_REQUIRES_SALES" | "AUTOMATIC_TOP_UP_NOT_AVAILABLE" | "SEARCH_NOT_CONFIGURED" | "SEARCH_UNAVAILABLE" | "WEBHOOKS_NOT_CONFIGURED" | "WEBHOOKS_NOT_INITIALIZED" | "WEBHOOKS_PROVIDER_UNAVAILABLE" | "UNSUPPORTED_VOLUME_TYPE" | "BUCKET_CREATE_FAILED" | "BUCKET_DELETE_FAILED" | "BUCKET_NOT_EMPTY" | "ORIGIN_IMPORT_ONLY" | "READ_ONLY_UNSUPPORTED" | "VOLUME_NOT_FOUND" | "WORKLOAD_PLANE_ELSEWHERE" | "MANAGEMENT_PLANE_ELSEWHERE" | "NOT_SUPPORTED_FOR_CLASS" | "INVALID_FOR_SOURCE" | "ROLE_IN_USE" | "MEMBERSHIP_EDITS_FROZEN" | "USAGE_UNAVAILABLE" | "BAD_RANGE" | "BAD_RESOLUTION" | "BILLING_FORBIDDEN" | "BILLING_ERROR" | "PLACEMENT_UNAVAILABLE" | "REGION_UNAVAILABLE" | "SOURCE_AMBIGUOUS" | "CREATE_BODY_TOO_LARGE" | "NO_ACTIVE_RESERVATION" | "NO_FREE_SLOT" | "RESERVATION_NOT_FOUND" | "RESERVATION_UNAVAILABLE" | "NO_MAC_AVAILABLE" | "MAC_DISK_FULL" | "DISK_NOT_READY" | "AUTO_RESERVE_LIMIT_REACHED" | "IDEMPOTENCY_KEY_REUSED" | "INSUFFICIENT_BALANCE" | "CHARGE_FAILED" | "ECR_CREDENTIALS_INVALID" | "ECR_ACCOUNT_MISMATCH" | "ECR_OWNERSHIP_UNVERIFIABLE" | "BUCKET_ROLE_INVALID" | "BUCKET_ROLE_UNVERIFIABLE" | "IMAGE_NOT_FOUND" | "IMAGE_NOT_READY" | "IMAGE_BUILD_FAILED" | "DEFAULT_IMAGE_NOT_CONFIGURED" | "IMAGE_FORMAT_OUTDATED" | "IMAGE_CLASS_MISMATCH" | "IMAGE_NAME_TAKEN" | "IMAGE_NAME_RESERVED" | "IDLE_OUT_OF_RANGE" | "CREATE_TTL_OUT_OF_RANGE" | "SNAPSHOT_NOT_FOUND" | "SNAPSHOT_NOT_READY" | "SNAPSHOT_CLASS_MISMATCH" | "SNAPSHOT_IN_PROGRESS" | "IMPORTED_KEY_ALWAYS_SYNCED" | "KEY_SYNC_NOT_APPLICABLE" | "V0_BRIDGE_UNAVAILABLE" | "V0_SANDBOX_NOT_FOUND" | "V0_SANDBOX_NOT_IMPORTABLE" | "V0_BACKUP_REGISTRY_UNCONFIGURED" | "V0_MIGRATION_DEFAULT_PROJECT_ONLY" | "INVALID_PARENT_REGION" | "INVALID_SANDBOX_CIDR" | "INVALID_PREVIEW_DOMAIN" | "INVALID_TOOLBOX_PROXY_URL" | "REGION_NOT_FOUND" | "REGION_LIMIT_REACHED" | "REGION_NOT_EMPTY" | "REGION_SUBNETS_EXHAUSTED" | "RUNNER_HAS_SANDBOXES" | "NOT_FOUND" | "UNAUTHORIZED" | "FORBIDDEN" | "BAD_REQUEST" | "PAYMENT_REQUIRED" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "CONFLICT" | "GONE" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "UNPROCESSABLE_ENTITY" | "TOO_MANY_REQUESTS" | "SERVICE_UNAVAILABLE" | "NOT_IMPLEMENTED" | "BAD_GATEWAY" | "GATEWAY_TIMEOUT" | "INTERNAL_SERVER_ERROR") | (string & {});
         /** @description An accepted asynchronous operation. */
         AsyncOperation: {
             /** @description The ID of the resource the operation acts on. */
@@ -4641,7 +4681,9 @@ export interface components {
              * @description The GPU type to run on, or several in order of preference. Absent means
              *     any type the platform offers by default. An unknown type is a 400 that
              *     lists the valid ones. `gb10` takes a whole DGX Spark (one container
-             *     with its one GPU) and cannot be listed with other types.
+             *     with its one GPU) and cannot be listed with other types. Once it runs,
+             *     the sandbox reports the machine's measured cores, memory and disk as its
+             *     size; a value not measured stays the size it was created with.
              */
             gpu_type?: null | components["schemas"]["GpuTypeSelector"];
             /** @description Key used to replay the same create operation safely. */
@@ -4869,6 +4911,13 @@ export interface components {
              */
             create_timeout_seconds?: number | null;
             /**
+             * @description Choose the macOS desktop resolution. An empty object or no desktop
+             *     setting keeps the default of 1280x800. The size applies to the live
+             *     desktop, screenshots, recordings and mouse coordinates. It survives
+             *     stop and start, including on another Mac, and pause and resume.
+             */
+            desktop?: components["schemas"]["MacDesktop"];
+            /**
              * Format: int32
              * @description Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
              */
@@ -4936,7 +4985,7 @@ export interface components {
              */
             region_id?: string | null;
             /**
-             * @description Pass a reservation ID to use only that Mac. Pass `"new"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. An accepted create can wait for space until `create_timeout_seconds`.
+             * @description Pass a reservation ID to use only that Mac. Pass `"new"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. A sandbox with `outbound_proxy.transparent_tcp` or an image that used it requires an existing reservation. It cannot use `"new"` or auto-reserve. An accepted create can wait for space until `create_timeout_seconds`.
              * @example new
              */
             reservation?: string | null;
@@ -5094,6 +5143,22 @@ export interface components {
             max_uses?: number | null;
             /** @description The display name, 1 to 100 characters. */
             name: string;
+        };
+        CreateReservationMovesRequest: {
+            /**
+             * Format: uuid
+             * @description The project that takes the reservations and pays for their renewals.
+             */
+            destination_project_id: string;
+            /** @description The region ID of the reservations. */
+            region_id: string;
+            /** @description The IDs of the reservations to move, 1 to 100. */
+            reservation_ids: string[];
+            /**
+             * Format: uuid
+             * @description The project the reservations belong to now.
+             */
+            source_project_id: string;
         };
         /** @description POST /reservations/{id}/renew body. */
         CreateReservationRenewalRequest: {
@@ -5767,8 +5832,8 @@ export interface components {
             /** @description The concurrent GPU limit and current usage, counted in GPU cards: every running GPU sandbox counts its GPU count. */
             concurrent: components["schemas"]["UsageLimit"];
         };
-        /** @description A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here. */
-        GpuType: ("gb10" | "h100" | "rtx-pro-6000") | (string & {});
+        /** @description A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here. */
+        GpuType: ("gb10" | "h100" | "rtx-pro-6000" | "t4") | (string & {});
         /** @description A GPU type slug, or several slugs in order of preference. */
         GpuTypeSelector: (components["schemas"]["GpuType"] | string) | (components["schemas"]["GpuType"][] | string[]);
         /** @description API health and build identity. */
@@ -6578,6 +6643,21 @@ export interface components {
             /** @description One entry per Mac model, in `GET /mac-models` order. */
             models: components["schemas"]["MacCatalogModel"][];
         };
+        MacDesktop: {
+            /** @description Desktop size in pixels. Choose one of: 1280x800, 1600x900, 1920x1080. Omit for 1280x800. */
+            resolution?: {
+                /**
+                 * Format: int32
+                 * @description Height in pixels.
+                 */
+                height: number;
+                /**
+                 * Format: int32
+                 * @description Width in pixels.
+                 */
+                width: number;
+            };
+        };
         /** @description A Mac model. */
         MacModel: {
             /**
@@ -6729,14 +6809,18 @@ export interface components {
             period_started_at?: string | null;
             /**
              * Format: uuid
-             * @description The project whose key bought the reservation. The reservation serves
+             * @description The project the reservation belongs to: the one whose key bought it, or
+             *     the one it was last moved to (`POST /orgs/{org_id}/reservations/move`). The reservation serves
              *     every project of the organization, unless the organization ties
              *     reservations to their project; then it serves only this one. This
              *     project's monthly budget gates its renewals, manual and automatic,
              *     which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.
              *     Only this project can renew the reservation or change its auto-renew
              *     settings. If the project was deleted, other projects of the organization
-             *     can only turn those settings off.
+             *     can turn those settings off, end the reservation, or move it to a project
+             *     that exists.
+             *     Charges made before a move to another project stay with the project that
+             *     paid them.
              */
             project_id: string;
             /** @description The reservation region. */
@@ -6797,8 +6881,9 @@ export interface components {
          *     - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.
          *     - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.
          *     - `ca_certificates`: trust your own certificate authorities with `ca_certificates`.
+         *     - `desktop_resolution`: choose the desktop size with `desktop.resolution`.
          */
-        MacReservationFeature: ("network_policy" | "outbound_proxy" | "outbound_proxy_credentials" | "outbound_proxy_identity" | "passthrough_domains" | "identity_tokens" | "identity_fetch" | "ca_certificates") | (string & {});
+        MacReservationFeature: ("network_policy" | "outbound_proxy" | "outbound_proxy_credentials" | "outbound_proxy_identity" | "passthrough_domains" | "identity_tokens" | "identity_fetch" | "ca_certificates" | "desktop_resolution") | (string & {});
         /** @description A Mac reservation with its pagination cursor. */
         MacReservationListItem: components["schemas"]["MacReservation"] & {
             /** @description Opaque token that resumes immediately after this reservation. */
@@ -6881,7 +6966,7 @@ export interface components {
              * @description The most live auto-created reservations the org may hold at once.
              */
             macos_auto_reserve_max_reservations: number;
-            /** @description Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project. Off by default: sandboxes of every project in the organization can run on every reservation. */
+            /** @description Whether each Mac reservation runs only sandboxes of its own project. A reservation whose project was deleted runs sandboxes of every project. Off by default: sandboxes of every project in the organization can run on every reservation. */
             macos_reservation_project_binding: boolean;
         };
         MemberLimits: components["schemas"]["UsageLimit"] & {
@@ -7119,7 +7204,9 @@ export interface components {
              * Format: int32
              * @description Policy format version: `4` when `outbound_proxy.identity` is true, `3`
              *     when `outbound_proxy` is set otherwise, else `2`; `3` more (`7`, `6`
-             *     or `5`) when `passthrough_domains` is not empty.
+             *     or `5`) when `passthrough_domains` is not empty. `8` with
+             *     `outbound_proxy.transparent_tcp`, `9` with it and
+             *     `outbound_proxy.identity`.
              */
             version: number;
         };
@@ -7620,6 +7707,11 @@ export interface components {
              */
             identity?: boolean;
             /**
+             * @description Whether every outbound TCP connection goes through the proxy; omitted
+             *     when only web traffic does.
+             */
+            transparent_tcp?: boolean;
+            /**
              * @description The proxy URL in normalized form: `<scheme>://<host>:<port>`, with the
              *     host lowercased, an IPv6 address in brackets, and the scheme's default
              *     port filled in.
@@ -7646,6 +7738,29 @@ export interface components {
              *     and the `url` the current policy already has. Defaults to `false`.
              */
             identity?: boolean;
+            /**
+             * @description Sends every outbound TCP connection of the sandbox through the proxy,
+             *     not only HTTP and HTTPS, so SSH, Git over SSH and database clients
+             *     work without a proxy setting. macOS sandboxes only. Defaults to
+             *     `false`. The proxy receives `CONNECT` with the hostname and port the
+             *     client asked for. Everything the proxy can't carry is blocked,
+             *     including UDP. DNS lookups in the sandbox return stand-in addresses,
+             *     and the proxy resolves the real ones. `block_all` may be omitted;
+             *     `false`, `allow_domains` and a non-empty `allow_cidrs` or
+             *     `passthrough_domains` are rejected.
+             *     Turning it on in a running sandbox ends its open connections.
+             *     Ports 80 and 443 carry only HTTP and TLS with a server name, respectively.
+             *     SSH on port 443 closes. The sandbox needs a reserved Mac that supports
+             *     transparent TCP and cannot have volumes. These limits also apply to
+             *     copies of disks that have received stand-in addresses, even after
+             *     opting out. To turn the option off and still block direct connections,
+             *     keep `block_all: true` in the replacement policy. Omitting both opens
+             *     direct access.
+             *     With `identity`, every connection closes if only the sandbox's
+             *     `ca_certificates` verify the proxy's certificate, because such a proxy
+             *     never gets the identity token.
+             */
+            transparent_tcp?: boolean;
             /**
              * @description The proxy URL: `http://` or `https://`, a host, and an optional port
              *     (default 80 for `http`, 443 for `https`). It must not contain
@@ -8313,6 +8428,13 @@ export interface components {
             api_base_url?: string | null;
             /** @description Whether this region can be requested when creating a sandbox. For a region containing other regions, at least one must accept new sandboxes. This is not a health or capacity guarantee. */
             available: boolean;
+            /**
+             * @description Sandbox classes (`linux`, `windows`, `gpu`, `macos`) a create naming this region can run, as the deployment's configuration declares them, sorted. For a region containing other regions, the union over the regions inside it that accept automatic placement. Describes configuration, not live capacity. Absent when the classes are not declared: do not filter such a region out for any class. More values may be added.
+             * @example [
+             *       "gpu"
+             *     ]
+             */
+            classes?: string[] | null;
             /** @description Region ID, the value a create request names in `region_id`. */
             id: string;
             /** @description Display name. */
@@ -8536,12 +8658,50 @@ export interface components {
             /** @description The registry credentials in this page. */
             registries: components["schemas"]["Registry"][];
         };
+        /** @description What happened to a reservation: `ended` (its Mac is being erased, or it was over already), `refused` (it stays as it was) or `unconfirmed` (it may have ended: send the same request again). */
+        ReservationEndOutcome: ("ended" | "refused" | "unconfirmed") | (string & {});
+        ReservationEndResult: {
+            /** @description Why the reservation did not end, or null. The codes are `NOT_FOUND`, `FORBIDDEN` (it belongs to another project, which was not deleted), `SERVICE_UNAVAILABLE` (send the same request again) and `CONFLICT`: its Mac is in use, you have not had that Mac for 24 hours, it is waiting for a Mac, a renewal is pending, or a reservation target would replace it. */
+            error?: null | components["schemas"]["ReservationRefusal"];
+            /** @description What happened to the reservation. An ended one counts toward your Mac reservation limit until its Mac is erased. */
+            outcome: components["schemas"]["ReservationEndOutcome"];
+            /** @description The reservation ID, as the request gave it. */
+            reservation_id: string;
+        };
+        ReservationEnds: {
+            /** @description One result per requested reservation, in the order of the request. Sending the same request again is safe. */
+            results: components["schemas"]["ReservationEndResult"][];
+        };
+        /** @description What happened to a reservation: `moved`, `unchanged` (it was in the destination project already) or `refused` (it stays as it was). */
+        ReservationMoveOutcome: ("moved" | "unchanged" | "refused") | (string & {});
+        ReservationMoveResult: {
+            /** @description Why the reservation was refused, or null. The codes are `NOT_FOUND`, `LIMIT_EXCEEDED` (the destination project's Mac reservation limit) and `CONFLICT`: it belongs to another project than the source, is not active, has a renewal pending or its paid time is over, or another project uses its Mac while reservations are tied to their project. */
+            error?: null | components["schemas"]["ReservationRefusal"];
+            /** @description What happened to the reservation. */
+            outcome: components["schemas"]["ReservationMoveOutcome"];
+            /**
+             * Format: uuid
+             * @description The reservation ID.
+             */
+            reservation_id: string;
+        };
+        ReservationMoves: {
+            /** @description One result per requested reservation, in the order of the request. Those that can move do, whatever happens to the others, and sending the same request again is safe. */
+            results: components["schemas"]["ReservationMoveResult"][];
+        };
         /** @description GET /reservations response. */
         ReservationPage: {
             /** @description The cursor for the next page, or null on the last page. */
             next_cursor?: string | null;
             /** @description The reservations in this page. */
             reservations: components["schemas"]["MacReservationListItem"][];
+        };
+        /** @description Why a reservation of a bulk request was left as it was. */
+        ReservationRefusal: {
+            /** @description The error code of this refusal. */
+            code: components["schemas"]["ApiErrorCode"];
+            /** @description Human-readable explanation of the refusal. */
+            message: string;
         };
         /** @description A new size for a sandbox. */
         ResizeSandboxRequest: {
@@ -8680,8 +8840,9 @@ export interface components {
              * @description Desktop settings this sandbox was created with: the create request, or for
              *     a restored or forked sandbox the settings captured from its source. Not
              *     live state: a desktop restart can change them. GET /computeruse/display/info
-             *     reports the live display size. Omitted when the sandbox has no desktop, and
-             *     from batch-wait (`GET /sandboxes/batch-wait`) snapshots.
+             *     reports the live display size. Omitted when the sandbox has no desktop, for
+             *     every macOS sandbox, also one created with `desktop.resolution`, and from
+             *     batch-wait (`GET /sandboxes/batch-wait`) snapshots.
              */
             desktop?: components["schemas"]["DesktopSettings"];
             /**
@@ -8766,6 +8927,19 @@ export interface components {
             port_map: components["schemas"]["PortAssignment"][];
             /** @description The region the sandbox runs in. */
             region_id: string;
+            /**
+             * @description The region the sandbox was requested in: the `region_id` its create
+             *     named or, when the create named none, the default it resolved to (the
+             *     project's, then the organization's, then `earth`). A restore that names
+             *     no region requests its snapshot's region. A fork names no region and
+             *     reports the region its usage is priced at. When this is a broader
+             *     region such as `earth`, `region_id` names the narrower region inside it
+             *     that the sandbox runs in. Equal to `region_id` for a sandbox created
+             *     before Daytona recorded the request. Absent from a search result
+             *     indexed before the field existed.
+             * @example earth
+             */
+            requested_region_id?: string;
             /**
              * @description The Mac reservation that the macOS sandbox runs on, or ran on last.
              *     Null before the sandbox first reaches a Mac; absent for other sandbox
@@ -9627,15 +9801,18 @@ export interface components {
             /**
              * @description Default-deny toggle. With a non-null `allow_domains`, omitted or null
              *     normalizes to `true`, and an explicit `false` is rejected with
-             *     `400 NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`. With `allow_domains`
-             *     null, omitted or null normalizes to `false`.
+             *     `400 NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`. With
+             *     `outbound_proxy.transparent_tcp`, omitted or null normalizes to `true`
+             *     too, and an explicit `false` is rejected with `400 BAD_REQUEST`.
+             *     Otherwise, omitted or null normalizes to `false`.
              */
             block_all?: boolean | null;
             /**
              * @description Sends the sandbox's web egress through this HTTP or HTTPS forward
              *     proxy. Omitted or null means egress is not proxied. Combines with every
              *     other rule in the policy; destinations inside `allow_cidrs` are still
-             *     reached directly.
+             *     reached directly. With `transparent_tcp` it can't be combined with
+             *     `allow_domains`, `allow_cidrs` or `passthrough_domains`.
              */
             outbound_proxy?: null | components["schemas"]["OutboundProxySettings"];
             /**
@@ -9928,6 +10105,13 @@ export interface components {
              */
             queue_timeout_seconds?: number | null;
         };
+        /** @description POST /reservations/end body. */
+        StopReservationsRequest: {
+            /** @description The region ID of the reservations. */
+            region_id: string;
+            /** @description The IDs of the reservations to end, 1 to 100. */
+            reservation_ids: string[];
+        };
         StorageLimits: {
             /**
              * @deprecated
@@ -10011,7 +10195,7 @@ export interface components {
              * @description Maximum number of automatically created reservations.
              */
             macos_auto_reserve_max_reservations?: number | null;
-            /** @description Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project. */
+            /** @description Whether each Mac reservation runs only sandboxes of its own project. A reservation whose project was deleted runs sandboxes of every project. */
             macos_reservation_project_binding?: boolean | null;
         };
         UpdateMemberRequest: {
@@ -11002,6 +11186,15 @@ export interface components {
             name: string;
             /** @description The region the sandbox runs in. */
             region_id: string;
+            /**
+             * @description The region the sandbox was requested in, such as `earth`: the
+             *     `requested_region_id` the sandbox's own read reports. Equal to
+             *     `region_id` when the sandbox was requested in the region it runs in.
+             *     Absent from a message first sent before the field existed (a retry or
+             *     replay of one).
+             * @example earth
+             */
+            requested_region_id?: string;
             /** @description The sandbox status. */
             status: components["schemas"]["SandboxStatus"];
         };
@@ -15298,7 +15491,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Billing is still being set up (`BILLING_NOT_PROVISIONED`). The organization is already on the requested plan (`PLAN_UNCHANGED`). An earlier plan change is still in progress (`PLAN_CHANGE_PENDING`). The organization's plan is managed by Daytona and cannot be changed here (`PLAN_MANAGED_BY_OPERATOR`). The requested plan needs a payment method on file (`PAYMENT_METHOD_REQUIRED`). The organization's billing account does not allow this plan (`BILLING_ACCOUNT_CONFLICT`) */
+            /** @description Billing is still being set up (`BILLING_NOT_PROVISIONED`). The organization is already on the requested plan (`PLAN_UNCHANGED`). An earlier plan change is still in progress (`PLAN_CHANGE_PENDING`). The organization's plan is managed by Daytona and cannot be changed here (`PLAN_MANAGED_BY_OPERATOR`). The requested plan needs a payment method on file (`PAYMENT_METHOD_REQUIRED`). The organization has unpaid invoices that its payment method could not pay (`UNPAID_INVOICES`). The organization's billing account does not allow this plan (`BILLING_ACCOUNT_CONFLICT`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -18190,6 +18383,87 @@ export interface operations {
             };
         };
     };
+    create_reservation_moves: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization ID */
+                org_id: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReservationMovesRequest"];
+            };
+        };
+        responses: {
+            /** @description The result for each reservation */
+            200: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReservationMoves"];
+                };
+            };
+            /** @description The request is invalid, or both projects are the same (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description The organization is suspended (`ORG_SUSPENDED`). The destination project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`) */
+            402: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The required permission is missing in one of the projects (`FORBIDDEN`) */
+            403: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Project or region not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description The region cannot be reached now; try again (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_organization_roles: {
         parameters: {
             query?: never;
@@ -21003,6 +21277,63 @@ export interface operations {
             };
         };
     };
+    stop_reservations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopReservationsRequest"];
+            };
+        };
+        responses: {
+            /** @description The result for each reservation */
+            200: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReservationEnds"];
+                };
+            };
+            /** @description The request is invalid (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description The required permission is missing (`FORBIDDEN`) */
+            403: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Region not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     get_reservation: {
         parameters: {
             query?: never;
@@ -21097,7 +21428,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The reservation has ended or failed (`CONFLICT`) */
+            /** @description The reservation has ended or failed, or moved to another project while the request ran (`CONFLICT`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21180,7 +21511,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The reservation is not active or another renewal is still pending (`CONFLICT`). The key already requested a different number of periods (`IDEMPOTENCY_KEY_REUSED`). Another request already extended the reservation (`CONFLICT`). */
+            /** @description The reservation is not active or another renewal is still pending (`CONFLICT`). The key already requested a different number of periods (`IDEMPOTENCY_KEY_REUSED`). Another request already extended the reservation, or it moved to another project while the request ran (`CONFLICT`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21667,7 +21998,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The required permission is missing (`FORBIDDEN`). macOS sandboxes are unavailable (`FEATURE_NOT_ENABLED`) */
+            /** @description The required permission is missing (`FORBIDDEN`). macOS sandboxes, or transparent TCP on them, are not available to the organization (`FEATURE_NOT_ENABLED`). */
             403: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21687,7 +22018,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The Mac of the named reservation isn't starting sandboxes at the moment, and another Mac of the organization can take this create without the reservation (`RESERVATION_UNAVAILABLE`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`). */
+            /** @description The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The Mac of the named reservation isn't starting sandboxes at the moment, and another Mac of the organization can take this create without the reservation (`RESERVATION_UNAVAILABLE`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, desktop resolution, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -22865,7 +23196,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
+            /** @description The required permission is missing (`FORBIDDEN`). The policy turns on transparent TCP, which is not available to the organization (`FEATURE_NOT_ENABLED`) */
+            403: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Sandbox not found */
             404: {
                 headers: {

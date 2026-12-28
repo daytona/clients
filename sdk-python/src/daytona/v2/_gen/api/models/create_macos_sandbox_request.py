@@ -20,6 +20,7 @@ import json
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
+from daytona.v2._gen.api.models.mac_desktop import MacDesktop
 from daytona.v2._gen.api.models.port_mapping import PortMapping
 from daytona.v2._gen.api.models.sandbox_identity_settings import SandboxIdentitySettings
 from daytona.v2._gen.api.models.sandbox_identity_token import SandboxIdentityToken
@@ -46,6 +47,7 @@ class CreateMacosSandboxRequest(BaseModel):
     ca_certificates: Optional[Annotated[List[Annotated[str, Field(strict=True, max_length=16384)]], Field(max_length=4)]] = Field(default=None, description="CA certificates to trust for TLS in this sandbox, each one PEM-encoded X.509 certificate. Processes the sandbox's daemon starts trust them through `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO` and `DENO_CERT`, and the platform's egress proxy trusts them for this sandbox's upstream connections. Apps that use the macOS system trust store do not trust them. At most 4.")
     cores: Optional[Annotated[int, Field(strict=True, ge=4)]] = Field(default=None, description="CPU cores for this sandbox, at least 4. A Mac core is one CPU of the Mac (Apple Silicon has no SMT). Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).")
     create_timeout_seconds: Optional[StrictInt] = Field(default=None, description="Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.")
+    desktop: Optional[MacDesktop] = None
     disk_mib: Optional[Annotated[int, Field(strict=True, ge=81920)]] = Field(default=None, description="Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).")
     env: Optional[Dict[str, StrictStr]] = Field(default=None, description="Sandbox-specific environment variables. Names must be valid environment variable names.")
     idempotency_key: Optional[StrictStr] = Field(default=None, description="Idempotency key; the `Idempotency-Key` header wins if both are set. It also covers a reservation the create buys: a retry never buys two.")
@@ -61,11 +63,11 @@ class CreateMacosSandboxRequest(BaseModel):
     persistent: Optional[StrictBool] = Field(default=None, description="Keep the sandbox's disk and machine across stop and start, and its memory across pause and resume. A start can run on any Mac of the organization. After a start on a different Mac, iCloud asks the user to sign in again. A reservation end or a Mac failure stops a sandbox that has started and never deletes it.")
     ports: Optional[List[PortMapping]] = Field(default=None, description="Ports exposed when the sandbox starts.")
     region_id: Optional[StrictStr] = Field(default=None, description="The region to create the sandbox in. When omitted: the named reservation's region. Otherwise, when Macs are offered in exactly one region, that region; when they are offered in several, the project's or organization's default region if it is one of them, else `region_id` is required (`400 BAD_REQUEST`). With no Mac region offered, the project's default region, then the organization's, then `earth`.")
-    reservation: Optional[StrictStr] = Field(default=None, description="Pass a reservation ID to use only that Mac. Pass `\"new\"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. An accepted create can wait for space until `create_timeout_seconds`.")
+    reservation: Optional[StrictStr] = Field(default=None, description="Pass a reservation ID to use only that Mac. Pass `\"new\"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. A sandbox with `outbound_proxy.transparent_tcp` or an image that used it requires an existing reservation. It cannot use `\"new\"` or auto-reserve. An accepted create can wait for space until `create_timeout_seconds`.")
     secrets: Optional[List[SandboxSecretAttachment]] = Field(default=None, description="Project secrets to attach. Each is a secret name, injected under an environment variable of the same name, or an object that names the variable: `{\"name\": \"tenant-a-openai\", \"env\": \"OPENAI_API_KEY\"}`. Secret values are used only for requests to their allowed hosts.")
     volumes: Optional[List[VolumeMount]] = Field(default=None, description="Disk volumes to attach, as on Linux: at most 8, each read-write. Each volume uses its `size_gib` (100 GiB when omitted) of disk space on the sandbox's Mac, beside the sandbox's disk. A sandbox with volumes cannot be persistent. A bucket volume returns 400.")
     wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds to hold the response until the sandbox is `running`, capped at 3 by default. Omitted uses the cap, `0` returns immediately, and a negative value returns 400. The response carries the status reached when the wait ends.")
-    __properties: ClassVar[List[str]] = ["auto_renew", "ca_certificates", "cores", "create_timeout_seconds", "disk_mib", "env", "idempotency_key", "identity", "identity_tokens", "image", "labels", "lifecycle_policy", "memory_mib", "model", "name", "network_policy", "persistent", "ports", "region_id", "reservation", "secrets", "volumes", "wait_seconds"]
+    __properties: ClassVar[List[str]] = ["auto_renew", "ca_certificates", "cores", "create_timeout_seconds", "desktop", "disk_mib", "env", "idempotency_key", "identity", "identity_tokens", "image", "labels", "lifecycle_policy", "memory_mib", "model", "name", "network_policy", "persistent", "ports", "region_id", "reservation", "secrets", "volumes", "wait_seconds"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -108,6 +110,9 @@ class CreateMacosSandboxRequest(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of desktop
+        if self.desktop:
+            _dict['desktop'] = self.desktop.to_dict()
         # override the default output from pydantic by calling `to_dict()` of identity
         if self.identity:
             _dict['identity'] = self.identity.to_dict()
@@ -231,6 +236,7 @@ class CreateMacosSandboxRequest(BaseModel):
             **({"ca_certificates": obj["ca_certificates"]} if "ca_certificates" in obj else {}),
             **({"cores": obj["cores"]} if "cores" in obj else {}),
             **({"create_timeout_seconds": obj["create_timeout_seconds"]} if "create_timeout_seconds" in obj else {}),
+            **({"desktop": MacDesktop.from_dict(obj["desktop"]) if obj["desktop"] is not None else None} if "desktop" in obj else {}),
             **({"disk_mib": obj["disk_mib"]} if "disk_mib" in obj else {}),
             **({"env": obj["env"]} if "env" in obj else {}),
             **({"idempotency_key": obj["idempotency_key"]} if "idempotency_key" in obj else {}),

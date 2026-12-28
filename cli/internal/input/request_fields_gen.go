@@ -70,6 +70,7 @@ var requestFields = map[string]*Fields{
 			"outbound_proxy": &Fields{Object: map[string]*Fields{
 				"credentials_secret": nil,
 				"identity":           nil,
+				"transparent_tcp":    nil,
 				"url":                nil,
 			}},
 			"passthrough_domains": &Fields{IsList: true, List: nil},
@@ -119,9 +120,15 @@ var requestFields = map[string]*Fields{
 		"ca_certificates":        &Fields{IsList: true, List: nil},
 		"cores":                  nil,
 		"create_timeout_seconds": nil,
-		"disk_mib":               nil,
-		"env":                    &Fields{IsMap: true, Map: nil},
-		"idempotency_key":        nil,
+		"desktop": &Fields{Object: map[string]*Fields{
+			"resolution": &Fields{Object: map[string]*Fields{
+				"height": nil,
+				"width":  nil,
+			}},
+		}},
+		"disk_mib":        nil,
+		"env":             &Fields{IsMap: true, Map: nil},
+		"idempotency_key": nil,
 		"identity": &Fields{Object: map[string]*Fields{
 			"aws_role": &Fields{Object: map[string]*Fields{
 				"allowed_domains": &Fields{IsList: true, List: nil},
@@ -174,6 +181,7 @@ var requestFields = map[string]*Fields{
 			"outbound_proxy": &Fields{Object: map[string]*Fields{
 				"credentials_secret": nil,
 				"identity":           nil,
+				"transparent_tcp":    nil,
 				"url":                nil,
 			}},
 			"passthrough_domains": &Fields{IsList: true, List: nil},
@@ -312,6 +320,7 @@ var requestFields = map[string]*Fields{
 			"outbound_proxy": &Fields{Object: map[string]*Fields{
 				"credentials_secret": nil,
 				"identity":           nil,
+				"transparent_tcp":    nil,
 				"url":                nil,
 			}},
 			"passthrough_domains": &Fields{IsList: true, List: nil},
