@@ -704,6 +704,7 @@ export class PlanUnchangedError extends ConflictError {}
 export class PlanChangePendingError extends ConflictError {}
 export class PlanManagedByOperatorError extends ConflictError {}
 export class PaymentMethodRequiredError extends ConflictError {}
+export class UnpaidInvoicesError extends ConflictError {}
 export class BillingAccountConflictError extends ConflictError {}
 export class UnknownPlanError extends BadRequestError {}
 export class PlanRequiresSalesError extends BadRequestError {}
@@ -769,6 +770,7 @@ export const API_ERROR_CLASS: Record<ApiErrorCode, typeof DaytonaError> = {
   PLAN_CHANGE_PENDING: PlanChangePendingError,
   PLAN_MANAGED_BY_OPERATOR: PlanManagedByOperatorError,
   PAYMENT_METHOD_REQUIRED: PaymentMethodRequiredError,
+  UNPAID_INVOICES: UnpaidInvoicesError,
   BILLING_ACCOUNT_CONFLICT: BillingAccountConflictError,
   UNKNOWN_PLAN: UnknownPlanError,
   PLAN_REQUIRES_SALES: PlanRequiresSalesError,
@@ -1384,6 +1386,7 @@ for (const [key, errorClass] of [
   ['PlanChangePendingError', PlanChangePendingError],
   ['PlanManagedByOperatorError', PlanManagedByOperatorError],
   ['PaymentMethodRequiredError', PaymentMethodRequiredError],
+  ['UnpaidInvoicesError', UnpaidInvoicesError],
   ['BillingAccountConflictError', BillingAccountConflictError],
   ['UnknownPlanError', UnknownPlanError],
   ['PlanRequiresSalesError', PlanRequiresSalesError],

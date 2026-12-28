@@ -70,6 +70,7 @@ ROOT_EXPORTS = [
     "SecretAlreadyExistsError",
     "UnsupportedVolumeTypeError",
     "UnknownPlanError",
+    "UnpaidInvoicesError",
     "codes",
     "ComputerUseA11yFindResponse",
     "ComputerUseA11yNameMatch",

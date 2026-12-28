@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeRegionLimitReached is REGION_LIMIT_REACHED (API).
+const CodeRegionLimitReached = "REGION_LIMIT_REACHED"
+
+// ErrRegionLimitReached matches code REGION_LIMIT_REACHED, independently of its source.
+var ErrRegionLimitReached = codeSentinel{"REGION_LIMIT_REACHED", 409}
+
 // CodeRegionNotEmpty is REGION_NOT_EMPTY (API).
 const CodeRegionNotEmpty = "REGION_NOT_EMPTY"
 
@@ -118,14 +124,12 @@ const CodeLimitExceeded = "LIMIT_EXCEEDED"
 // ErrLimitExceeded matches code LIMIT_EXCEEDED, independently of its source.
 var ErrLimitExceeded = codeSentinel{"LIMIT_EXCEEDED", 429}
 
-// CodeUsageUnavailable is USAGE_UNAVAILABLE (API).
-const CodeUsageUnavailable = "USAGE_UNAVAILABLE"
-
-// ErrUsageUnavailable matches code USAGE_UNAVAILABLE, independently of its source.
-var ErrUsageUnavailable = codeSentinel{"USAGE_UNAVAILABLE", 503}
-
 func catalogStatus3(source, code string) int {
 	switch code {
+	case "REGION_LIMIT_REACHED":
+		if source == "DAYTONA_API" {
+			return 409
+		}
 	case "REGION_NOT_EMPTY":
 		if source == "DAYTONA_API" {
 			return 409
@@ -201,10 +205,6 @@ func catalogStatus3(source, code string) int {
 	case "LIMIT_EXCEEDED":
 		if source == "DAYTONA_API" {
 			return 429
-		}
-	case "USAGE_UNAVAILABLE":
-		if source == "DAYTONA_API" {
-			return 503
 		}
 	}
 	return 0

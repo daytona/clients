@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeChargeFailed is CHARGE_FAILED (API).
+const CodeChargeFailed = "CHARGE_FAILED"
+
+// ErrChargeFailed matches code CHARGE_FAILED, independently of its source.
+var ErrChargeFailed = codeSentinel{"CHARGE_FAILED", 402}
+
 // CodeV0BridgeUnavailable is V0_BRIDGE_UNAVAILABLE (API).
 const CodeV0BridgeUnavailable = "V0_BRIDGE_UNAVAILABLE"
 
@@ -106,11 +112,12 @@ const CodeInternalServerError = "INTERNAL_SERVER_ERROR"
 // ErrInternalServerError matches code INTERNAL_SERVER_ERROR, independently of its source.
 var ErrInternalServerError = codeSentinel{"INTERNAL_SERVER_ERROR", 500}
 
-// CodeMethodNotAllowed is METHOD_NOT_ALLOWED (GENERIC).
-const CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
-
 func catalogStatus7(source, code string) int {
 	switch code {
+	case "CHARGE_FAILED":
+		if source == "DAYTONA_API" {
+			return 402
+		}
 	case "V0_BRIDGE_UNAVAILABLE":
 		if source == "DAYTONA_API" {
 			return 503
@@ -173,8 +180,6 @@ func catalogStatus7(source, code string) int {
 		return 410
 	case "INTERNAL_SERVER_ERROR":
 		return 500
-	case "METHOD_NOT_ALLOWED":
-		return 405
 	}
 	return 0
 }

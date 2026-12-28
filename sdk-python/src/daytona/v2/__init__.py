@@ -312,6 +312,7 @@ from .errors import (
     UnsupportedOperationError,
     UnsupportedVolumeTypeError,
     UnknownPlanError,
+    UnpaidInvoicesError,
 )
 from .filesystem import (
     SIGNED_FILE_MAX_TTL_SECONDS,
@@ -492,6 +493,7 @@ __all__ = [
     "SecretAlreadyExistsError",
     "UnsupportedVolumeTypeError",
     "UnknownPlanError",
+    "UnpaidInvoicesError",
     "codes",
     "ComputerUseA11yFindResponse",
     "ComputerUseA11yNameMatch",

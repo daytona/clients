@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeUsageUnavailable is USAGE_UNAVAILABLE (API).
+const CodeUsageUnavailable = "USAGE_UNAVAILABLE"
+
+// ErrUsageUnavailable matches code USAGE_UNAVAILABLE, independently of its source.
+var ErrUsageUnavailable = codeSentinel{"USAGE_UNAVAILABLE", 503}
+
 // CodeBadRange is BAD_RANGE (API).
 const CodeBadRange = "BAD_RANGE"
 
@@ -118,14 +124,12 @@ const CodeDefaultImageNotConfigured = "DEFAULT_IMAGE_NOT_CONFIGURED"
 // ErrDefaultImageNotConfigured matches code DEFAULT_IMAGE_NOT_CONFIGURED, independently of its source.
 var ErrDefaultImageNotConfigured = codeSentinel{"DEFAULT_IMAGE_NOT_CONFIGURED", 400}
 
-// CodeImageFormatOutdated is IMAGE_FORMAT_OUTDATED (API).
-const CodeImageFormatOutdated = "IMAGE_FORMAT_OUTDATED"
-
-// ErrImageFormatOutdated matches code IMAGE_FORMAT_OUTDATED, independently of its source.
-var ErrImageFormatOutdated = codeSentinel{"IMAGE_FORMAT_OUTDATED", 409}
-
 func catalogStatus4(source, code string) int {
 	switch code {
+	case "USAGE_UNAVAILABLE":
+		if source == "DAYTONA_API" {
+			return 503
+		}
 	case "BAD_RANGE":
 		if source == "DAYTONA_API" {
 			return 400
@@ -201,10 +205,6 @@ func catalogStatus4(source, code string) int {
 	case "DEFAULT_IMAGE_NOT_CONFIGURED":
 		if source == "DAYTONA_API" {
 			return 400
-		}
-	case "IMAGE_FORMAT_OUTDATED":
-		if source == "DAYTONA_API" {
-			return 409
 		}
 	}
 	return 0
