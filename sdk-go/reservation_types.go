@@ -68,10 +68,10 @@ type MacReservation struct {
 	// reservation bought with periods.
 	TermDays int64
 	// Software is the software on the reservation's Mac and the create options it
-	// supports, which can differ between the Macs of one organization. Nil unless
-	// the reservation is active and its Mac online, or when the API does not
-	// report it. A Mac that has just stopped reporting can still show its last
-	// report.
+	// supports, which can differ between the Macs of one organization. Nil when
+	// the reservation is not active, when its Mac is offline, and when the API
+	// does not report it. A Mac that has just stopped reporting can still show its
+	// last report.
 	Software *MacReservationSoftware
 }
 

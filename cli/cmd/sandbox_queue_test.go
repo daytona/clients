@@ -369,18 +369,14 @@ func TestSandboxCreate_sendsCreateTimeout_onlyWhenGiven(t *testing.T) {
 }
 
 func TestSandboxCreateSurfaces_documentCreateTimeout(t *testing.T) {
-	const created = "server default one day where the server keeps timed-out creates or converts the image on the Mac first, otherwise one hour"
-	for command, serverDefault := range map[string]string{
-		"create": created, "create-from-snapshot": created, "create-gpu": created, "create-macos": created,
-		"fork": "server default one day, capped by the deployment",
-	} {
+	for _, command := range []string{"create", "create-from-snapshot", "create-gpu", "create-macos", "fork"} {
 		t.Run(command, func(t *testing.T) {
 			// When
 			help, _, err := runCLI(t, []string{"sandbox", command, "--help"}, nil)
 			// Then
 			require.NoError(t, err)
 			require.Contains(t, help, "--create-timeout")
-			require.Contains(t, help, serverDefault)
+			require.Contains(t, help, "server default the organization's default queue timeout when one is set, otherwise one day")
 			require.NotContains(t, help, "--create-ttl")
 		})
 	}

@@ -1122,8 +1122,9 @@ that Mac supports, which can differ between your Macs. They carry the API's
 names: for example, `network_policy` is the create option `networkPolicy`, and
 `ca_certificates` is `caCertificates`. A create that names the reservation and uses an option
 that is not listed is refused. An option this release does not know reads
-`unknown` there and keeps its name in `rawFeatures`. `software` is absent unless
-the reservation is active and its Mac online, or when the API does not report it.
+`unknown` there and keeps its name in `rawFeatures`. `software` is absent when
+the reservation is not active, when its Mac is offline, and when the API does not
+report it.
 A Mac that has just stopped reporting can still show its last report.
 An organization over its Mac reservation limit, after a plan downgrade for
 example, keeps every Mac until the end of the period it paid for, but the
@@ -2604,9 +2605,8 @@ capacity until its queue deadline and was not placed; `timeoutAt` is that
 deadline (RFC 3339) when known, and `operation` names the call:
 
 - `create` (any `create*()`): the create was never placed before its
-  `createTimeoutSeconds` (server default: one day where the server keeps
-  timed-out creates or converts the image on the Mac first, otherwise one
-  hour). Where the server keeps timed-out creates, the sandbox stays readable
+  `createTimeoutSeconds` (server default: the organization's default queue
+  timeout when one is set, otherwise one day). The sandbox stays readable
   as `error` (`rawState` `failed`, `reason` `queue_timed_out`) until you
   delete it. A retry with the same idempotency key within one hour returns
   the same failed sandbox and throws again: retry with a new key (in another
@@ -2616,7 +2616,7 @@ deadline (RFC 3339) when known, and `operation` names the call:
 
 An image build no builder took before its `createTimeoutSeconds`
 (`images.build()`, `images.buildFromContext()`, `images.pull()` and
-`createFromBuild()` accept it; omitted, the server's build queue limit
+`createFromBuild()` accept it; omitted, the server's default of one day
 applies, `-1` asks for the deployment's maximum, and the image methods refuse
 `0` with `BadRequestError` before any upload or request) fails with `error`
 `queue_timed_out`:

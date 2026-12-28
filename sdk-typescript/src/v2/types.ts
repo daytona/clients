@@ -696,18 +696,16 @@ export interface CreateRequestBaseOptions {
   /**
    * How long, in seconds, the platform keeps trying to place and boot the
    * sandbox before it fails the create: `-1` for the deployment's maximum.
-   * Omitted, the server's default applies: one day where the server keeps
-   * timed-out creates or converts the image on the Mac first, otherwise one
-   * hour. An accepted
+   * Omitted, the server's default applies: the organization's default queue
+   * timeout when one is set, otherwise one day (86400). An accepted
    * create may wait queued for capacity (a `queued` status is normal); there
    * is no queue position or estimate. A short value (for example 10 to 30) is
    * the fail-fast choice for a caller that tries another region next.
    *
    * A create never placed in time throws `QueueTimeoutError`
    * (`reason: 'queue_timed_out'`); one placed but not booted in time throws
-   * `SandboxTerminalStateError` with `reason: 'boot_timed_out'`. Where
-   * the server keeps timed-out creates, the sandbox then stays readable as
-   * `error` until deleted. A retry with the same
+   * `SandboxTerminalStateError` with `reason: 'boot_timed_out'`. Either way
+   * the sandbox stays readable as `error` until deleted. A retry with the same
    * `idempotencyKey` within one hour returns that same failed sandbox (and
    * throws again): retry with a new key, or delete it first. `delete()`
    * cancels a create that is still queued or booting; closing the client or
@@ -938,7 +936,7 @@ export interface BuildImageOptions {
   /**
    * How long, in seconds, a build may wait for a builder before the server
    * fails it (`status: 'failed'`, `error: 'queue_timed_out'`): `-1` for the
-   * maximum. Omitted, the server's build queue limit applies. Once a builder
+   * maximum. Omitted, the server's default applies (one day). Once a builder
    * starts the build, its own execution limits apply instead.
    */
   readonly createTimeoutSeconds?: number
