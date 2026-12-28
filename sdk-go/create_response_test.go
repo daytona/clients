@@ -80,6 +80,54 @@ func TestCreateResponsePreservesOnlyObservedMetadata(t *testing.T) {
 	}
 }
 
+func TestCreateResponseReportsTheRegionAndRoutesByID(t *testing.T) {
+	const id = "57VSdKNrJGxnSAabjcHD4M-region-e"
+	cases := map[string]struct {
+		requested string
+		reported  any
+		expected  string
+	}{
+		// The reported region wins over the requested one and the id's tag.
+		"reported over requested": {requested: "earth", reported: "region-m", expected: "region-m"},
+		"reported over tag":       {reported: "region-m", expected: "region-m"},
+		// A response without one (an older server) keeps the requested
+		// region, else the id's tag; an empty or mistyped one is none.
+		"absent, requested": {requested: "region-b", expected: "region-b"},
+		"absent, tag":       {expected: "region-e"},
+		"empty":             {reported: "", expected: "region-e"},
+		"mistyped":          {requested: "region-b", reported: 7, expected: "region-b"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given a create response whose id is tagged independently of its region_id.
+			created := map[string]any{"id": id, "status": "running", "toolbox_proxy_url": "http://toolbox.invalid"}
+			if tc.reported != nil {
+				created["region_id"] = tc.reported
+			}
+			detail := sandboxFixture(id)
+			detail["region_id"] = "region-m"
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST /sandboxes":     jsonHandler(t, created),
+				"GET /sandboxes/{id}": jsonHandler(t, detail),
+			})
+			client := newTestClient(t, fake.Server)
+			// When the sandbox is created and then read again.
+			sandbox, err := client.Create(t.Context(), "img_source", &CreateOptions{Wait: NoWait, Region: tc.requested})
+			require.NoError(t, err)
+			// Then the handle reports the region right after the create.
+			require.Equal(t, tc.expected, sandbox.Info().Region)
+			require.Equal(t, tc.expected, sandbox.ToJSON().Region)
+			// And the next request still routes by the id, with no region selector.
+			require.NoError(t, sandbox.Refresh(t.Context()))
+			requests := fake.requests()
+			require.Len(t, requests, 2)
+			require.Equal(t, "/sandboxes/"+id, requests[1].Path)
+			require.Empty(t, requests[1].Header.Get("X-Daytona-Region"))
+			require.Equal(t, "region-m", sandbox.Info().Region)
+		})
+	}
+}
+
 func TestCreateResponseOptionalMistypesDoNotLoseHandle(t *testing.T) {
 	for _, route := range createTestCases() {
 		t.Run(route.name, func(t *testing.T) {

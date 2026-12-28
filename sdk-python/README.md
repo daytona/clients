@@ -1575,6 +1575,15 @@ GPUs, while a GPU sandbox is not yet placed on a machine, and when the API
 reports an empty type. Search filters
 by class with `sandbox_class="gpu"`.
 
+Some GPU capacity is offered only in a region that contains other locations:
+`daytona region list --class gpu` (`GET /regions`) lists the regions a GPU
+create can name, and that region's row in `GET /gpu-catalog` covers the
+locations inside it. `sandbox.region` is the region the sandbox reports,
+read from the create response as soon as `create_gpu()` returns (an API that
+sends none leaves the requested region, else the id's region tag), so a GPU
+sandbox can report such a containing region. The tag at the end of a sandbox
+id is opaque: read the region from `sandbox.region`, never from the id.
+
 GPU sandboxes must be enabled for the organization; otherwise the API answers
 `403` `FEATURE_NOT_ENABLED` (`FeatureNotEnabledError`). While the
 organization's GPU access is under review it answers `403`

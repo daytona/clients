@@ -4092,6 +4092,23 @@ describe('review round 5', () => {
     }
   })
 
+  it('keys a tagged id by its tag, whatever region the sandbox reports', async () => {
+    // A sandbox's reported region can differ from its id's tag: the hint it
+    // passes never moves the subscription off the tag's stream.
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance, regionHint: 'regionm' })
+      waiting.catch(() => undefined)
+      await until(() => ws.subscribed().flat().includes('abc-regiona'))
+      const tickets = (api.instance.post as jest.Mock).mock.calls.map(([url]: [string]) => url).filter((url) => url.endsWith('/ticket'))
+      expect(tickets).toEqual(['/events/regiona/ticket'])
+    } finally {
+      await h.detach()
+    }
+  })
+
   it.each(['braced', 'urn'] as const)('reads %s UUID spellings in shared batches, as ids with no region tag', async (spelling) => {
     // A braced or URN UUID carries no region tag (its hyphens are the UUID's):
     // 500 such waits in one region share batches of up to 200, instead of
