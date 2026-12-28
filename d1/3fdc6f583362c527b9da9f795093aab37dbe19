@@ -1,0 +1,56 @@
+changelog.d/1070-mac-reservation-software.added.md
+  h_5fc330b445be98 10-11
+changelog.d/queueing-capacity-waits.breaking.md
+  h_5fc330b445be98 3
+cli/README.md
+  h_5fc330b445be98 649-653,1709-1710
+cli/cmd/image_create.go
+  h_5fc330b445be98 146
+cli/cmd/sandbox_create.go
+  h_5fc330b445be98 127
+cli/cmd/sandbox_fork.go
+  h_5fc330b445be98 89
+cli/cmd/sandbox_queue_test.go
+  h_5fc330b445be98 372,379
+sdk-go/README.md
+  h_5fc330b445be98 894-895
+sdk-go/create_options.go
+  h_5fc330b445be98 26-27,103-104
+sdk-go/gpu_create.go
+  h_5fc330b445be98 61-62,117-118
+sdk-go/macos_create.go
+  h_5fc330b445be98 16-17
+sdk-go/macos_options.go
+  h_5fc330b445be98 44-45
+sdk-go/reservation_types.go
+  h_5fc330b445be98 71-74
+sdk-go/sandbox_create.go
+  h_5fc330b445be98 33-34
+sdk-python/README.md
+  h_5fc330b445be98 343-345,352,1201-1202,1486-1488
+sdk-python/src/daytona/v2/_sync/daytona.py
+  h_5fc330b445be98 189-190,197
+sdk-python/src/daytona/v2/daytona.py
+  h_5fc330b445be98 381-382,389
+sdk-python/src/daytona/v2/types.py
+  h_5fc330b445be98 1073-1074
+sdk-typescript/README.md
+  h_5fc330b445be98 1125-1127,2608-2609,2619
+sdk-typescript/src/v2/Daytona.ts
+  h_5fc330b445be98 265-266
+sdk-typescript/src/v2/macTypes.ts
+  h_5fc330b445be98 143-144
+sdk-typescript/src/v2/types.ts
+  h_5fc330b445be98 699-700,707-708,939
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d13fdc6f583362c527b9da9f795093aab37dbe19",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
