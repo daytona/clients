@@ -891,8 +891,8 @@ the attempt the API accepted. `Restart` is never retried.
 
 Waiting for capacity is normal. A create may be accepted as `queued` (HTTP
 202) and placed when capacity frees up, within `CreateTimeout`, whose server
-default is one day where the server keeps timed-out creates,
-otherwise one hour; a start, resume or restart waits within
+default is one day where the server keeps timed-out creates or converts the
+image on the Mac first, otherwise one hour; a start, resume or restart waits within
 `LifecycleWaitOptions.QueueTimeout` (server default one day) the same way. No queue position or
 estimate is reported. A short timeout (for example 10 to 30 seconds) is the
 fail-fast choice for callers that fail over to another region.

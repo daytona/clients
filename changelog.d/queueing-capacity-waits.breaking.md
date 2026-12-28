@@ -1,7 +1,8 @@
 **Waiting for capacity** — the SDKs, the CLI and the MCP tools follow the
 platform's queueing contract, where creates, starts, resumes and restarts are
-accepted when no runner has room and wait for one (one day by default; one hour
-for a create where the server does not keep timed-out creates):
+accepted when no runner has room and wait for one. The default wait is one day;
+for a create it is one day where the server keeps timed-out creates or converts
+the image on the Mac first, otherwise one hour:
 a create never placed before its `create_timeout_seconds` now raises the new
 `QueueTimeoutError` (Go `*QueueTimeoutError`; a subclass of
 `SandboxTerminalStateError`, still caught by code that catches that error, and

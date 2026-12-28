@@ -379,14 +379,16 @@ class AsyncDaytona:
         Connection failures and client timeouts are never retried.
         ``create_timeout_seconds`` is the server's own budget for reaching
         ``started`` (``-1`` the maximum; omitted, one day where the server
-        keeps timed-out creates, otherwise one hour). The platform accepts a create even when no runner has room now
+        keeps timed-out creates or converts the image on the Mac first, otherwise
+        one hour). The platform accepts a create even when no runner has room now
         (a ``202`` with status ``queued`` is normal) and the sandbox waits for
         one; a short ``create_timeout_seconds`` (10 to 30 seconds, say) is the
         way to fail fast, for example to try another region. A sandbox never
         placed in time raises :class:`QueueTimeoutError` (its state is
         ``error``, reason ``queue_timed_out``); one placed but not booted in
         time raises :class:`SandboxTerminalStateError` with reason
-        ``boot_timed_out``. Either stays readable for a day, until deleted.
+        ``boot_timed_out``. Where the server keeps timed-out creates, either
+        stays readable for a day, until deleted.
         :meth:`AsyncSandbox.delete` cancels a create that is still waiting.
         A response or wait reporting
         ``error``, ``destroying`` or ``destroyed`` raises

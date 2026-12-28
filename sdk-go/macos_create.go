@@ -14,8 +14,8 @@ import (
 // blank or invalid UTF-8. Wait and uncertain-request errors behave as on Create. macOS CPU and
 // sizing minima are checked locally; reservation availability is decided by the API.
 // Queueing, CreateTimeout (default one day where the server keeps timed-out
-// creates or for an image that is converted on the Mac first, otherwise one
-// hour) and *QueueTimeoutError behave as on
+// creates or converts the image on the Mac first, otherwise one hour) and
+// *QueueTimeoutError behave as on
 // Create.
 // Terminal states and a missing sandbox return *SandboxTerminalStateError and
 // the accepted handle, as on Create. Other read failures and a spent wait budget

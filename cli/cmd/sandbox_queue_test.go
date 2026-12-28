@@ -369,7 +369,7 @@ func TestSandboxCreate_sendsCreateTimeout_onlyWhenGiven(t *testing.T) {
 }
 
 func TestSandboxCreateSurfaces_documentCreateTimeout(t *testing.T) {
-	const created = "server default one day where the server keeps timed-out creates, otherwise one hour"
+	const created = "server default one day where the server keeps timed-out creates or converts the image on the Mac first, otherwise one hour"
 	for command, serverDefault := range map[string]string{
 		"create": created, "create-from-snapshot": created, "create-gpu": created, "create-macos": created,
 		"fork": "server default one day, capped by the deployment",

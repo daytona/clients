@@ -341,7 +341,8 @@ described below, while `restart()` raises it. A limit can still refuse a
 request (see the end of this section). A create's answer with status `queued` is
 normal. Each kind of request has a server-side budget for that wait:
 `create_timeout_seconds` on every `create*()` (by default one day where the
-server keeps timed-out creates, otherwise one hour) and on
+server keeps timed-out creates or converts the image on the Mac first, otherwise
+one hour) and on
 `images.build()` (the build's wait for a builder, by default the server's build queue limit), and
 `queue_timeout_seconds` on `start()`, `resume()` and `restart()` (one day by
 default), sent only when you pass them (`-1` asks for the maximum). When the
@@ -349,7 +350,8 @@ budget runs out:
 
 - a create that was never placed raises `QueueTimeoutError` (a
   `SandboxTerminalStateError`; the sandbox reads `error` with reason
-  `queue_timed_out`, and stays readable for a day or until deleted); one that
+  `queue_timed_out`; where the server keeps timed-out creates, it stays readable
+  for a day or until deleted); one that
   was placed but did not boot in time raises `SandboxTerminalStateError` with
   reason `boot_timed_out`;
 - a start, resume or restart raises `QueueTimeoutError`, and the sandbox is
@@ -1199,7 +1201,8 @@ and unexpected non-SDK errors during the wait still propagate. Retry
 those two with their `idempotency_key`; a cancelled create may already have
 created a sandbox. `create_timeout_seconds` is the server-side
 queue/boot budget in whole seconds (when omitted, one day where the server
-keeps timed-out creates, otherwise one hour): `-1` asks the server
+keeps timed-out creates or converts the image on the Mac first, otherwise one
+hour): `-1` asks the server
 to apply its maximum, and any other value must be from 1 to that maximum, which
 the deployment sets (a day by default); the API refuses `0`, and values above
 that maximum, with 400. See [Waiting for capacity](#waiting-for-capacity).

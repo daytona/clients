@@ -2605,7 +2605,8 @@ deadline (RFC 3339) when known, and `operation` names the call:
 
 - `create` (any `create*()`): the create was never placed before its
   `createTimeoutSeconds` (server default: one day where the server keeps
-  timed-out creates, otherwise one hour). The sandbox stays readable
+  timed-out creates or converts the image on the Mac first, otherwise one
+  hour). Where the server keeps timed-out creates, the sandbox stays readable
   as `error` (`rawState` `failed`, `reason` `queue_timed_out`) until you
   delete it. A retry with the same idempotency key within one hour returns
   the same failed sandbox and throws again: retry with a new key (in another
