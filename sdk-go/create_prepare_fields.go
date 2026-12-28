@@ -71,6 +71,12 @@ func createPorts(input []PortMapping) (*[]createPort, error) {
 }
 
 func createProvisionBudget(input *time.Duration) (*int64, error) {
+	return queueBudget("CreateTimeout", input)
+}
+
+// queueBudget converts an optional server-side queue budget to wire seconds:
+// nil omits it, WaitForever is -1, otherwise whole non-negative seconds.
+func queueBudget(name string, input *time.Duration) (*int64, error) {
 	if input == nil {
 		return nil, nil //nolint:nilnil // A nil duration selects the server default.
 	}
@@ -80,7 +86,7 @@ func createProvisionBudget(input *time.Duration) (*int64, error) {
 	case duration == WaitForever:
 		seconds = -1
 	case duration < 0 || duration%time.Second != 0:
-		return nil, badRequest("CreateTimeout must be whole non-negative seconds or WaitForever")
+		return nil, badRequest(name + " must be whole non-negative seconds or WaitForever")
 	}
 	return &seconds, nil
 }

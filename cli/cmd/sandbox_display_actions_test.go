@@ -85,6 +85,9 @@ func TestSandboxAction_printsAcceptedOperation_whenNoWaitReadFails(t *testing.T)
 			if verb == "fork" {
 				ack = `{"id":"fork-id","status":"pending","forked_from":"` + id + `","toolbox_proxy_url":"https://toolbox.example"}`
 			}
+			if verb == "start" || verb == "resume" {
+				ack = wakeAck(id)
+			}
 			readID := id
 			bodyJSON := ""
 			if verb == "fork" {

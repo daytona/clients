@@ -287,7 +287,7 @@ async def test_platform_inputs_are_validated_before_any_request() -> None:
     assert api.specs == []
 
 
-_SECRET = {"name": "TOKEN", "allowed_domains": ["*"], "created_at": _TIME, "updated_at": _TIME}
+_SECRET = {"name": "TOKEN", "kind": "value", "allowed_domains": ["*"], "created_at": _TIME, "updated_at": _TIME}
 
 
 # Shared with the TypeScript SDK's secrets-service.test.ts: an omitted

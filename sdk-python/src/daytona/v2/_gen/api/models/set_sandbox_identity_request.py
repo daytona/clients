@@ -20,6 +20,7 @@ import json
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
+from daytona.v2._gen.api.models.sandbox_identity_aws_role import SandboxIdentityAwsRole
 from daytona.v2._gen.api.models.sandbox_identity_fetch import SandboxIdentityFetch
 from daytona.v2._gen.api.models.sandbox_identity_token import SandboxIdentityToken
 from typing import Optional, Set
@@ -37,9 +38,10 @@ class SetSandboxIdentityRequest(BaseModel):
     """
     SetSandboxIdentityRequest
     """ # noqa: E501
+    aws_role: Optional[SandboxIdentityAwsRole] = Field(default=None, description="The IAM role that signs the sandbox's AWS requests. Omit it, or send null, to remove it. A role that stays keeps the placeholder in `AWS_ACCESS_KEY_ID`.")
     fetch: Optional[SandboxIdentityFetch] = Field(default=None, description="The identity token fetch endpoint. Omit it, or send null, to remove it.")
     identity_tokens: Annotated[List[SandboxIdentityToken], Field(max_length=5)] = Field(description="The complete desired set of identity token bindings. A binding that keeps its name keeps its placeholder. Required; send `[]` to remove every binding.")
-    __properties: ClassVar[List[str]] = ["fetch", "identity_tokens"]
+    __properties: ClassVar[List[str]] = ["aws_role", "fetch", "identity_tokens"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -82,6 +84,9 @@ class SetSandboxIdentityRequest(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of aws_role
+        if self.aws_role:
+            _dict['aws_role'] = self.aws_role.to_dict()
         # override the default output from pydantic by calling `to_dict()` of fetch
         if self.fetch:
             _dict['fetch'] = self.fetch.to_dict()
@@ -92,6 +97,11 @@ class SetSandboxIdentityRequest(BaseModel):
                 if _item_identity_tokens:
                     _items.append(_item_identity_tokens.to_dict())
             _dict['identity_tokens'] = _items
+        # set to None if aws_role (nullable) is None
+        # and model_fields_set contains the field
+        if self.aws_role is None and "aws_role" in self.model_fields_set:
+            _dict['aws_role'] = None
+
         # set to None if fetch (nullable) is None
         # and model_fields_set contains the field
         if self.fetch is None and "fetch" in self.model_fields_set:
@@ -109,6 +119,7 @@ class SetSandboxIdentityRequest(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
+            **({"aws_role": SandboxIdentityAwsRole.from_dict(obj["aws_role"]) if obj["aws_role"] is not None else None} if "aws_role" in obj else {}),
             **({"fetch": SandboxIdentityFetch.from_dict(obj["fetch"]) if obj["fetch"] is not None else None} if "fetch" in obj else {}),
             "identity_tokens": [SandboxIdentityToken.from_dict(_item) for _item in obj["identity_tokens"]] if obj.get("identity_tokens") is not None else None
         })

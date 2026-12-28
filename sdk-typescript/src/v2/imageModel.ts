@@ -31,4 +31,6 @@ export interface ImageModel {
   readonly deprecated: boolean
   readonly diskMib?: number
   readonly lastBuild?: ImageBuild
+  readonly buildStartedAt?: string
+  readonly queueWaitSeconds?: number
 }

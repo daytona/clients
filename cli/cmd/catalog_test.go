@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,6 +39,8 @@ type expectedRequest struct {
 	status      int
 	response    string
 	check       func(*testing.T, *http.Request, []byte)
+	// headers are set on the response.
+	headers map[string]string
 	// skipResponseContract skips only the response fixture check, for the
 	// deliberately off-contract bodies an older API answers.
 	skipResponseContract bool
@@ -46,6 +49,9 @@ type expectedRequest struct {
 type runCLIOptions struct {
 	output         string
 	contextTimeout time.Duration
+	// allRequestsOnError checks that every expected request was made even
+	// when the command fails.
+	allRequestsOnError bool
 }
 
 func runCLI(t *testing.T, args []string, expected []expectedRequest) (string, string, error) {
@@ -60,15 +66,20 @@ func runCLIWithOutput(t *testing.T, output string, args []string, expected []exp
 
 func runCLIWithOptions(t *testing.T, opts runCLIOptions, args []string, expected []expectedRequest) (string, string, error) {
 	t.Helper()
+	// A failed command can return while a handler still runs.
+	var indexMu sync.Mutex
 	var index int
 	bearer := bearerFor(args)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !assert.Less(t, index, len(expected), "unexpected request %s %s", r.Method, r.URL.String()) {
+		indexMu.Lock()
+		current := index
+		index++
+		indexMu.Unlock()
+		if !assert.Less(t, current, len(expected), "unexpected request %s %s", r.Method, r.URL.String()) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		exp := expected[index]
-		index++
+		exp := expected[current]
 		assert.Equal(t, exp.method, r.Method)
 		assert.Equal(t, exp.path, r.URL.Path)
 		assert.Equal(t, "Bearer "+bearer, r.Header.Get("Authorization"))
@@ -92,6 +103,9 @@ func runCLIWithOptions(t *testing.T, opts runCLIOptions, args []string, expected
 		// The same contract harness the fakeAPI runs: request AND fixture
 		// response validated against the OpenAPI documents.
 		validateRequestAgainstContract(t, r, body)
+		for key, value := range exp.headers {
+			w.Header().Set(key, value)
+		}
 		if exp.response != "" {
 			if strings.HasPrefix(exp.response, "text/plain:") {
 				w.Header().Set("Content-Type", "text/plain")
@@ -128,8 +142,11 @@ func runCLIWithOptions(t *testing.T, opts runCLIOptions, args []string, expected
 	ctx, cancel := context.WithTimeout(context.Background(), contextTimeout)
 	defer cancel()
 	err := root.ExecuteContext(ctx)
-	if err == nil {
-		require.Equal(t, len(expected), index)
+	if err == nil || opts.allRequestsOnError {
+		indexMu.Lock()
+		made := index
+		indexMu.Unlock()
+		require.Equal(t, len(expected), made, "requests made")
 	}
 	return stdout.String(), stderr.String(), err
 }

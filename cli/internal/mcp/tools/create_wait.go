@@ -103,8 +103,13 @@ func waitMillis(ctx context.Context) string {
 	return strconv.FormatInt(max(1, min(30000, time.Until(deadline).Milliseconds())), 10)
 }
 
-func waitPoll(ctx context.Context) error {
-	timer := time.NewTimer(200 * time.Millisecond)
+// pollInterval paces the reads of a wait that the server does not hold.
+const pollInterval = 200 * time.Millisecond
+
+func waitPoll(ctx context.Context) error { return waitPollFor(ctx, pollInterval) }
+
+func waitPollFor(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():

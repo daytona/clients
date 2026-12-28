@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,7 +111,15 @@ func newImageListCommand() *cobra.Command {
 }
 
 func imageKV(image gen.Image) [][2]string {
-	return [][2]string{{"id", image.Id}, {"name", formatPtr(image.Name)}, {"status", image.Status}, {"origin", image.Origin}, {"retention", string(image.Retention)}, {"expires_at", formatTimePtr(image.ExpiresAt)}, {"class", image.Class}, {"region", image.RegionId}, {"available_in", strings.Join(image.RegionIds, ",")}, {"source", jsonCell(image.Source)}, {"last_build", imageBuildSummary(image.LastBuild)}}
+	kv := [][2]string{{"id", image.Id}, {"name", formatPtr(image.Name)}, {"status", image.Status}, {"origin", image.Origin}, {"retention", string(image.Retention)}, {"expires_at", formatTimePtr(image.ExpiresAt)}, {"class", image.Class}, {"region", image.RegionId}, {"available_in", strings.Join(image.RegionIds, ",")}, {"source", jsonCell(image.Source)}, {"last_build", imageBuildSummary(image.LastBuild)}}
+	// Measured once a builder starts the build; absent before.
+	if image.BuildStartedAt != nil {
+		kv = append(kv, [2]string{"build_started_at", formatTimePtr(image.BuildStartedAt)})
+	}
+	if image.QueueWaitSeconds != nil {
+		kv = append(kv, [2]string{"queue_wait_seconds", strconv.FormatInt(*image.QueueWaitSeconds, 10)})
+	}
+	return kv
 }
 
 // parseImageAnonymousFilter normalizes --anonymous to the API's boolean. The

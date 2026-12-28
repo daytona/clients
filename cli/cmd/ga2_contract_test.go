@@ -178,7 +178,7 @@ func TestSandboxWait_forValidatesAndAcceptsSDKNames(t *testing.T) {
 		if wire == "deleted" {
 			key = "wait_exact"
 		}
-		_, _, err := runCLI(t, []string{"sandbox", "wait", ga2SandboxID, "--for", value, "--timeout", "1s"}, []expectedRequest{
+		_, _, err := runCLI(t, []string{"sandbox", "wait", ga2SandboxID, "--for", value, "--timeout", "10s"}, []expectedRequest{
 			{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "running")},
 			{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", wire),
 				check: func(t *testing.T, r *http.Request, _ []byte) { assert.Equal(t, wire, r.URL.Query().Get(key)) }},

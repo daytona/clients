@@ -34,7 +34,7 @@ type CreateFromBuildOptions struct {
 // queueing and sandbox capacity waiting, excluding the build's reported run time
 // (with no LastBuild reported, the whole image wait counts). Its clock starts after build
 // submission and the initial lookup. While the image is pending, it also bounds
-// readiness polls. Once any non-pending state is observed, including an unknown
+// readiness polls (queued counts as pending). Once any other state is observed, including an unknown
 // state, only BuildTimeout bounds readiness, even if a later report is pending.
 // At readiness, elapsed time less LastBuild.Duration (zero when absent), clamped to zero,
 // is deducted from CreateTimeout, rounding the remainder down to whole seconds.
@@ -56,7 +56,12 @@ type CreateFromBuildOptions struct {
 // bare registry builder is an import, not refused there, and only the sandbox
 // create can refuse it. Caller context cancellation applies to both stages.
 //
-// After image readiness, errors and returned handles behave exactly as Create:
+// A Dockerfile build may wait for a builder (queued); one the server gives up
+// on returns ImageBuildTimeoutError with Reason "queue_timed_out", and no
+// sandbox is created.
+//
+// After image readiness, errors and returned handles behave exactly as Create
+// (including queueing and *QueueTimeoutError):
 // an accepted create returns its last observed handle even when its wait fails.
 // Keep or delete every non-nil handle, including on caller cancellation; a lost
 // create response carries the idempotency key in its uncertain-request error.
@@ -110,14 +115,14 @@ func (c *Client) CreateFromBuild(
 		var remaining int64
 		image, remaining, err = budget.ready(ctx, images, image)
 		if err != nil {
-			return nil, err
+			return nil, createFromBuildError(err)
 		}
 		prepared.body.CreateTimeout = &remaining
 	} else {
 		image, err = images.BuildAndWait(ctx, builder, &buildOptions)
 	}
 	if err != nil {
-		return nil, err
+		return nil, createFromBuildError(err)
 	}
 	prepared.body.Image = image.ID
 	return c.submitCreate(ctx, prepared)

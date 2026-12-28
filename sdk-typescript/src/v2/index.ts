@@ -128,6 +128,7 @@ export {
   SandboxCreateConnectionError,
   SandboxCreateRequestTimeoutError,
   SandboxTerminalStateError,
+  QueueTimeoutError,
   DockerNotReadyError,
   DockerWaitTimeoutError,
   ConflictError,
@@ -199,7 +200,7 @@ export {
   TransferCancelledError,
 } from './errors/DaytonaError.js'
 export { DaytonaError as DaytonaErrorV2 } from './errors/DaytonaError.js'
-export type { ErrorOptions, ImageBuildFailedErrorOptions, ImageBuildTimeoutErrorOptions, SandboxTerminalStateErrorOptions } from './errors/DaytonaError.js'
+export type { ErrorOptions, ImageBuildFailedErrorOptions, ImageBuildTimeoutErrorOptions, QueueTimeoutErrorOptions, SandboxTerminalStateErrorOptions } from './errors/DaytonaError.js'
 export type { UpdateEnvOptions } from './Sandbox.js'
 export type { IfMatchOptions } from './options.js'
 export type {
@@ -207,6 +208,8 @@ export type {
   Resources,
   MacosResources,
   LifecycleWaitOptions,
+  WakeOptions,
+  SandboxLastError,
   ForkOptions,
   CreateFromBuildOptions,
   FindByNameOptions,

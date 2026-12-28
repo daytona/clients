@@ -1842,6 +1842,44 @@ TypeScript tool).
   answers `stopped` at once, so a lagging `stopped` row can still fail a
   resume or restart's last step (an accepted residual risk). A closed client's waits raise `ClientClosedError` (Go
   `ErrClientClosed`), the events hub's included.
+  **Fenced wakes.** When the acceptance of `start()`, `resume()` or
+  `restart()` carries the sandbox's `version` (Python `wake_version` on the
+  predicate, TypeScript the wait's `wake.fence`, Go `sandboxWait.wake`), the
+  rules above change for that wait (and the stop-and-start restart's steps):
+  an observation whose `version` is below the fence is ignored and never
+  applied to the handle; a `stopped` / `paused` observation that carries
+  `start_pending` decides by it (`true` keeps waiting, a macOS cold start
+  included; `false` ends the wait with `QueueTimeoutError` when `last_error`
+  is `QUEUE_TIMEOUT` or the event's `cause` is `start_timed_out`, else
+  `SandboxTerminalStateError` with the sandbox's error). An events frame that
+  would end the wake that way, held or live, is first confirmed by one unheld
+  read of the sandbox, which decides instead (in all three SDKs; a sandbox
+  another caller started meanwhile ends the wait at its target); a confirming read at
+  the report's status and exact version that omits the start's fields keeps
+  the report's. Batch-wait items carry `version`, `start_pending`,
+  `start_timeout_at` and `last_error` (version 0 on an overlay
+  mismatch), so a fenced waiter is batched like any other (events off, a
+  refused or failing socket, the final check, confirming reads), in rounds
+  that are never held (a `wait=running` hold need not answer the sandbox's
+  return to rest; a batch carrying a fenced waiter is unheld). The one rule,
+  identical in all three SDKs: a batch-wait item (in flight, stored, polled
+  or confirming) serves a fenced waiter iff it carries `start_pending` (a
+  boolean) and `version > 0`; the waiter then judges it by the item's own
+  wake fields. Those replace the handle's where the item carries them
+  (`last_error` sent as an explicit `null` clears the handle's, and
+  `start_pending: false` or a `started` item clears the deadline), an omitted
+  one keeps the handle's, and none is taken when the item is older than the
+  max(wake, stop) version. Otherwise (no boolean `start_pending`, an older server;
+  version 0 or none; a failed batch; an omitted id) the waiter makes its own
+  unheld `GET /sandboxes/{id}`, which decides instead, under the ordinary
+  read retry policy. A spent budget raises the "still waiting to start; … call
+  stop() to cancel" timeout. The 202's `start_pending`, `start_timeout_at`
+  and a cleared `last_error` are applied to the handle at acceptance
+  (`NoWait` included), and a `running` observation clears `start_pending`.
+  A stop whose 202 answers `paused` (it cancelled a resume no runner had
+  taken) waits for `paused`, and every accepted stop clears the pending
+  start. Start and resume keep the capacity retry above; restart does not
+  retry. Without a `version` the rules above apply unchanged.
   Once the create REQUEST has succeeded, `create*()` raises
   `SandboxTerminalStateError` with operation `create` for `error`,
   `destroying` or `destroyed`, including a terminal create response with

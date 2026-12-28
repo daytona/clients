@@ -58,6 +58,9 @@ type CreateGPUOptions struct {
 	Wait time.Duration
 	// CreateTimeout is the server provisioning budget; nil uses its default,
 	// zero is sent explicitly, and WaitForever selects the server maximum.
+	// The server default is the organization's default queue timeout when one
+	// is set, otherwise one day: a create waits that long for capacity
+	// before it fails with *QueueTimeoutError. A short budget fails fast.
 	CreateTimeout *time.Duration
 	// IdempotencyKey identifies a retry with identical options; empty derives
 	// a named or random key.
@@ -110,7 +113,9 @@ type CreateGPUOptions struct {
 // otherwise the API returns ErrFeatureNotEnabled. While its GPU access is
 // under review the API returns ErrGPUAccessUnderReview, and without a paid
 // balance that covers GPU usage ErrInsufficientBalance. The wait, the returned
-// handle and uncertain-request errors behave as on Create.
+// handle and uncertain-request errors behave as on Create, and so do
+// queueing, CreateTimeout (default the organization's default queue timeout
+// when one is set, otherwise one day) and *QueueTimeoutError.
 // Capacity refusals retry as on Create, with the same body and key;
 // refused attempts and retry pauses reduce readiness. NoWait disables retries.
 func (c *Client) CreateGPU(ctx context.Context, image string, opts *CreateGPUOptions) (*Sandbox, error) {

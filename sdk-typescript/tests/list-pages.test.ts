@@ -112,6 +112,7 @@ describe('account responses', () => {
     ['project budget', (client: Daytona) => client.v2.getProjectBudget(), [], 'not a JSON object'],
     ['organization limits', (client: Daytona) => client.v2.getLimits({ organizationId: 'org' }), { ...limits, storage: { volumes: { limit: 1, usage: 0 } } }, 'missing its storage.images'],
     ['organization limits', (client: Daytona) => client.v2.getLimits({ organizationId: 'org' }), { ...limits, members: 3 }, 'has a members that is not an object'],
+    ['organization limits', (client: Daytona) => client.v2.getLimits({ organizationId: 'org' }), { ...limits, sandboxes: { ...limits.sandboxes, queued: null } }, 'has a sandboxes.queued that is null'],
   ] as const)('refuses a malformed %s response with BadRequestError', async (_name, call, body, message) => {
     const error = await refusal(body, (client) => call(client))
     expect(error).toBeInstanceOf(BadRequestError)
@@ -123,6 +124,20 @@ describe('account responses', () => {
     const client = clientAt(api.url)
     try {
       await expect(client.v2.getLimits({ organizationId: 'org' })).resolves.toMatchObject({ sandboxes: { total: { usage: 0 } } })
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
+  it.each([
+    ['absent', limits, undefined],
+    ['present', { ...limits, sandboxes: { ...limits.sandboxes, queued: { limit: null, usage: 2 } } }, { limit: undefined, usage: 2 }],
+  ] as const)('reads queued sandboxes %s', async (_kind, body, queued) => {
+    const api = await startFakeApi([{ status: 200, body }])
+    const client = clientAt(api.url)
+    try {
+      expect((await client.v2.getLimits({ organizationId: 'org' })).sandboxes.queued).toEqual(queued)
     } finally {
       await client.close()
       await api.close()

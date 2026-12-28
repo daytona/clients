@@ -70,7 +70,8 @@ type ErrorDetails struct {
 	// (CodeUnknownRegion).
 	UnknownRegion string
 	// LimitName is the machine name of the exhausted organization limit
-	// (CodeLimitExceeded).
+	// (CodeLimitExceeded); "max_queued_vms" means the queued backlog of
+	// sandboxes waiting for capacity is full.
 	LimitName string
 	// LimitCurrent is the organization's current count for LimitName
 	// (CodeLimitExceeded); nil when not reported.

@@ -6,6 +6,7 @@ package cmd
 import (
 	"context"
 	"net/url"
+	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
@@ -103,19 +104,40 @@ func newSandboxWaitCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cache := workload.NewCatalogCache()
-			resolved, err := workload.ResolveSandbox(cmd.Context(), home, cache, args[0])
+			timeout, err := workload.ParseTimeout(a.Globals.Timeout)
 			if err != nil {
 				return err
 			}
-			timeout, err := workload.ParseTimeout(a.Globals.Timeout)
+			var resolved workload.ResolvedSandbox
+			// Retry pauses spend --timeout; the lookup itself does not, as
+			// before it retried, but none runs past it. A retry keeps the
+			// region catalog an attempt fetched and looks a failed one up
+			// again.
+			deadline := time.Now().Add(timeout)
+			cache := workload.NewCatalogCache()
+			paused, err := workload.RetryRead(cmd.Context(), deadline, timeout, func(ctx context.Context) error {
+				attempt, cancel := context.WithDeadline(ctx, deadline)
+				defer cancel()
+				var resolveErr error
+				resolved, resolveErr = workload.ResolveSandbox(attempt, home, cache, args[0])
+				if resolveErr != nil && ctx.Err() == nil {
+					if expired := cerr.FromContext(attempt); expired != nil {
+						return expired
+					}
+				}
+				return resolveErr
+			})
 			if err != nil {
 				return err
 			}
 			detail, err := workload.WaitForSandbox(cmd.Context(), resolved.Client, workload.SandboxWaitOptions{
 				ID:      resolved.Detail.Id,
 				Target:  target,
-				Timeout: timeout,
+				Timeout: max(timeout-paused, time.Millisecond),
+				Lookup:  &resolved.Detail,
+				// A sandbox created with --no-wait that ended failed on its
+				// create timeout is reported as that timeout, as by create.
+				Create: target == "running",
 			})
 			if err != nil {
 				return err

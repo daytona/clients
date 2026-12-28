@@ -12,9 +12,10 @@ type Scalar = 'string' | 'timestamp' | 'number' | 'integer' | 'int32' | 'boolean
 
 /**
  * `true`: the field may be absent or null. `'nullable'`: the contract requires
- * the key but allows `null` (an absent key is malformed). `false`: required.
+ * the key but allows `null` (an absent key is malformed). `'omittable'`: the
+ * field may be absent, but a `null` is malformed. `false`: required.
  */
-type Presence = boolean | 'nullable'
+type Presence = boolean | 'nullable' | 'omittable'
 
 interface ArraySpec { readonly array: FieldSpec; readonly optional: Presence }
 interface NestedSpec { readonly fields: ResponseFields; readonly optional: Presence }
@@ -53,11 +54,12 @@ function article(kind: string): string {
 function checkField(value: unknown, spec: FieldSpec, path: string, what: string): void {
   const presence: Presence = typeof spec === 'string' ? (spec.endsWith('?') ? true : spec.endsWith('|null') ? 'nullable' : false) : spec.optional
   if (value === undefined) {
-    if (presence === true) return
+    if (presence === true || presence === 'omittable') return
     throw badRequest(`${what} response is missing its ${path}`)
   }
   if (value === null) {
-    if (presence !== false) return
+    if (presence === true || presence === 'nullable') return
+    if (presence === 'omittable') throw badRequest(`${what} response has a ${path} that is null`)
     throw badRequest(`${what} response is missing its ${path}`)
   }
   if (typeof spec !== 'string') {

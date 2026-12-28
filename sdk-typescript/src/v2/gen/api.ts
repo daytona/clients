@@ -2599,7 +2599,7 @@ export interface paths {
         get: operations["get_sandbox_identity"];
         /**
          * Set the sandbox identity tokens
-         * @description Replaces the sandbox's identity token bindings and fetch endpoint, which share their revision and `ETag` with the sandbox secrets. Each binding puts a placeholder in an environment variable of the sandbox; a request the sandbox sends over verified TLS to one of the binding's `allowed_domains` carries a short-lived identity token in place of the placeholder. With `fetch`, the sandbox fetches identity tokens for the listed audiences from `http://169.254.255.1:15082`.
+         * @description Replaces the sandbox's identity token bindings and fetch endpoint, which share their revision and `ETag` with the sandbox secrets. Each binding puts a placeholder in an environment variable of the sandbox; a request the sandbox sends over verified TLS to one of the binding's `allowed_domains` carries a short-lived identity token in place of the placeholder. With `fetch`, the sandbox fetches identity tokens for the listed audiences from `http://169.254.255.1:15082`; with `aws_role`, the AWS requests the sandbox signs with the placeholder key in `AWS_ACCESS_KEY_ID` are signed again at egress with temporary credentials of the role.
          */
         put: operations["set_sandbox_identity"];
         post?: never;
@@ -3443,6 +3443,48 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    "v2.sandbox.start_timed_out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A sandbox start timed out
+         * @description Sent as an HTTP POST with a JSON body to each of the organization's webhook endpoints that subscribes to this event type. Every delivery carries three headers: `svix-id`, the message ID, which stays the same when a delivery is retried; `svix-timestamp`, the send time in seconds since the Unix epoch; and `svix-signature`, the signature. To verify a delivery, pass the raw request body, before parsing it, and the three headers to a Svix webhook verification library, with the endpoint's signing secret (`whsec_...`) from the dashboard's Webhooks page. Reject a delivery whose signature does not verify or whose timestamp is more than five minutes from the current time. Deduplicate deliveries on `svix-id`. Deliveries are not ordered; order the events of one resource (a sandbox, volume, image, snapshot, or the wallet) by their `occurred_at`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description The `v2.sandbox.start_timed_out` payload. Sent when a start, resume or restart the sandbox accepted was not placed before its `start_timeout_at`, and the sandbox returned to rest with `last_error` `QUEUE_TIMEOUT`. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["V2SandboxStartTimedOutWebhook"];
+                };
+            };
+            responses: {
+                /** @description The delivery was received. Any 2xx status acknowledges it; any other status, or no answer, is retried. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "v2.sandbox.status_changed": {
         parameters: {
             query?: never;
@@ -3819,7 +3861,7 @@ export interface components {
          * @description Stable machine-readable error codes, returned as `ErrorBody.code`
          *     when `source` is `DAYTONA_API`.
          */
-        ApiErrorCode: ("ORG_SUSPENDED" | "SANDBOX_ABUSE_HOLD" | "PROJECT_BUDGET_EXCEEDED" | "FEATURE_NOT_ENABLED" | "ENTITLEMENT_REQUIRED" | "EMAIL_ACCESS_DENIED" | "GPU_ACCESS_UNDER_REVIEW" | "SIGNUP_NOT_INVITED" | "USER_SUSPENDED" | "OVERLOADED" | "DELETE_LOCK_TIMEOUT" | "RATE_LIMITED" | "LIMIT_EXCEEDED" | "IMAGE_TOO_LARGE" | "SNAPSHOT_TOO_LARGE" | "IF_MATCH_REQUIRED" | "STALE_SECRETS_REVISION" | "SECRETS_TRANSITION_IN_PROGRESS" | "STALE_NETWORK_POLICY_REVISION" | "STALE_PROCESS_EXIT_ACTION" | "SECRET_ALREADY_EXISTS" | "NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL" | "NETWORK_POLICY_TRANSITION_IN_PROGRESS" | "MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP" | "SANDBOX_TRANSITION_IN_PROGRESS" | "BILLING_DISABLED" | "BILLING_UNREACHABLE" | "BILLING_UNAVAILABLE" | "BILLING_NOT_PROVISIONED" | "CHARGE_NOT_FOUND" | "INVOICE_NOT_FOUND" | "COUPON_NOT_FOUND" | "COUPON_EXPIRED" | "COUPON_LIMIT_REACHED" | "COUPON_ALREADY_REDEEMED" | "INVOICE_NOT_FINALIZED" | "INVOICE_NOT_PAYABLE" | "CHARGE_NOT_SUCCEEDED" | "PLAN_UNCHANGED" | "PLAN_CHANGE_PENDING" | "PLAN_MANAGED_BY_OPERATOR" | "PAYMENT_METHOD_REQUIRED" | "BILLING_ACCOUNT_CONFLICT" | "UNKNOWN_PLAN" | "PLAN_REQUIRES_SALES" | "AUTOMATIC_TOP_UP_NOT_AVAILABLE" | "SEARCH_NOT_CONFIGURED" | "SEARCH_UNAVAILABLE" | "WEBHOOKS_NOT_CONFIGURED" | "WEBHOOKS_NOT_INITIALIZED" | "WEBHOOKS_PROVIDER_UNAVAILABLE" | "UNSUPPORTED_VOLUME_TYPE" | "BUCKET_CREATE_FAILED" | "BUCKET_DELETE_FAILED" | "BUCKET_NOT_EMPTY" | "ORIGIN_IMPORT_ONLY" | "READ_ONLY_UNSUPPORTED" | "VOLUME_NOT_FOUND" | "WORKLOAD_PLANE_ELSEWHERE" | "MANAGEMENT_PLANE_ELSEWHERE" | "NOT_SUPPORTED_FOR_CLASS" | "INVALID_FOR_SOURCE" | "ROLE_IN_USE" | "MEMBERSHIP_EDITS_FROZEN" | "USAGE_UNAVAILABLE" | "BAD_RANGE" | "BAD_RESOLUTION" | "BILLING_FORBIDDEN" | "BILLING_ERROR" | "PLACEMENT_UNAVAILABLE" | "REGION_UNAVAILABLE" | "SOURCE_AMBIGUOUS" | "CREATE_BODY_TOO_LARGE" | "NO_ACTIVE_RESERVATION" | "NO_FREE_SLOT" | "RESERVATION_NOT_FOUND" | "NO_MAC_AVAILABLE" | "MAC_DISK_FULL" | "DISK_NOT_READY" | "AUTO_RESERVE_LIMIT_REACHED" | "IDEMPOTENCY_KEY_REUSED" | "INSUFFICIENT_BALANCE" | "CHARGE_FAILED" | "ECR_CREDENTIALS_INVALID" | "ECR_ACCOUNT_MISMATCH" | "ECR_OWNERSHIP_UNVERIFIABLE" | "BUCKET_ROLE_INVALID" | "BUCKET_ROLE_UNVERIFIABLE" | "IMAGE_NOT_FOUND" | "IMAGE_NOT_READY" | "IMAGE_BUILD_FAILED" | "DEFAULT_IMAGE_NOT_CONFIGURED" | "IMAGE_FORMAT_OUTDATED" | "IMAGE_CLASS_MISMATCH" | "IMAGE_NAME_TAKEN" | "IMAGE_NAME_RESERVED" | "IDLE_OUT_OF_RANGE" | "CREATE_TTL_OUT_OF_RANGE" | "SNAPSHOT_NOT_FOUND" | "SNAPSHOT_NOT_READY" | "SNAPSHOT_CLASS_MISMATCH" | "SNAPSHOT_IN_PROGRESS" | "IMPORTED_KEY_ALWAYS_SYNCED" | "KEY_SYNC_NOT_APPLICABLE" | "V0_BRIDGE_UNAVAILABLE" | "V0_SANDBOX_NOT_FOUND" | "V0_SANDBOX_NOT_IMPORTABLE" | "V0_BACKUP_REGISTRY_UNCONFIGURED" | "V0_MIGRATION_DEFAULT_PROJECT_ONLY" | "INVALID_PARENT_REGION" | "INVALID_SANDBOX_CIDR" | "INVALID_PREVIEW_DOMAIN" | "INVALID_TOOLBOX_PROXY_URL" | "REGION_NOT_FOUND" | "REGION_LIMIT_REACHED" | "REGION_NOT_EMPTY" | "REGION_SUBNETS_EXHAUSTED" | "RUNNER_HAS_SANDBOXES" | "NOT_FOUND" | "UNAUTHORIZED" | "FORBIDDEN" | "BAD_REQUEST" | "PAYMENT_REQUIRED" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "CONFLICT" | "GONE" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "UNPROCESSABLE_ENTITY" | "TOO_MANY_REQUESTS" | "SERVICE_UNAVAILABLE" | "NOT_IMPLEMENTED" | "BAD_GATEWAY" | "GATEWAY_TIMEOUT" | "INTERNAL_SERVER_ERROR") | (string & {});
+        ApiErrorCode: ("ORG_SUSPENDED" | "SANDBOX_ABUSE_HOLD" | "PROJECT_BUDGET_EXCEEDED" | "FEATURE_NOT_ENABLED" | "ENTITLEMENT_REQUIRED" | "EMAIL_ACCESS_DENIED" | "GPU_ACCESS_UNDER_REVIEW" | "SIGNUP_NOT_INVITED" | "USER_SUSPENDED" | "OVERLOADED" | "DELETE_LOCK_TIMEOUT" | "RATE_LIMITED" | "LIMIT_EXCEEDED" | "IMAGE_TOO_LARGE" | "SNAPSHOT_TOO_LARGE" | "IF_MATCH_REQUIRED" | "STALE_SECRETS_REVISION" | "SECRETS_TRANSITION_IN_PROGRESS" | "STALE_NETWORK_POLICY_REVISION" | "STALE_PROCESS_EXIT_ACTION" | "SECRET_ALREADY_EXISTS" | "NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL" | "NETWORK_POLICY_TRANSITION_IN_PROGRESS" | "MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP" | "SANDBOX_TRANSITION_IN_PROGRESS" | "BILLING_DISABLED" | "BILLING_UNREACHABLE" | "BILLING_UNAVAILABLE" | "BILLING_NOT_PROVISIONED" | "CHARGE_NOT_FOUND" | "INVOICE_NOT_FOUND" | "COUPON_NOT_FOUND" | "COUPON_EXPIRED" | "COUPON_LIMIT_REACHED" | "COUPON_ALREADY_REDEEMED" | "INVOICE_NOT_FINALIZED" | "INVOICE_NOT_PAYABLE" | "CHARGE_NOT_SUCCEEDED" | "PLAN_UNCHANGED" | "PLAN_CHANGE_PENDING" | "PLAN_MANAGED_BY_OPERATOR" | "PAYMENT_METHOD_REQUIRED" | "BILLING_ACCOUNT_CONFLICT" | "UNKNOWN_PLAN" | "PLAN_REQUIRES_SALES" | "AUTOMATIC_TOP_UP_NOT_AVAILABLE" | "SEARCH_NOT_CONFIGURED" | "SEARCH_UNAVAILABLE" | "WEBHOOKS_NOT_CONFIGURED" | "WEBHOOKS_NOT_INITIALIZED" | "WEBHOOKS_PROVIDER_UNAVAILABLE" | "UNSUPPORTED_VOLUME_TYPE" | "BUCKET_CREATE_FAILED" | "BUCKET_DELETE_FAILED" | "BUCKET_NOT_EMPTY" | "ORIGIN_IMPORT_ONLY" | "READ_ONLY_UNSUPPORTED" | "VOLUME_NOT_FOUND" | "WORKLOAD_PLANE_ELSEWHERE" | "MANAGEMENT_PLANE_ELSEWHERE" | "NOT_SUPPORTED_FOR_CLASS" | "INVALID_FOR_SOURCE" | "ROLE_IN_USE" | "MEMBERSHIP_EDITS_FROZEN" | "USAGE_UNAVAILABLE" | "BAD_RANGE" | "BAD_RESOLUTION" | "BILLING_FORBIDDEN" | "BILLING_ERROR" | "PLACEMENT_UNAVAILABLE" | "REGION_UNAVAILABLE" | "SOURCE_AMBIGUOUS" | "CREATE_BODY_TOO_LARGE" | "NO_ACTIVE_RESERVATION" | "NO_FREE_SLOT" | "RESERVATION_NOT_FOUND" | "RESERVATION_UNAVAILABLE" | "NO_MAC_AVAILABLE" | "MAC_DISK_FULL" | "DISK_NOT_READY" | "AUTO_RESERVE_LIMIT_REACHED" | "IDEMPOTENCY_KEY_REUSED" | "INSUFFICIENT_BALANCE" | "CHARGE_FAILED" | "ECR_CREDENTIALS_INVALID" | "ECR_ACCOUNT_MISMATCH" | "ECR_OWNERSHIP_UNVERIFIABLE" | "BUCKET_ROLE_INVALID" | "BUCKET_ROLE_UNVERIFIABLE" | "IMAGE_NOT_FOUND" | "IMAGE_NOT_READY" | "IMAGE_BUILD_FAILED" | "DEFAULT_IMAGE_NOT_CONFIGURED" | "IMAGE_FORMAT_OUTDATED" | "IMAGE_CLASS_MISMATCH" | "IMAGE_NAME_TAKEN" | "IMAGE_NAME_RESERVED" | "IDLE_OUT_OF_RANGE" | "CREATE_TTL_OUT_OF_RANGE" | "SNAPSHOT_NOT_FOUND" | "SNAPSHOT_NOT_READY" | "SNAPSHOT_CLASS_MISMATCH" | "SNAPSHOT_IN_PROGRESS" | "IMPORTED_KEY_ALWAYS_SYNCED" | "KEY_SYNC_NOT_APPLICABLE" | "V0_BRIDGE_UNAVAILABLE" | "V0_SANDBOX_NOT_FOUND" | "V0_SANDBOX_NOT_IMPORTABLE" | "V0_BACKUP_REGISTRY_UNCONFIGURED" | "V0_MIGRATION_DEFAULT_PROJECT_ONLY" | "INVALID_PARENT_REGION" | "INVALID_SANDBOX_CIDR" | "INVALID_PREVIEW_DOMAIN" | "INVALID_TOOLBOX_PROXY_URL" | "REGION_NOT_FOUND" | "REGION_LIMIT_REACHED" | "REGION_NOT_EMPTY" | "REGION_SUBNETS_EXHAUSTED" | "RUNNER_HAS_SANDBOXES" | "NOT_FOUND" | "UNAUTHORIZED" | "FORBIDDEN" | "BAD_REQUEST" | "PAYMENT_REQUIRED" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "CONFLICT" | "GONE" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "UNPROCESSABLE_ENTITY" | "TOO_MANY_REQUESTS" | "SERVICE_UNAVAILABLE" | "NOT_IMPLEMENTED" | "BAD_GATEWAY" | "GATEWAY_TIMEOUT" | "INTERNAL_SERVER_ERROR") | (string & {});
         /** @description An accepted asynchronous operation. */
         AsyncOperation: {
             /** @description The ID of the resource the operation acts on. */
@@ -3950,6 +3992,24 @@ export interface components {
              * @description The balance that triggers a top-up, in cents, or `null` when unset.
              */
             threshold_cents?: number | null;
+        };
+        /** @description An AWS access key pair, and the session token of temporary credentials. */
+        AwsSecretCredentials: {
+            /**
+             * @description The access key id: 16 to 128 characters of `A`-`Z` and `0`-`9`.
+             * @example AKIAIOSFODNN7EXAMPLE
+             */
+            access_key_id: string;
+            /**
+             * @description The secret access key: 1 to 128 printable ASCII characters, no
+             *     whitespace. Write-only — never echoed back.
+             */
+            secret_access_key: string;
+            /**
+             * @description The session token of temporary credentials: 1 to 8192 printable ASCII
+             *     characters, no whitespace. Write-only — never echoed back.
+             */
+            session_token?: string;
         };
         Balance: {
             /** @description Product restrictions, or `null` when unrestricted. */
@@ -4549,7 +4609,7 @@ export interface components {
             cpu?: number | null;
             /**
              * Format: int64
-             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.
              */
             create_timeout_seconds?: number | null;
             /**
@@ -4693,6 +4753,11 @@ export interface components {
             context: string;
             /** @description The CPU architecture: `amd64` or `arm64`. Omit it to use the region default. */
             cpu_arch?: string | null;
+            /**
+             * Format: int64
+             * @description Seconds the build may wait for a builder, at most the deployment's build queue limit. Defaults to that limit; `-1` uses it too.
+             */
+            create_timeout_seconds?: number | null;
             /** @description Path of the Dockerfile within the context. Defaults to `Dockerfile`. */
             dockerfile?: string | null;
             /**
@@ -4727,6 +4792,11 @@ export interface components {
              * @example arm64
              */
             cpu_arch?: string | null;
+            /**
+             * Format: int64
+             * @description Seconds the build may wait for a builder, at most the deployment's build queue limit. Defaults to that limit; `-1` uses it too.
+             */
+            create_timeout_seconds?: number | null;
             /**
              * @description An inline, self-contained Dockerfile body to build. Local files cannot be used with `COPY` or `ADD`; use `multipart/form-data` to upload a build context. Mutually exclusive with `source`.
              * @example FROM alpine:3.20
@@ -4795,11 +4865,7 @@ export interface components {
             cores?: number | null;
             /**
              * Format: int64
-             * @description Seconds the sandbox can take to reach `running`: 3600 by default, or
-             *     86400 for an image captured on an earlier version of macOS sandboxes.
-             *     `-1` uses the maximum, 86400. After this time, the platform deletes the
-             *     sandbox. The time includes the wait for a Mac. A reservation that this
-             *     create bought stays bought and charged after that delete.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
              */
             create_timeout_seconds?: number | null;
             /**
@@ -5116,7 +5182,7 @@ export interface components {
         CreateSandboxFromSnapshotRequest: {
             /**
              * Format: int64
-             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.
              */
             create_timeout_seconds?: number | null;
             /** @description Key used to replay the same create operation safely. */
@@ -5204,7 +5270,7 @@ export interface components {
             cpu_type?: string | null;
             /**
              * Format: int64
-             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.
              */
             create_timeout_seconds?: number | null;
             /**
@@ -5613,6 +5679,11 @@ export interface components {
             toolbox_proxy_url: string;
         };
         ForkSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment. When it passes, the fork is removed; where timed-out creates are kept, a fork whose copy never started ends `failed` with error `queue_timed_out` instead (not a macOS fork).
+             */
+            create_timeout_seconds?: number | null;
             /** @description Key used to replay the same fork safely. Must agree with `Idempotency-Key` if both are set. */
             idempotency_key?: string | null;
             /**
@@ -5752,6 +5823,11 @@ export interface components {
              */
             billed_bytes?: number | null;
             /**
+             * Format: date-time
+             * @description When a builder started the image's current build attempt; null before, and when the image was moved to a build already under way.
+             */
+            build_started_at?: string | null;
+            /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
              */
@@ -5839,6 +5915,11 @@ export interface components {
              *     project, and platform images cannot be renamed, converted, or deleted.
              */
             platform: boolean;
+            /**
+             * Format: int64
+             * @description Seconds the current build attempt waited for a builder; null when `build_started_at` is.
+             */
+            queue_wait_seconds?: number | null;
             /** @description The home region. */
             region_id: string;
             /** @description Every region where the image is available. */
@@ -6053,6 +6134,11 @@ export interface components {
              */
             billed_bytes?: number | null;
             /**
+             * Format: date-time
+             * @description When a builder started the image's current build attempt; null before, and when the image was moved to a build already under way.
+             */
+            build_started_at?: string | null;
+            /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
              */
@@ -6142,6 +6228,11 @@ export interface components {
              *     project, and platform images cannot be renamed, converted, or deleted.
              */
             platform: boolean;
+            /**
+             * Format: int64
+             * @description Seconds the current build attempt waited for a builder; null when `build_started_at` is.
+             */
+            queue_wait_seconds?: number | null;
             /** @description The home region. */
             region_id: string;
             /** @description Every region where the image is available. */
@@ -6233,8 +6324,12 @@ export interface components {
              */
             type: "manifest";
         };
-        /** @description The build status of an image. */
-        ImageStatus: ("pending" | "building" | "ready" | "failed") | (string & {});
+        /**
+         * @description The build status of an image. `queued`: waiting for a builder slot
+         *     (emitted from a later release). `pending`: handed to the build queue,
+         *     waiting for a builder.
+         */
+        ImageStatus: ("queued" | "pending" | "building" | "ready" | "failed") | (string & {});
         /** @description The source platform and resource ID of an imported resource. */
         ImportedFrom: {
             /**
@@ -6572,7 +6667,7 @@ export interface components {
              * @description When the reservation became active.
              */
             activated_at?: string | null;
-            /** @description The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. */
+            /** @description The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. If the Mac fails and no replacement is free by `period_end`, the reservation waits for one for up to 7 more days. While it waits, it takes no new sandboxes and no renewal is charged. The wait ends early if the renewal would be refused, for example because the balance is too low. Once a replacement takes it, it renews by the same rule. Turn `auto_renew` off to end the wait. A reservation with `origin` `auto` ends at `period_end` instead. */
             auto_renew: boolean;
             /** @description Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false. */
             auto_renew_when_empty?: boolean;
@@ -6614,7 +6709,7 @@ export interface components {
             pending_mac_started_at?: string | null;
             /**
              * Format: date-time
-             * @description When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.
+             * @description When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts. Moves later when a replacement Mac takes an auto-renewing reservation shortly before this time or after it, so the renewal has time to complete.
              */
             period_end?: string | null;
             /**
@@ -6639,6 +6734,9 @@ export interface components {
              *     reservations to their project; then it serves only this one. This
              *     project's monthly budget gates its renewals, manual and automatic,
              *     which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.
+             *     Only this project can renew the reservation or change its auto-renew
+             *     settings. If the project was deleted, other projects of the organization
+             *     can only turn those settings off.
              */
             project_id: string;
             /** @description The reservation region. */
@@ -8458,6 +8556,27 @@ export interface components {
              */
             memory_mib?: number | null;
         };
+        /** @description Options for a sandbox restart. */
+        RestartSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds the start that follows the restart's stop may wait for
+             *     capacity. Defaults to 86400 (one day); `-1` uses the maximum. The wait
+             *     is capped by the deployment, and has no effect where the deployment
+             *     does not queue wakes.
+             */
+            queue_timeout_seconds?: number | null;
+        };
+        /** @description Options for a sandbox resume. */
+        ResumeSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds the resume may wait for capacity. Defaults to 86400 (one day);
+             *     `-1` uses the maximum. The wait is capped by the deployment, and has no
+             *     effect where the deployment does not queue wakes.
+             */
+            queue_timeout_seconds?: number | null;
+        };
         Role: {
             /** @description The role's purpose. */
             description: string;
@@ -8534,6 +8653,7 @@ export interface components {
             /**
              * Format: date-time
              * @description Create deadline; absent after the sandbox reaches its target status.
+             *     A create that timed out keeps the deadline that passed.
              */
             create_timeout_at?: string | null;
             /**
@@ -8574,7 +8694,7 @@ export interface components {
              * @description Writable disk size in MiB.
              */
             disk_mib: number;
-            /** @description Failure detail, or null when no failure is recorded. */
+            /** @description Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started. */
             error?: string | null;
             /** @description Source sandbox ID when this sandbox is a fork. */
             forked_from?: string | null;
@@ -8618,6 +8738,12 @@ export interface components {
              * @description When activity was last observed.
              */
             last_activity_at?: string | null;
+            /**
+             * @description Why the last start, resume or restart this sandbox accepted ended without
+             *     running it, or null. `QUEUE_TIMEOUT`: it was not placed before
+             *     `start_timeout_at`. Cleared when the next start, resume or restart is accepted.
+             */
+            last_error?: null | components["schemas"]["SandboxLastError"];
             /** @description Automatic timeout and idle-expiry behavior. */
             lifecycle_policy?: null | components["schemas"]["LifecyclePolicy"];
             /** @description How a macOS sandbox resumed; absent when it has not resumed. */
@@ -8667,12 +8793,15 @@ export interface components {
              */
             ssh_gateway_port?: number | null;
             /**
-             * @description Whether a start this sandbox accepted has not run yet: the start of a
-             *     paused macOS sandbox, which stops it and boots its disk once the disk
-             *     is saved, or a restart. The start runs without another call;
-             *     `POST /sandboxes/{sandbox_id}/stop` cancels it.
+             * @description Whether a start, resume or restart this sandbox accepted has not
+             *     reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
              */
             start_pending?: boolean | null;
+            /**
+             * Format: date-time
+             * @description Deadline of the pending start, resume or restart; absent when none is pending.
+             */
+            start_timeout_at?: string;
             /**
              * Format: date-time
              * @description When the sandbox most recently started.
@@ -8694,6 +8823,14 @@ export interface components {
             updated_at?: string | null;
             /** @description Default operating-system user. */
             user?: string | null;
+            /**
+             * Format: int64
+             * @description Counter that increases with every change to this sandbox. Compare it
+             *     with the `version` of a start, resume or restart response to ignore
+             *     older reads. `0` on a read whose `status` may predate its version:
+             *     read again.
+             */
+            version?: number;
         };
         /** @description What a signature authorizes. Each value is one proxy door. */
         SandboxAccessOperation: ("process_attach" | "desktop") | (string & {});
@@ -8808,6 +8945,11 @@ export interface components {
              */
             applied_revision?: number | null;
             /**
+             * @description The IAM role that signs the sandbox's AWS requests, or null when it
+             *     has none.
+             */
+            aws_role?: null | components["schemas"]["SandboxIdentityAwsRole"];
+            /**
              * Format: int64
              * @description Revision of the desired state, shared with the sandbox secrets.
              */
@@ -8826,6 +8968,38 @@ export interface components {
              *     first change.
              */
             status?: string | null;
+        };
+        /**
+         * @description An IAM role for the sandbox's AWS requests: the sandbox gets a
+         *     placeholder access key in `AWS_ACCESS_KEY_ID`, and a request it signs
+         *     with it to one of `allowed_domains` is signed again at egress with
+         *     temporary credentials of `role_arn`. Daytona obtains them from AWS STS
+         *     `AssumeRoleWithWebIdentity` with the sandbox's identity token, whose
+         *     audience is `daytona:aws-egress`. A sandbox has one AWS source: an `aws`
+         *     secret or an `aws_role`.
+         */
+        SandboxIdentityAwsRole: {
+            /**
+             * @description The AWS hosts whose requests are signed: 1 to 50 hostnames or `*.`
+             *     wildcards below a public suffix. List only the hosts the sandbox
+             *     needs, such as `*.s3.us-east-1.amazonaws.com`. `*` is not accepted.
+             *     Every call to IAM, Lake Formation, Deadline Cloud, DataZone and EKS Pod
+             *     Identity, STS calls other than `GetCallerIdentity`, and some other
+             *     calls whose answers carry AWS credentials are refused with 403; every
+             *     other call within these hosts is signed, and its answer reaches the
+             *     sandbox, credentials included (an ECR registry token, for example).
+             */
+            allowed_domains: string[];
+            /**
+             * @description The ARN of an IAM role in the `aws` partition, at most 2048
+             *     characters. Its trust policy must allow
+             *     `sts:AssumeRoleWithWebIdentity` for the organization's Daytona
+             *     identity provider with the audience `daytona:aws-egress`, and should
+             *     match the token's subject to the project with `StringLike`
+             *     (`org:<org_id>:project:<project_id>:*`); without that, sandboxes of
+             *     every project of the organization can use the role.
+             */
+            role_arn: string;
         };
         /**
          * @description AWS STS session tags in the `https://aws.amazon.com/tags` claim, which
@@ -8947,6 +9121,11 @@ export interface components {
         };
         /** @description The sandbox's identity settings beside its `identity_tokens`. */
         SandboxIdentitySettings: {
+            /**
+             * @description The IAM role whose temporary credentials sign the sandbox's AWS
+             *     requests. Omit it for none.
+             */
+            aws_role?: null | components["schemas"]["SandboxIdentityAwsRole"];
             /** @description The identity token fetch endpoint. Omit it for none. */
             fetch?: null | components["schemas"]["SandboxIdentityFetch"];
         };
@@ -9028,6 +9207,8 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description Why the last start, resume or restart a sandbox accepted ended without running it. */
+        SandboxLastError: "QUEUE_TIMEOUT" | (string & {});
         /** @description Lifecycle update response for `PATCH /sandboxes/{id}/lifecycle-policy` and `POST /sandboxes/{id}/reset-idle-timer`. */
         SandboxLifecyclePolicy: {
             /** @description The sandbox ID. */
@@ -9038,6 +9219,8 @@ export interface components {
         SandboxLimits: {
             /** @description The concurrent sandbox limit and current usage. */
             concurrent: components["schemas"]["UsageLimit"];
+            /** @description Work waiting for admission without holding a concurrent slot: creates and wakes waiting for capacity. Never counted in `concurrent`. `limit` is null until queued work has its own limit. */
+            queued: components["schemas"]["UsageLimit"];
             /**
              * @deprecated
              * @description The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.
@@ -9235,6 +9418,35 @@ export interface components {
              */
             max_seconds: number;
         };
+        /**
+         * @description An accepted start, resume or restart of a sandbox: the `AsyncOperation`
+         *     envelope plus the pending wake.
+         */
+        SandboxWakeOperation: {
+            /** @description The ID of the sandbox. */
+            id: string;
+            /**
+             * @description Whether a start, resume or restart this sandbox accepted has not
+             *     reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
+             */
+            start_pending: boolean;
+            /**
+             * Format: date-time
+             * @description Deadline of the pending start, resume or restart; absent when none is pending.
+             */
+            start_timeout_at?: string;
+            /**
+             * @description The sandbox's lifecycle status at acceptance.
+             * @example assigned
+             */
+            status: string;
+            /**
+             * Format: int64
+             * @description The sandbox's version at acceptance. Clients ignore observations of
+             *     this sandbox with a lower `version`.
+             */
+            version: number;
+        };
         SearchTotalRelation: ("eq" | "gte") | (string & {});
         /** @description Secret metadata. The value is write-only. */
         Secret: {
@@ -9251,6 +9463,8 @@ export interface components {
             created_at: string;
             /** @description The user-facing description, or null when absent. */
             description?: string | null;
+            /** @description What the secret holds: `value`, or `aws` for an AWS access key pair. */
+            kind: components["schemas"]["SecretKind"];
             /**
              * @description The secret name.
              * @example OPENAI_API_KEY
@@ -9262,6 +9476,8 @@ export interface components {
              */
             updated_at: string;
         };
+        /** @description What a secret holds. */
+        SecretKind: ("value" | "aws") | (string & {});
         /** @description GET /secrets response envelope. */
         SecretPage: {
             /** @description The opaque continuation token, or null on the last page. */
@@ -9364,6 +9580,12 @@ export interface components {
         };
         SetSandboxIdentityRequest: {
             /**
+             * @description The IAM role that signs the sandbox's AWS requests. Omit it, or send
+             *     null, to remove it. A role that stays keeps the placeholder in
+             *     `AWS_ACCESS_KEY_ID`.
+             */
+            aws_role?: null | components["schemas"]["SandboxIdentityAwsRole"];
+            /**
              * @description The identity token fetch endpoint. Omit it, or send null, to remove
              *     it.
              */
@@ -9459,10 +9681,25 @@ export interface components {
              *     Empty or omitted is rejected. Existing stored rows are not migrated.
              */
             allowed_domains?: string[];
+            /**
+             * @description An AWS access key pair, for an `aws` secret: requests the sandbox
+             *     signs with the stand-in key in `AWS_ACCESS_KEY_ID` are signed again
+             *     with it on their way to the secret's allowed domains. Exactly one of
+             *     `value` and `aws` is required. Write-only — never echoed back.
+             *     Every call to IAM, Lake Formation, Deadline Cloud, DataZone and EKS Pod
+             *     Identity, STS calls other than `GetCallerIdentity`, and some other
+             *     calls whose answers carry AWS credentials are refused with 403; every
+             *     other call within those domains is signed, and its answer reaches the
+             *     sandbox, credentials included (an ECR registry token, for example).
+             */
+            aws?: components["schemas"]["AwsSecretCredentials"];
             /** @description An optional user-facing description. */
             description?: string | null;
-            /** @description The secret value (max 64 KiB). Write-only — never echoed back. */
-            value: string;
+            /**
+             * @description The secret value (max 64 KiB), for a `value` secret. Exactly one of
+             *     `value` and `aws` is required. Write-only — never echoed back.
+             */
+            value?: string;
         };
         /** @description A request to sign a sandbox access URL. */
         SignSandboxAccessUrlRequest: {
@@ -9680,6 +9917,16 @@ export interface components {
         SsoSetupLink: {
             /** @description The setup URL, which expires five minutes after issuance. */
             url: string;
+        };
+        /** @description Options for a sandbox start. */
+        StartSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds the start may wait for capacity. Defaults to 86400 (one day);
+             *     `-1` uses the maximum. The wait is capped by the deployment, and has no
+             *     effect where the deployment does not queue wakes.
+             */
+            queue_timeout_seconds?: number | null;
         };
         StorageLimits: {
             /**
@@ -9961,25 +10208,33 @@ export interface components {
         };
         /**
          * @description A partial update of an existing secret. Every field is optional; an
-         *     absent field keeps its stored value. Without `value`, `allowed_domains`
-         *     can only remove hosts from the stored scope.
+         *     absent field keeps its stored value. Without `value` or `aws`,
+         *     `allowed_domains` can only remove hosts from the stored scope.
          */
         UpdateSecretRequest: {
             /**
              * @description The replacement egress scope, in the same form as on create. Without
-             *     `value`, every entry must already be covered by the stored scope: a
-             *     request can remove hosts the value reaches, never add them. To add
-             *     hosts, send `value` too. Omit it to keep the stored scope.
+             *     `value` or `aws`, every entry must already be covered by the stored
+             *     scope: a request can remove hosts the secret reaches, never add them.
+             *     To add hosts, send `value` or `aws` too. Omit it to keep the stored
+             *     scope.
              */
             allowed_domains?: string[];
+            /**
+             * @description The replacement credentials of an `aws` secret, in the same form as on
+             *     create. They replace the stored credentials whole: a `session_token`
+             *     left out is removed. Write-only — never echoed back. Omit it to keep
+             *     the stored credentials.
+             */
+            aws?: components["schemas"]["AwsSecretCredentials"];
             /**
              * @description The replacement description; `null` clears it. Omit it to keep the
              *     stored description.
              */
             description?: string | null;
             /**
-             * @description The replacement value (max 64 KiB). Write-only — never echoed back.
-             *     Omit it to keep the stored value.
+             * @description The replacement value (max 64 KiB) of a `value` secret. Write-only —
+             *     never echoed back. Omit it to keep the stored value.
              */
             value?: string;
         };
@@ -10294,6 +10549,33 @@ export interface components {
              */
             timestamp: string;
             /** @description The event type, `v2.sandbox.created`. */
+            type: components["schemas"]["WebhookEventType"];
+        };
+        /** @description The `v2.sandbox.start_timed_out` webhook payload. */
+        V2SandboxStartTimedOutWebhook: {
+            /**
+             * Format: date-time
+             * @description When the start, resume or restart timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.
+             */
+            occurred_at: string;
+            /**
+             * Format: uuid
+             * @description The ID of the organization that owns the sandbox.
+             */
+            organization_id: string;
+            /**
+             * Format: uuid
+             * @description The ID of the project that owns the sandbox.
+             */
+            project_id: string;
+            /** @description The sandbox, back at rest. */
+            sandbox: components["schemas"]["WebhookSandboxStartTimedOut"];
+            /**
+             * Format: date-time
+             * @description When the webhook was sent, as an RFC 3339 timestamp in UTC.
+             */
+            timestamp: string;
+            /** @description The event type, `v2.sandbox.start_timed_out`. */
             type: components["schemas"]["WebhookEventType"];
         };
         /** @description The `v2.sandbox.status_changed` webhook payload. */
@@ -10660,7 +10942,7 @@ export interface components {
          *     `v2.<resource>.<event>`. More event types may be added; receivers must
          *     accept values they don't recognize.
          */
-        WebhookEventType: ("v2.sandbox.created" | "v2.sandbox.status_changed" | "v2.volume.created" | "v2.volume.status_changed" | "v2.image.created" | "v2.image.status_changed" | "v2.image.deleted" | "v2.snapshot.created" | "v2.snapshot.status_changed" | "v2.snapshot.deleted" | "v2.wallet.low_balance" | "v2.wallet.depleted") | (string & {});
+        WebhookEventType: ("v2.sandbox.created" | "v2.sandbox.status_changed" | "v2.sandbox.start_timed_out" | "v2.volume.created" | "v2.volume.status_changed" | "v2.image.created" | "v2.image.status_changed" | "v2.image.deleted" | "v2.snapshot.created" | "v2.snapshot.status_changed" | "v2.snapshot.deleted" | "v2.wallet.low_balance" | "v2.wallet.depleted") | (string & {});
         /**
          * @description The image a webhook is about: a subset of the `Image` returned by
          *     `GET /images/{image_id}`, with the same field names and values.
@@ -10721,6 +11003,19 @@ export interface components {
             /** @description The region the sandbox runs in. */
             region_id: string;
             /** @description The sandbox status. */
+            status: components["schemas"]["SandboxStatus"];
+        };
+        /**
+         * @description The sandbox of a `v2.sandbox.start_timed_out` webhook: a subset of the
+         *     `Sandbox` returned by `GET /sandboxes/{sandbox_id}`, with the same field
+         *     names and values.
+         */
+        WebhookSandboxStartTimedOut: {
+            /** @description The sandbox ID. */
+            id: string;
+            /** @description Why the start, resume or restart ended without running the sandbox. */
+            last_error: components["schemas"]["SandboxLastError"];
+            /** @description The status the sandbox returned to. */
             status: components["schemas"]["SandboxStatus"];
         };
         /**
@@ -11511,7 +11806,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `region_id`, `cpu_arch`, and the file field `context` (a build-context tar). */
+        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `region_id`, `cpu_arch`, `create_timeout_seconds`, and the file field `context` (a build-context tar). */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateImageRequest"];
@@ -11529,7 +11824,7 @@ export interface operations {
                     "application/json": components["schemas"]["AsyncOperation"];
                 };
             };
-            /** @description The request body or target region is invalid (`BAD_REQUEST`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`) */
+            /** @description The request body or target region is invalid (`BAD_REQUEST`), the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`), or the create timeout is out of range (`CREATE_TTL_OUT_OF_RANGE`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -12104,7 +12399,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The image is not a ready macOS image of the project, or has too many layers to be prepared (`CONFLICT`). For a smaller size, the image has not been converted to a disk stack yet, or no Mac of the organization's reservations can shrink an image yet (`CONFLICT`). Another request is preparing the image at this disk size; retry (`CONFLICT`). The organization has no Mac reservation in the region a sandbox created from the image would use (`NO_ACTIVE_RESERVATION`). The Macs of the organization have no space for the preparation (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`) */
+            /** @description The image is not a ready macOS image of the project, or has too many layers to be prepared (`CONFLICT`). For a smaller size, the image has not been converted to a disk stack yet, or no Mac of the organization's reservations can shrink an image yet (`CONFLICT`). Another request is preparing the image at this disk size; retry (`CONFLICT`). The organization has no Mac reservation in the region a sandbox created from the image would use (`NO_ACTIVE_RESERVATION`). The Macs of the organization have no space for the preparation, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -20782,7 +21077,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description The required permission is missing (`FORBIDDEN`). macOS reservations are unavailable (`FEATURE_NOT_ENABLED`) */
+            /** @description The required permission is missing, or the reservation belongs to another project (`FORBIDDEN`). macOS reservations are unavailable (`FEATURE_NOT_ENABLED`) */
             403: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -20865,7 +21160,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The required permission is missing (`FORBIDDEN`). macOS reservations are unavailable (`FEATURE_NOT_ENABLED`) */
+            /** @description The required permission is missing, or the reservation belongs to another project (`FORBIDDEN`). macOS reservations are unavailable (`FEATURE_NOT_ENABLED`) */
             403: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21392,7 +21687,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`). */
+            /** @description The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The Mac of the named reservation isn't starting sandboxes at the moment, and another Mac of the organization can take this create without the reservation (`RESERVATION_UNAVAILABLE`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21993,7 +22288,7 @@ export interface operations {
                     "application/json": components["schemas"]["ForkSandboxOperation"];
                 };
             };
-            /** @description The idempotency key is invalid, or the fork cannot be placed with the requested settings (`BAD_REQUEST`) */
+            /** @description The idempotency key is invalid, or the fork cannot be placed with the requested settings (`BAD_REQUEST`). The create timeout is out of range (`CREATE_TTL_OUT_OF_RANGE`). */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -23419,7 +23714,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional. A GPU sandbox that reboots in place does not wait for capacity. */
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["RestartSandboxRequest"];
+            };
+        };
         responses: {
             /** @description Accepted: the sandbox restart. `status` is the sandbox's status at acceptance: `stopping` for a sandbox that stops and starts again, `running` for a GPU sandbox that reboots in place: its guest has gone down when this answers, and its toolbox answers again once the rebooted guest is up */
             202: {
@@ -23428,7 +23728,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AsyncOperation"];
+                    "application/json": components["schemas"]["SandboxWakeOperation"];
+                };
+            };
+            /** @description queue_timeout_seconds is not -1 or from 1 to 86400, or is not an integer (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -23487,7 +23797,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional. A Windows or macOS sandbox does not wait for capacity. */
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["ResumeSandboxRequest"];
+            };
+        };
         responses: {
             /** @description Accepted: the sandbox resume */
             202: {
@@ -23496,10 +23811,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AsyncOperation"];
+                    "application/json": components["schemas"]["SandboxWakeOperation"];
                 };
             };
-            /** @description The sandbox has a network policy, which a Windows sandbox cannot enforce (`BAD_REQUEST`) */
+            /** @description queue_timeout_seconds is not -1 or from 1 to 86400, or is not an integer (`BAD_REQUEST`). The sandbox has a network policy, which a Windows sandbox cannot enforce (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -23636,7 +23951,7 @@ export interface operations {
                     "application/json": components["schemas"]["SandboxSecrets"];
                 };
             };
-            /** @description The request is invalid, names an unknown secret, moves an attached secret to another variable, attaches a secret under the variable of an identity token binding, attaches a secret whose allowed domains overlap a passthrough domain of the sandbox's network policy, or the sandbox class is unsupported (`BAD_REQUEST`) */
+            /** @description The request is invalid, names an unknown secret, moves an attached secret to another variable, attaches a secret under the variable of an identity token binding, attaches a secret whose allowed domains overlap a passthrough domain of the sandbox's network policy, attaches more than one aws secret or an aws secret with an env other than AWS_ACCESS_KEY_ID, binds another secret or an env variable to AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY beside an aws secret or an aws_role, attaches an aws secret to a sandbox with an aws_role or to a macOS sandbox, or the sandbox class is unsupported (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -23699,7 +24014,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Secrets are temporarily unavailable; try again (`SERVICE_UNAVAILABLE`) */
+            /** @description Secrets are temporarily unavailable, or the running sandbox cannot sign AWS requests for a newly attached aws secret yet; try again (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -23854,7 +24169,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional. A macOS start waits for its Mac within the same budget. */
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["StartSandboxRequest"];
+            };
+        };
         responses: {
             /** @description Accepted: the sandbox start. A paused macOS sandbox stops before its disk is booted and answers with status `stopping`, as does a repeated start while it is still stopping or its disk is still being saved; other accepted starts answer with status `assigned`. A start refused after the asynchronous stop leaves the sandbox stopped with the reason in its error */
             202: {
@@ -23863,7 +24183,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AsyncOperation"];
+                    "application/json": components["schemas"]["SandboxWakeOperation"];
+                };
+            };
+            /** @description queue_timeout_seconds is not -1 or from 1 to 86400, or is not an integer (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -23897,7 +24227,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox cannot be started in its current configuration (`CONFLICT`). The sandbox's disk is not ready yet; retry the start later (`DISK_NOT_READY`). The Macs of the organization have no space for this size (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`), or found no Mac to reserve (`NO_MAC_AVAILABLE`). */
+            /** @description The sandbox cannot be started in its current configuration (`CONFLICT`). The sandbox's disk is not ready yet; retry the start later (`DISK_NOT_READY`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`), or found no Mac to reserve (`NO_MAC_AVAILABLE`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -24262,7 +24592,7 @@ export interface operations {
                     "application/json": components["schemas"]["Secret"];
                 };
             };
-            /** @description The name, request body, or conditional header is invalid (`BAD_REQUEST`) */
+            /** @description The name, request body, or conditional header is invalid, or the write would change the secret's kind (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -24410,7 +24740,7 @@ export interface operations {
                     "application/json": components["schemas"]["Secret"];
                 };
             };
-            /** @description The request body is invalid, or it adds hosts to the allowed domains without a new value (`BAD_REQUEST`) */
+            /** @description The request body is invalid, sends the field of the other secret kind, or adds hosts to the allowed domains without a new value or key pair (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];

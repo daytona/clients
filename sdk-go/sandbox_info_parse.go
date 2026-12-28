@@ -18,6 +18,8 @@ type sandboxObservation struct {
 	// (null included).
 	carried   map[string]bool
 	errorSent bool
+	// wake is what the response says about a pending start, resume or restart.
+	wake wakeObservation
 }
 
 func parseSandbox(data json.RawMessage) (sandboxObservation, error) {
@@ -62,6 +64,9 @@ func parseSandbox(data json.RawMessage) (sandboxObservation, error) {
 		return result, fieldErr
 	}
 	if fieldErr := sandboxTimestamps(object, &result.info); fieldErr != nil {
+		return result, fieldErr
+	}
+	if fieldErr := sandboxWakeFields(object, &result); fieldErr != nil {
 		return result, fieldErr
 	}
 	return result, nil

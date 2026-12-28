@@ -15,6 +15,7 @@ import {
   toWsUrl,
   attachHub,
   detachHub,
+  observationVersion,
   targetPredicate,
   regionOf,
   eventDestinationFromHeaders,
@@ -27,7 +28,9 @@ import {
   ClientClosedError,
   ForbiddenError,
   DaytonaError,
+  createDaytonaError,
   NotFoundError,
+  QueueTimeoutError,
   RateLimitError,
   RequestTimeoutError,
   SandboxTerminalStateError,
@@ -218,6 +221,8 @@ function makeHub(
       staleSlowAfterMs?: number
       staleSweepTickMs?: number
       staleSweepMaxIds?: number
+      confirmRereadMs?: readonly number[]
+      confirmRereadMaxMs?: number
     }
   } = {},
 ): WaitHub {
@@ -422,13 +427,13 @@ describe('WaitHub: snapshot then live', () => {
     const first = hub.wait(SANDBOX_ID, stopped, { timeout: 5000 })
     await drain()
     ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'stopped', version: 1, error: 'the guest stopped' })
-    await expect(first).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped' })
+    await expect(first).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped', version: 1 })
     // Resolved from the state the hub held when the wait registered.
-    await expect(hub.wait(SANDBOX_ID, stopped, { timeout: 5000 })).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped' })
+    await expect(hub.wait(SANDBOX_ID, stopped, { timeout: 5000 })).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped', version: 1 })
     // A frame without an error message clears it.
     ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 2, error: null })
     await drain()
-    await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })).resolves.toEqual({ state: 'started', rawState: 'running' })
+    await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })).resolves.toEqual({ state: 'started', rawState: 'running', version: 2 })
     await hub.detach()
   })
 
@@ -2010,6 +2015,437 @@ describe('protocol fixture parity', () => {
     expect(subs[0]!).toMatchObject({ type: 'subscribe', ids: expect.arrayContaining([expect.objectContaining({ id: SANDBOX_ID, known: false })]) })
     ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 1 })
     await expect(prom).resolves.toBeDefined()
+  })
+
+  test('every server frame of the fixture drives a wait as the protocol says', async () => {
+    const serverFrames = fixture['server_frames'] as Array<{ name: string; frame: Record<string, unknown> }>
+    const decoding = fixture['sdk_state_decoding'] as Record<string, string>
+    const running = { type: 'event', id: SANDBOX_ID, status: 'running', version: 99, error: null }
+    const keepsWaiting = new Set(['error_limit', 'error_limit_inbound', 'error_malformed_frame', 'error_malformed_id', 'ping', 'pong'])
+    for (const { name, frame: fixtureFrame } of serverFrames) {
+      const frame: Record<string, unknown> = { ...fixtureFrame }
+      // Frames about the waited sandbox name it; the id-less and malformed-id frames stay as they are.
+      if (frame['id'] !== null && frame['id'] !== undefined && name !== 'error_malformed_id') frame['id'] = SANDBOX_ID
+      const status = typeof frame['status'] === 'string' ? frame['status'] : 'failed'
+      const fc = makeFakeConnector()
+      // A confirming read shows what the frame reported.
+      const hub = makeHub(fc, { api: mockAxios({ sandboxStatus: status }) })
+      const ws = fc.prepare()
+      let settled = false
+      const wait = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })
+      void wait.then(() => { settled = true }, () => { settled = true })
+      await drain()
+      try {
+        if (name === 'snapshot' || name === 'event' || name === 'event_failed') {
+          const expected = decoding[status] ?? decoding['*'] ?? 'unknown'
+          ws.inject(frame)
+          if (expected === 'started') {
+            await expect(wait).resolves.toEqual({ state: 'started', rawState: status, version: frame['version'] })
+          } else if (expected === 'error') {
+            // A terminal report is confirmed by one read, which shows it too.
+            await expect(wait).rejects.toBeInstanceOf(SandboxTerminalStateError)
+          } else {
+            await drain()
+            expect(settled).toBe(false)
+            ws.inject(running)
+            await expect(wait).resolves.toMatchObject({ state: 'started' })
+          }
+        } else if (name === 'event_start_timed_out') {
+          // A wait that follows no fenced wake keeps waiting through a resting state.
+          ws.inject(frame)
+          await drain()
+          expect(settled).toBe(false)
+          ws.inject(running)
+          await expect(wait).resolves.toMatchObject({ state: 'started' })
+        } else if (name === 'error_not_found') {
+          ws.inject(frame)
+          await expect(wait).rejects.toBeInstanceOf(NotFoundError)
+        } else if (keepsWaiting.has(name)) {
+          ws.inject(frame)
+          await drain()
+          expect(settled).toBe(false)
+          ws.inject(running)
+          await expect(wait).resolves.toMatchObject({ state: 'started' })
+        } else {
+          throw new Error(`unhandled fixture frame ${name}`)
+        }
+      } finally {
+        await hub.detach()
+      }
+    }
+  })
+
+  test('event_start_timed_out ends a fenced wake with QueueTimeoutError', async () => {
+    const serverFrames = fixture['server_frames'] as Array<{ name: string; frame: Record<string, unknown> }>
+    const frame: Record<string, unknown> = { ...serverFrames.find((f) => f.name === 'event_start_timed_out')!.frame, id: SANDBOX_ID }
+    const api = mockAxios()
+    ;(api.get as jest.Mock).mockImplementation(async () => ({
+      data: { ...sandboxDetail(SANDBOX_ID, 'stopped'), version: frame['version'], start_pending: false, last_error: 'QUEUE_TIMEOUT', error: frame['error'] },
+      headers: {},
+    }))
+    const fc = makeFakeConnector()
+    const hub = makeHub(fc, { api })
+    const ws = fc.prepare()
+    const predicate = targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['destroying', 'destroyed', 'error']), { fence: Number(frame['version']) })
+    const wait = hub.wait(SANDBOX_ID, predicate, { timeout: 5000 })
+    await drain()
+    ws.inject(frame)
+    await expect(wait).rejects.toBeInstanceOf(QueueTimeoutError)
+    await hub.detach()
+  })
+
+  describe('event_start_timed_out', () => {
+    const fenced = (fence: number) => targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['destroying', 'destroyed', 'error']), { fence })
+    function frame(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+      const serverFrames = fixture['server_frames'] as Array<{ name: string; frame: Record<string, unknown> }>
+      return { ...serverFrames.find((f) => f.name === 'event_start_timed_out')!.frame, id: SANDBOX_ID, ...overrides }
+    }
+    function apiReading(fields: Record<string, unknown>): AxiosInstance {
+      const api = mockAxios()
+      ;(api.get as jest.Mock).mockImplementation(async (url: string) => url === '/sandboxes/batch-wait'
+        ? { data: { sandboxes: [{ ...sandboxDetail(SANDBOX_ID, 'stopped'), ...fields }] }, headers: {} }
+        : { data: { ...sandboxDetail(SANDBOX_ID, 'stopped'), ...fields }, headers: {} })
+      return api
+    }
+
+    test('ends a fenced wake with QueueTimeoutError once a read confirms it', async () => {
+      const fc = makeFakeConnector()
+      const frameError = String(frame()['error'])
+      const hub = makeHub(fc, { api: apiReading({ version: 12, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: frameError }) })
+      const ws = fc.prepare()
+      const observed: WaitOutcome[] = []
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000, onObserved: (o) => { observed.push(o) } })
+      await drain()
+      ws.inject(frame())
+      const error: unknown = await wait.catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(error).toMatchObject({ state: 'stopped', rawState: 'stopped', reason: frameError })
+      // The frame's wake fields reach the observer.
+      expect(observed[0]).toMatchObject({ state: 'stopped', startPending: false, lastError: 'QUEUE_TIMEOUT', cause: 'start_timed_out' })
+      await hub.detach()
+    })
+
+    test('a newer read that ends the wake at the other resting state decides, not lag', async () => {
+      const fc = makeFakeConnector()
+      const api = apiReading({ status: 'paused', version: 13, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: 'timed out' })
+      const hub = makeHub(fc, { api })
+      const ws = fc.prepare()
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      await drain()
+      ws.inject(frame({ version: 12 }))
+      const error: unknown = await wait.catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(error).toMatchObject({ state: 'paused', rawState: 'paused', reason: 'timed out' })
+      expect(api.get).toHaveBeenCalledTimes(1)
+      await hub.detach()
+    })
+
+    test('an older read at the other resting state is still lag', async () => {
+      const fc = makeFakeConnector()
+      const api = apiReading({ status: 'paused', version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT' })
+      const hub = makeHub(fc, { api })
+      const ws = fc.prepare()
+      let settled = false
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      void wait.then(() => { settled = true }, () => { settled = true })
+      await drain()
+      ws.inject(frame({ version: 12 }))
+      for (let i = 0; i < 100 && (api.get as jest.Mock).mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 10))
+      await drain()
+      expect(api.get).toHaveBeenCalled()
+      expect(settled).toBe(false)
+      await hub.detach()
+    })
+
+    test('a QueueTimeoutError from a confirming read carries the read\'s version', async () => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc, { api: apiReading({ version: 13, start_pending: false, last_error: 'QUEUE_TIMEOUT' }) })
+      const ws = fc.prepare()
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      await drain()
+      ws.inject(frame({ version: 12 }))
+      const error: unknown = await wait.catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(observationVersion(error as Error)).toBe(13)
+      await hub.detach()
+    })
+
+    test('a QueueTimeoutError from the held state carries its version', async () => {
+      const fc = makeFakeConnector()
+      // The confirming read fails: the held state is the outcome.
+      const hub = makeHub(fc, { api: mockAxios({ getStatus: 503 }) })
+      const ws = fc.prepare()
+      const background = hub.wait(SANDBOX_ID, targetPredicate(new Set(['destroyed']), new Set()), { timeout: 5000 })
+      void background.catch(() => undefined)
+      await drain()
+      ws.inject(frame({ version: 12 }))
+      await drain()
+      const error: unknown = await hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(observationVersion(error as Error)).toBe(12)
+      await hub.detach()
+    })
+
+    test.each([
+      // The read names start_pending only: the report's last_error decides.
+      ['the last_error a read leaves out', { start_pending: false }, QueueTimeoutError],
+      // The read clears last_error: the report's does not stand in for it.
+      ['the start_pending a read leaves out, and not the last_error it clears', { last_error: null }, SandboxTerminalStateError],
+    ] as const)('a read at the report\'s version takes from it %s', async (_kind, fields, expected) => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc, { api: apiReading({ version: 12, ...fields }) })
+      const ws = fc.prepare()
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      await drain()
+      // No cause: only the wake fields can make it a queue timeout.
+      ws.inject(frame({ version: 12, cause: '' }))
+      const error: unknown = await wait.catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(SandboxTerminalStateError)
+      expect((error as Error).constructor).toBe(expected)
+      await hub.detach()
+    })
+
+    test('a read whose start_pending is null takes the report\'s, so one read decides', async () => {
+      const fc = makeFakeConnector()
+      const api = apiReading({ version: 12, start_pending: null })
+      const hub = makeHub(fc, { api })
+      const ws = fc.prepare()
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      await drain()
+      ws.inject(frame({ version: 12, cause: '' }))
+      await expect(wait).rejects.toBeInstanceOf(QueueTimeoutError)
+      expect(api.get).toHaveBeenCalledTimes(1)
+      await hub.detach()
+    })
+
+    test("the frame's cause decides when the confirming read carries no last_error", async () => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc, { api: apiReading({ version: 12, start_pending: false }) })
+      const ws = fc.prepare()
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      await drain()
+      ws.inject(frame({ last_error: null }))
+      await expect(wait).rejects.toBeInstanceOf(QueueTimeoutError)
+      await hub.detach()
+    })
+
+    test('a null last_error is sent (a clear); a frame without the field sends none', async () => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc)
+      const ws = fc.prepare()
+      const observed: WaitOutcome[] = []
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5_000, onObserved: (o) => { observed.push(o) } })
+      await drain()
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'starting', version: 11, error: null })
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 12, error: null, start_pending: false, last_error: null })
+      await expect(wait).resolves.toMatchObject({ state: 'started' })
+      expect(observed[0]).not.toHaveProperty('lastErrorSent')
+      expect(observed[1]).toMatchObject({ state: 'started', lastErrorSent: true })
+      expect(observed[1]?.lastError).toBeUndefined()
+      await hub.detach()
+    })
+
+    test('a snapshot older than the fence decides nothing; a later running does', async () => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc)
+      const ws = fc.prepare()
+      const observed: WaitOutcome[] = []
+      const wait = hub.wait(SANDBOX_ID, fenced(13), { timeout: 5000, onObserved: (o) => { observed.push(o) } })
+      await drain()
+      ws.inject({ ...frame(), type: 'snapshot', cause: undefined })
+      await drain()
+      // The stale frame reaches no observer: the handle keeps the pending wake.
+      expect(observed).toEqual([])
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 14, error: null, start_pending: false })
+      await expect(wait).resolves.toMatchObject({ state: 'started' })
+      expect(observed.map((o) => o.state)).toEqual(['started'])
+      await hub.detach()
+    })
+
+    test('stopped with a start pending keeps a fenced wake waiting', async () => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc)
+      const ws = fc.prepare()
+      let settled = false
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      void wait.then(() => { settled = true }, () => { settled = true })
+      await drain()
+      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'stopped', version: 10, error: null, start_pending: true })
+      await drain()
+      expect(settled).toBe(false)
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 11, error: null, start_pending: false })
+      await expect(wait).resolves.toMatchObject({ state: 'started' })
+      await hub.detach()
+    })
+
+    test.each([
+      // Items with the wake fields decide the fenced waits: one request.
+      ['with the wake fields: one batch-wait', { start_pending: false, last_error: 'QUEUE_TIMEOUT' }, false],
+      // An older server's items omit start_pending: each sandbox is read plainly.
+      ['without start_pending: then plain reads', {}, true],
+      // Version 0: the server could not version the items.
+      ['at version 0: then plain reads', { version: 0, start_pending: false, last_error: 'QUEUE_TIMEOUT' }, true],
+    ] as const)('the confirming reads of fenced waits on several sandboxes, batch-wait items %s', async (_kind, itemFields, plainAfter) => {
+      const ids = [SANDBOX_ID, 'def-regiona', 'ghi-regiona']
+      const reportError = String(frame()['error'])
+      const api = mockAxios()
+      const full = (id: string) => ({ ...sandboxDetail(id, 'stopped'), version: 12, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: reportError })
+      ;(api.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: { ids?: string } }) => {
+        if (url === '/sandboxes/batch-wait') {
+          const asked = String(config?.params?.ids ?? '').split(',')
+          return { data: { sandboxes: asked.map((id) => ({ ...sandboxDetail(id, 'stopped'), version: 12, error: reportError, ...itemFields })) }, headers: {} }
+        }
+        return { data: full(decodeURIComponent(url.split('/').pop() ?? '')), headers: {} }
+      })
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc, { api })
+      const ws = fc.prepare()
+      const waits = ids.map((id) => hub.wait(id, fenced(10), { timeout: 5_000 }).then(() => undefined, (e: unknown) => e))
+      await drain()
+      for (const id of ids) ws.inject(frame({ id }))
+      const errors = await Promise.all(waits)
+      for (const error of errors) expect(error).toBeInstanceOf(QueueTimeoutError)
+      const urls = (api.get as jest.Mock).mock.calls.map(([url]) => url)
+      expect(urls[0]).toBe('/sandboxes/batch-wait')
+      expect(urls.slice(1).sort()).toEqual(plainAfter ? ids.map((id) => `/sandboxes/${id}`).sort() : [])
+      await hub.detach()
+    })
+
+    test.each([
+      // The batch answers while the fenced wait has joined: the resumes take it.
+      ['answered in flight', true, 'stopped'],
+      // The batch fails while the fenced wait has joined: the resumes take
+      // the report, the fenced wait reads plainly and sees the start run.
+      ['failed in flight', true, 'fail'],
+      // The batch answered before the fenced wait joined, refuting the report
+      // for the resumes, whose re-reads go on: the answer is stored.
+      ['stored', false, 'starting'],
+    ] as const)('a fenced wait that joins a report a batch-wait confirms (%s) gets its own plain read', async (_kind, inFlight, batch) => {
+      // These batch-wait items carry no wake fields (an older server): a
+      // fenced start that joins the report takes none of that answer (or
+      // failure). The re-reads are pushed
+      // out past the start's budget and the final check is off, so only an
+      // immediate plain read can decide the start.
+      const other = 'def-regiona'
+      const reportError = String(frame()['error'])
+      let answerBatch: () => void = () => undefined
+      const batchAnswered = new Promise<void>((resolve) => { answerBatch = resolve })
+      const api = mockAxios()
+      ;(api.get as jest.Mock).mockImplementation(async (url: string) => {
+        if (url === '/sandboxes/batch-wait') {
+          await batchAnswered
+          if (batch === 'fail') throw createDaytonaError('batch refused', 409, 'CONFLICT', 'DAYTONA_API')
+          return { data: { sandboxes: [SANDBOX_ID, other].map((id) => ({ ...sandboxDetail(id, batch), version: 8, error: reportError })) }, headers: {} }
+        }
+        const id = decodeURIComponent(url.split('/').pop() ?? '')
+        return batch === 'fail'
+          ? { data: { ...sandboxDetail(id, 'running'), version: 9, start_pending: false }, headers: {} }
+          : { data: { ...sandboxDetail(id, 'stopped'), version: 9, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: reportError }, headers: {} }
+      })
+      const calls = (): string[] => (api.get as jest.Mock).mock.calls.map(([url]) => String(url))
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc, { api, timings: { confirmRereadMs: [600_000], confirmRereadMaxMs: 600_000, finalCheckReserveMs: 0 } })
+      const ws = fc.prepare()
+      const resume = targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['stopped', 'destroying', 'destroyed', 'error']))
+      const resumes = [SANDBOX_ID, other].map((id) => hub.wait(id, resume, { timeout: 30_000 }).then(() => undefined, (e: unknown) => e))
+      await drain()
+      for (const id of [SANDBOX_ID, other]) ws.inject(frame({ id, version: 7 }))
+      await waitUntil(() => calls().includes('/sandboxes/batch-wait'))
+      if (!inFlight) {
+        answerBatch()
+        await drain()
+      }
+      const start = hub.wait(SANDBOX_ID, fenced(5), { timeout: 2_000 }).then((o) => o, (e: unknown) => e)
+      await drain()
+      ws.inject(frame({ version: 7 }))
+      await drain()
+      answerBatch()
+      const result = await start
+      if (batch === 'fail') expect(result).toMatchObject({ state: 'started' })
+      else expect(result).toBeInstanceOf(QueueTimeoutError)
+      expect(calls()).toEqual(['/sandboxes/batch-wait', `/sandboxes/${SANDBOX_ID}`])
+      await hub.detach()
+      await Promise.all(resumes)
+    })
+
+    test.each([
+      ['the report\'s version', { status: 'stopped', version: 12 }, true],
+      ['a newer version', { status: 'stopped', version: 13 }, false],
+      ['an older version', { status: 'stopped', version: 11 }, false],
+      ['another status', { status: 'paused', version: 12 }, false],
+    ])('a confirming read without start_pending at %s takes the report\'s wake fields: %p', async (_kind, lagging, carries) => {
+      // A read that says nothing of the wake (an API that leaves the fields
+      // out) confirms the report's only at its status and very version: a
+      // newer one may follow another wake.
+      const api = mockAxios()
+      ;(api.get as jest.Mock).mockImplementation(async (url: string) => {
+        if (url === '/sandboxes/batch-wait') throw new Error('a fenced wait read batch-wait')
+        return { data: { ...sandboxDetail(SANDBOX_ID, lagging.status), version: lagging.version }, headers: {} }
+      })
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc, { api })
+      const ws = fc.prepare()
+      let settled = false
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5_000 })
+      void wait.then(() => { settled = true }, () => { settled = true })
+      await drain()
+      ws.inject(frame())
+      if (carries) {
+        await expect(wait).rejects.toBeInstanceOf(QueueTimeoutError)
+      } else {
+        await waitUntil(() => (api.get as jest.Mock).mock.calls.length >= 1)
+        await drain()
+        expect(settled).toBe(false)
+        ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 14, error: null, start_pending: false })
+        await expect(wait).resolves.toMatchObject({ state: 'started' })
+      }
+      await hub.detach()
+    })
+
+    test('a snapshot older than the fence answering a fresh subscribe leaves the confirmation pending', async () => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc)
+      const ws = fc.prepare()
+      // An earlier wait's subscribe is on the wire, its snapshot not yet in.
+      const earlier = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5_000 }).catch(() => undefined)
+      await drain()
+      let settled = false
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5_000, confirmHeld: true })
+      void wait.then(() => { settled = true }, () => { settled = true })
+      await drain()
+      const waiters = (hub as unknown as { waiters: Map<string, Array<{ confirmSince?: number }>> }).waiters
+      const confirming = () => waiters.get(SANDBOX_ID)?.find((w) => w.confirmSince !== undefined)
+      expect(confirming()).toBeDefined()
+      const subscribes = () => ws.sentFrames().filter((f) => f['type'] === 'subscribe').length
+      await waitUntil(() => subscribes() >= 2)
+      // The first snapshot answers the earlier subscribe, the second the fresh
+      // one; both predate the fence and settle nothing.
+      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'running', version: 5, error: null })
+      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'running', version: 5, error: null })
+      await drain()
+      expect(settled).toBe(false)
+      expect(confirming()).toBeDefined()
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 11, error: null, start_pending: false })
+      await expect(wait).resolves.toMatchObject({ state: 'started' })
+      await earlier
+      await hub.detach()
+    })
+
+    test('a wait without a fence ignores the new fields: stopped is not terminal for a start', async () => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc)
+      const ws = fc.prepare()
+      let settled = false
+      const wait = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })
+      void wait.then(() => { settled = true }, () => { settled = true })
+      await drain()
+      ws.inject({ ...frame(), extra_field: { nested: true }, cause: 'some_future_cause' })
+      await drain()
+      expect(settled).toBe(false)
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 13, error: null })
+      await expect(wait).resolves.toEqual({ state: 'started', rawState: 'running', version: 13 })
+      await hub.detach()
+    })
   })
 
   test('error_codes in fixture are all known (NOT_FOUND, LIMIT, MALFORMED)', () => {

@@ -5,9 +5,13 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"math"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -68,6 +72,46 @@ func (c *Client) RetryCapacity(ctx context.Context, budget time.Duration, attemp
 	}
 }
 
+// TransientRead reports whether a failed read may be sent again: a 503, a 429
+// other than LIMIT_EXCEEDED, or a request that got no response (unless its
+// certificate was refused or its host name does not exist). delay is the
+// server's retry hint (body, then Retry-After) when it is longer than
+// fallback, else fallback: a hint of zero or a few milliseconds does not send
+// the reads back to back.
+//
+// A request that got no response is checked first: a lookup that failed to
+// reach the region catalog after the home region's 404 joins both, and the
+// 404 is not what failed.
+func TransientRead(err error, fallback time.Duration) (delay time.Duration, transient bool) {
+	var noResponse *url.Error
+	if errors.As(err, &noResponse) {
+		if lastingTransportFailure(err) {
+			return 0, false
+		}
+		return fallback, true
+	}
+	var refusal *APIError
+	if errors.As(err, &refusal) {
+		if refusal.Status == http.StatusServiceUnavailable ||
+			(refusal.Status == http.StatusTooManyRequests && refusal.Code != CodeLimitExceeded) {
+			return max(capacityRetryDelay(refusal, fallback), fallback), true
+		}
+	}
+	return 0, false
+}
+
+// RetryHint is the retry hint (body, then Retry-After) of a 503 or of a 429
+// other than LIMIT_EXCEEDED, when the server gave one.
+func RetryHint(err error) (time.Duration, bool) {
+	var refusal *APIError
+	if !errors.As(err, &refusal) || (refusal.Status != http.StatusServiceUnavailable &&
+		(refusal.Status != http.StatusTooManyRequests || refusal.Code == CodeLimitExceeded)) {
+		return 0, false
+	}
+	hint := capacityRetryDelay(refusal, -1)
+	return hint, hint >= 0
+}
+
 func capacityRetryDelay(refusal *APIError, fallback time.Duration) time.Duration {
 	if milliseconds, ok := refusal.Body["retryAfterMs"].(float64); ok {
 		if delay, valid := capacityRetrySeconds(milliseconds / 1000); valid {
@@ -102,4 +146,17 @@ func capacityRetrySeconds(seconds float64) (time.Duration, bool) {
 		return time.Duration(math.MaxInt64), true
 	}
 	return max(1, time.Duration(seconds*float64(time.Second))), true
+}
+
+// lastingTransportFailure reports a request that got no response for a
+// reason asking again will not change: the server's certificate was refused,
+// or its host name does not exist.
+func lastingTransportFailure(err error) bool {
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	var verification *tls.CertificateVerificationError
+	var dns *net.DNSError
+	return errors.As(err, &unknownAuthority) || errors.As(err, &hostname) || errors.As(err, &invalid) ||
+		errors.As(err, &verification) || (errors.As(err, &dns) && dns.IsNotFound)
 }

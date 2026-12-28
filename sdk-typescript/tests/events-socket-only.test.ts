@@ -22,7 +22,7 @@ import type { EventsHubConfig, WaitOutcome } from '../src/v2/events'
 import { waitForSandboxState } from '../src/v2/sandboxWait'
 import { createSandbox as makeSandbox } from './helpers/sandbox'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
-import { AuthenticationError, BadRequestError, ClientClosedError, ClientTimeoutError, ForbiddenError, NotFoundError, NotSupportedError, RateLimitError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError, createDaytonaError } from '../src/v2/errors/DaytonaError'
+import { AuthenticationError, BadRequestError, ClientClosedError, ClientTimeoutError, ForbiddenError, NotFoundError, NotSupportedError, QueueTimeoutError, RateLimitError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError, createDaytonaError } from '../src/v2/errors/DaytonaError'
 import type { SandboxDto, SandboxState } from '../src/v2/types'
 
 const API_URL = 'https://api.test'
@@ -5335,4 +5335,261 @@ it.each([
     await h.detach()
     jest.restoreAllMocks()
   }
+})
+
+describe('a fenced wake the socket cannot decide', () => {
+  const fencedStarted = () => targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['destroying', 'destroyed', 'error']), { fence: 10 })
+  /** Reads answer the sandbox back at rest with its queue timeout: plain reads always, batch-wait items only with `itemWake` (an older server's omit the wake fields). */
+  function timedOutApi(status: string, itemWake = false): Api {
+    const api = fakeApi(() => status)
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+      if (url === '/sandboxes/batch-wait') {
+        api.batches.push(config?.params ?? {})
+        const ids = String(config?.params?.['ids']).split(',')
+        const wake = itemWake ? { start_pending: false, last_error: 'QUEUE_TIMEOUT', error: 'not placed in time' } : {}
+        return { data: { sandboxes: ids.map((id) => ({ ...detail(id, status), version: 11, ...wake })) }, headers: {} }
+      }
+      const id = url.split('/').pop() ?? ''
+      api.singleReads.push(id)
+      return { data: { ...detail(id, status), version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: 'not placed in time' }, headers: {} }
+    })
+    return api
+  }
+
+  it.each([
+    ['stopped', false],
+    ['paused', false],
+    ['stopped', true],
+    ['paused', true],
+  ] as const)('reads a %s sandbox unheld when the mint answers 404 (items carry the wake fields: %s), and ends with QueueTimeoutError', async (status, itemWake) => {
+    const api = timedOutApi(status, itemWake)
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      api.mints += 1
+      throw new NotFoundError('no events here', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' })
+    })
+    const h = hub(api, [])
+    try {
+      const error = await h.wait('abc-regiona', fencedStarted(), { timeout: 5_000, reader: api.instance }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(error).toMatchObject({ state: status, rawState: status })
+      expect(api.mints).toBe(1)
+      expect(api.batches).toEqual([{ ids: 'abc-regiona' }])
+      // An item without the wake fields sends the wait to its plain read.
+      expect(api.singleReads).toEqual(itemWake ? [] : ['abc-regiona'])
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('reads a resumed sandbox unheld, then plainly after an item without the wake fields, when the mint answers 404', async () => {
+    const api = timedOutApi('paused')
+    ;(api.instance.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (/\/ticket$/.test(url)) {
+        api.mints += 1
+        throw new NotFoundError('no events here', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' })
+      }
+      return { data: { id: 'abc-regiona', status: 'resuming', version: 10, start_pending: true }, headers: {} }
+    })
+    const h = hub(api, [])
+    try {
+      const sandbox = makeSandbox(detail('abc-regiona', 'paused'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+      await expect(sandbox.resume({ timeoutSeconds: 5 })).rejects.toBeInstanceOf(QueueTimeoutError)
+      expect(api.batches).toEqual([{ ids: 'abc-regiona' }])
+      const reads = (api.instance.get as jest.Mock).mock.calls
+      expect(reads.map(([url]) => url)).toEqual(['/sandboxes/batch-wait', '/sandboxes/abc-regiona'])
+      expect((reads[1]?.[1] as { params?: unknown }).params).toBeUndefined()
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it("reads plainly at a silent socket's final check after an item without the wake fields", async () => {
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0.5)
+    const api = timedOutApi('stopped')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { pongDeadlineMs: 50 })
+    try {
+      const outcome = h.wait('abc-regiona', fencedStarted(), { timeout: 1_000, reader: api.instance }).then(() => undefined, (error: unknown) => error)
+      await advanceUntil(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'stopped', version: 10, start_pending: true })
+      await advanceUntil(() => ws.subscribed().length === 2, 2_000)
+      // The re-subscribe goes unanswered: the final check reads once.
+      await jest.advanceTimersByTimeAsync(2_000)
+      expect(await outcome).toBeInstanceOf(QueueTimeoutError)
+      expect(api.batches).toEqual([{ ids: 'abc-regiona' }])
+      expect(api.singleReads).toEqual(['abc-regiona'])
+    } finally {
+      await h.detach()
+      jest.restoreAllMocks()
+    }
+  })
+
+  it('still reads unfenced waits in batches', async () => {
+    const api = timedOutApi('running')
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      api.mints += 1
+      throw new NotFoundError('no events here', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' })
+    })
+    const h = hub(api, [])
+    try {
+      await expect(h.wait('abc-regiona', started(), { timeout: 5_000, reader: api.instance })).resolves.toMatchObject({ state: 'started' })
+      expect(api.batches).toHaveLength(1)
+      expect(api.singleReads).toEqual([])
+    } finally {
+      await h.detach()
+    }
+  })
+})
+
+describe('a confirming read that omits the wake fields', () => {
+  it('gives every wait on the handle the same merged read', async () => {
+    const id = 'abc-regiona'
+    const api = fakeApi(() => 'stopped')
+    ;(api.instance.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (/\/ticket$/.test(url)) {
+        api.mints += 1
+        return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+      }
+      return { data: { id, status: 'starting', version: 10, start_pending: true, start_timeout_at: '2026-12-22T10:00:00Z' }, headers: {} }
+    })
+    // The confirming read: the reported status and version, no wake fields.
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string) => {
+      api.singleReads.push(url)
+      return { data: { ...detail(id, 'stopped'), version: 11, error: 'the start failed' }, headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    try {
+      const sandbox = makeSandbox(detail(id, 'stopped'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+      // The fenced start's wait first, then an ordinary wait on the same handle.
+      const starting = sandbox.start({ timeoutSeconds: 5 }).catch((e: unknown) => e)
+      await until(() => ws.subscribed().length === 1)
+      const waiting = sandbox.wait({ until: 'started', timeoutSeconds: 5 }).catch((e: unknown) => e)
+      await new Promise((r) => setTimeout(r, 10))
+      ws.inject({ type: 'event', id, status: 'stopped', version: 11, start_pending: false, last_error: 'NEW_CODE', error: 'the start failed' })
+      expect(await starting).toBeInstanceOf(SandboxTerminalStateError)
+      expect(api.singleReads).toEqual([`/sandboxes/${id}`])
+      expect([sandbox.startPending, sandbox.rawLastError]).toEqual([false, 'NEW_CODE'])
+      await h.detach()
+      await waiting
+      expect([sandbox.startPending, sandbox.rawLastError]).toEqual([false, 'NEW_CODE'])
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('a held report whose confirming read fails ends the wake with its fields on the handle', async () => {
+    const id = 'abc-regiona'
+    const api = fakeApi(() => 'stopped')
+    ;(api.instance.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (/\/ticket$/.test(url)) {
+        api.mints += 1
+        return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+      }
+      return { data: { id, status: 'starting', version: 10, start_pending: true, start_timeout_at: '2026-12-22T10:00:00Z' }, headers: {} }
+    })
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string) => {
+      api.singleReads.push(url)
+      throw new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' })
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    // Another wait keeps the subscription: the report is held when start() waits.
+    const keeper = h.wait(id, targetPredicate(new Set<SandboxState>(['destroyed']), new Set()), { timeout: 60_000 }).catch(() => undefined)
+    try {
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id, status: 'stopped', version: 11, start_pending: false, last_error: 'NEW_CODE', error: 'the start failed' })
+      await new Promise((r) => setTimeout(r, 10))
+      const sandbox = makeSandbox(detail(id, 'stopped'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+      const error = await sandbox.start({ timeoutSeconds: 5 }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(SandboxTerminalStateError)
+      expect(error).not.toBeInstanceOf(QueueTimeoutError)
+      expect(api.singleReads).toEqual([`/sandboxes/${id}`])
+      // As when the same report arrives live.
+      expect([sandbox.startPending, sandbox.rawLastError]).toEqual([false, 'NEW_CODE'])
+    } finally {
+      await h.detach()
+      await keeper
+    }
+  })
+
+  it("keeps the report's last_error on the handle", async () => {
+    const id = 'abc-regiona'
+    const api = fakeApi(() => 'stopped')
+    ;(api.instance.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (/\/ticket$/.test(url)) {
+        api.mints += 1
+        return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+      }
+      return { data: { id, status: 'starting', version: 5, start_pending: true, start_timeout_at: '2026-12-22T10:00:00Z' }, headers: {} }
+    })
+    // Every read, batched or plain, shows the reported state and version with no wake fields.
+    const rested = { ...detail(id, 'stopped'), version: 6, error: 'the start failed' }
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string) => {
+      if (url === '/sandboxes/batch-wait') return { data: { sandboxes: [rested] }, headers: {} }
+      api.singleReads.push(id)
+      return { data: rested, headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    try {
+      const sandbox = makeSandbox(detail(id, 'stopped'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+      const starting = sandbox.start({ timeoutSeconds: 5 }).catch((e: unknown) => e)
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id, status: 'starting', version: 5, start_pending: true })
+      ws.inject({ type: 'event', id, status: 'stopped', version: 6, start_pending: false, last_error: 'NEW_CODE', error: 'the start failed' })
+      const error = await starting
+      expect(error).toBeInstanceOf(SandboxTerminalStateError)
+      expect(error).not.toBeInstanceOf(QueueTimeoutError)
+      expect(error).toMatchObject({ state: 'stopped', reason: 'the start failed' })
+      expect(api.singleReads.length + api.batches.length).toBeGreaterThan(0)
+      expect([sandbox.startPending, sandbox.rawLastError]).toEqual([false, 'NEW_CODE'])
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it.each([
+    ['a plain read', 1],
+    ['a batched read', 2],
+  ] as const)("keeps the report's explicit null last_error when %s confirms it", async (_kind, count) => {
+    const ids = ['a1-regiona', 'a2-regiona'].slice(0, count)
+    const api = fakeApi(() => 'stopped')
+    ;(api.instance.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (/\/ticket$/.test(url)) {
+        api.mints += 1
+        return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+      }
+      const id = url.split('/')[2] ?? ''
+      return { data: { id, status: 'starting', version: 5, start_pending: true, start_timeout_at: '2026-12-22T10:00:00Z' }, headers: {} }
+    })
+    // Confirming reads that say whether a start is pending but leave last_error out.
+    const rested = (id: string) => ({ ...detail(id, 'stopped'), version: 6, start_pending: false, error: 'not placed in time' })
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+      if (url === '/sandboxes/batch-wait') {
+        api.batches.push(config?.params ?? {})
+        return { data: { sandboxes: String(config?.params?.['ids']).split(',').map(rested) }, headers: {} }
+      }
+      const id = url.split('/').pop() ?? ''
+      api.singleReads.push(id)
+      return { data: rested(id), headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    try {
+      const sandboxes = ids.map((id) => makeSandbox(detail(id, 'stopped'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h))
+      const starts = sandboxes.map((sandbox) => sandbox.start({ timeoutSeconds: 5 }).catch((e: unknown) => e))
+      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= ids.length)
+      // The queue timed the start out and the report says no error is recorded.
+      for (const id of ids) ws.inject({ type: 'event', id, status: 'stopped', version: 6, start_pending: false, last_error: null, cause: 'start_timed_out', error: 'not placed in time' })
+      for (const error of await Promise.all(starts)) expect(error).toBeInstanceOf(QueueTimeoutError)
+      // A lone report keeps its plain read; two go out as one batch.
+      expect([api.batches.length, api.singleReads.length]).toEqual(count === 1 ? [0, 1] : [1, 0])
+      // The report's explicit none stands: no queue-timeout code is filled in.
+      for (const sandbox of sandboxes) expect([sandbox.startPending, sandbox.rawLastError]).toEqual([false, undefined])
+    } finally {
+      await h.detach()
+    }
+  })
 })

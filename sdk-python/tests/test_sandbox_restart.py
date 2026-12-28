@@ -24,6 +24,7 @@ from test_events import FakeConnector, drain, ticket_mock
 
 from daytona.v2 import (
     BadRequestError,
+    ClientClosedError,
     ConflictError,
     NotFoundError,
     NotSupportedForClassError,
@@ -795,6 +796,175 @@ async def test_an_in_place_restart_raises_other_toolbox_refusals_at_once(api_url
                 await sandbox.restart(timeout=30)
 
         assert version.call_count == 1
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_adopts_its_answer_so_an_older_read_keeps_its_fields(api_url: str) -> None:
+    # Given a handle whose last start timed out in the queue, restarted in
+    # place at version 20.
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    sandbox._update(start_pending=False, raw_last_error="QUEUE_TIMEOUT")
+    lagging = {
+        **_sandbox_detail_payload("sbx", "stopped"),
+        "version": 18,
+        "start_pending": False,
+        "last_error": "QUEUE_TIMEOUT",
+    }
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json={**_IN_PLACE, "version": 20})
+            )
+            respx.get(f"{_TOOLBOX_URL}/version").mock(return_value=httpx.Response(200, json={"version": "1"}))
+            respx.get(f"{api_url}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=lagging))
+
+            await sandbox.restart(timeout=30)
+            assert (sandbox._wake_version, sandbox.start_pending, sandbox.raw_last_error) == (20, False, None)
+
+            # When a read from before the restart lands.
+            await sandbox.refresh_data()
+
+        # Then the restart's outcome stands.
+        assert (sandbox.start_pending, sandbox.raw_last_error) == (False, None)
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_takes_no_read_from_before_it(api_url: str) -> None:
+    # Given a restart in place accepted at version 4, a toolbox that answers
+    # SANDBOX_NOT_RUNNING once, and a read from before the restart (version 2).
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json={**_IN_PLACE, "version": 4})
+            )
+            read = respx.get(f"{api_url}/sandboxes/sbx").mock(
+                return_value=httpx.Response(200, json={**_sandbox_detail_payload("sbx", "booting"), "version": 2})
+            )
+            version = respx.get(f"{_TOOLBOX_URL}/version").mock(
+                side_effect=[_proxy_error(409, "SANDBOX_NOT_RUNNING"), httpx.Response(200, json={"version": "1"})]
+            )
+
+            # Then the stale read answers nothing: the probe runs again and
+            # the restart completes.
+            await sandbox.restart(timeout=30)
+
+        assert (read.call_count, version.call_count) == (1, 2)
+        assert sandbox.raw_state != "booting"
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_takes_no_read_older_than_one_the_handle_took(api_url: str) -> None:
+    # Given a handle that took version 10, an unversioned restart in place,
+    # a toolbox that answers SANDBOX_NOT_RUNNING once, and a lagging read at 8.
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    sandbox._seen_version = 10
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(return_value=httpx.Response(202, json=_IN_PLACE))
+            read = respx.get(f"{api_url}/sandboxes/sbx").mock(
+                return_value=httpx.Response(200, json={**_sandbox_detail_payload("sbx", "booting"), "version": 8})
+            )
+            version = respx.get(f"{_TOOLBOX_URL}/version").mock(
+                side_effect=[_proxy_error(409, "SANDBOX_NOT_RUNNING"), httpx.Response(200, json={"version": "1"})]
+            )
+
+            # Then the lagging read answers nothing: the probe runs again.
+            await sandbox.restart(timeout=30)
+
+        assert (read.call_count, version.call_count) == (1, 2)
+        assert sandbox.raw_state != "booting"
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_closing_the_client_ends_an_in_place_restarts_pause_after_a_stale_read(api_url: str) -> None:
+    # Given a restart in place whose toolbox refuses and whose read is from
+    # before the restart, so it pauses before the next probe.
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    with respx.mock:
+        respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+            return_value=httpx.Response(202, json={**_IN_PLACE, "version": 4})
+        )
+        read = respx.get(f"{api_url}/sandboxes/sbx").mock(
+            return_value=httpx.Response(200, json={**_sandbox_detail_payload("sbx", "booting"), "version": 2})
+        )
+        respx.get(f"{_TOOLBOX_URL}/version").mock(return_value=_proxy_error(409, "SANDBOX_NOT_RUNNING"))
+        restart = asyncio.create_task(sandbox.restart(timeout=30))
+        await asyncio.wait_for(_until(lambda: read.call_count == 1), timeout=5)
+        await asyncio.sleep(0.02)
+
+        # When the client closes during that pause.
+        loop = asyncio.get_running_loop()
+        closed_at = loop.time()
+        await client.close()
+
+        # Then the restart ends at once with ClientClosedError.
+        with pytest.raises(ClientClosedError):
+            await asyncio.wait_for(restart, timeout=2)
+        assert loop.time() - closed_at < 0.2
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_runs_out_with_its_latest_probe_failure(api_url: str) -> None:
+    # Given a probe that fails in transit, then probes the toolbox refuses
+    # while the reads stay from before the restart.
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    probes = [_proxy_error(502, "BAD_GATEWAY")]
+
+    def probe(_request: httpx.Request) -> httpx.Response:
+        return probes.pop(0) if probes else _proxy_error(409, "SANDBOX_NOT_RUNNING")
+
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json={**_IN_PLACE, "version": 4})
+            )
+            respx.get(f"{api_url}/sandboxes/sbx").mock(
+                return_value=httpx.Response(200, json={**_sandbox_detail_payload("sbx", "booting"), "version": 2})
+            )
+            respx.get(f"{_TOOLBOX_URL}/version").mock(side_effect=probe)
+
+            with pytest.raises(RequestTimeoutError) as exc:
+                await sandbox.restart(timeout=1.5)
+
+        # Then the timeout's cause is the latest failure, not the older one.
+        assert isinstance(exc.value.__cause__, SandboxNotRunningError)
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_whose_reads_stay_stale_runs_out_with_the_probes_error(api_url: str) -> None:
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json={**_IN_PLACE, "version": 4})
+            )
+            respx.get(f"{api_url}/sandboxes/sbx").mock(
+                return_value=httpx.Response(200, json={**_sandbox_detail_payload("sbx", "booting"), "version": 2})
+            )
+            respx.get(f"{_TOOLBOX_URL}/version").mock(return_value=_proxy_error(409, "SANDBOX_NOT_RUNNING"))
+
+            with pytest.raises(RequestTimeoutError) as exc:
+                await sandbox.restart(timeout=1.2)
+
+        assert isinstance(exc.value.__cause__, SandboxNotRunningError)
+        assert sandbox.raw_state != "booting"
     finally:
         await client.close()
 

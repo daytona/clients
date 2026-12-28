@@ -22,7 +22,42 @@ type Sandbox struct {
 	info   SandboxInfo
 	// reasonFromRead permits borrowing info.Error only until an event replaces
 	// the observation. It is protected with info by mu.
-	reasonFromRead     bool
+	reasonFromRead bool
+	// wakes counts the wakes (start, resume, restart) accepted on the
+	// handle, protected by mu: a stop's wait leaves a newer one's pending
+	// start alone. unversionedWakes counts those whose 202 carried no
+	// version.
+	wakes            uint64
+	unversionedWakes uint64
+	// submissions numbers the wake and stop POSTs the handle sends (each
+	// capacity retry anew), and stopSubmitted is the latest accepted stop's
+	// number, protected by mu: the 202 of a wake sent before an accepted
+	// stop and without a version was cancelled by it.
+	submissions   uint64
+	stopSubmitted uint64
+	// wakeVersion is the version of the latest wake the handle accepted with
+	// one (zero with wakeVersionKnown unset: none), and stopVersion the
+	// latest stop's, protected by mu: an observation older than both does
+	// not touch the wake fields, and a wake older than the stop was
+	// cancelled by it.
+	wakeVersion      int64
+	wakeVersionKnown bool
+	stopVersion      int64
+	stopVersionKnown bool
+	// pendingVersion is the newest version at which an observation the
+	// handle took showed a start pending: a stop accepted before it does not
+	// clear it (clearPendingStart).
+	pendingVersion      int64
+	pendingVersionKnown bool
+	// observedVersion is the newest version of an observation whose wake
+	// fields the handle took: a wake 202 older than it does not set them
+	// again (fenceWake).
+	observedVersion      int64
+	observedVersionKnown bool
+	// observations counts the updates of the handle's state and wake
+	// fields, protected by mu: fields merged into a read later apply only
+	// while the handle still holds that read (observeWake).
+	observations       uint64
 	toolboxURL         string
 	explicitToolboxURL bool
 	// toolboxScoped records whether the toolbox URL is scoped to this
@@ -123,19 +158,40 @@ func (s *Sandbox) Refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	_, err = s.takeRead(observation, nil)
+	return err
+}
+
+// takeRead records a read of the sandbox on the handle: its toolbox URL,
+// and everything else it shows unless stale (nil: never) reports it stale.
+// stale runs under s.mu, so no read the handle takes meanwhile can slip
+// between that decision and the update.
+func (s *Sandbox) takeRead(observation sandboxObservation, stale func() bool) (bool, error) {
 	endpoint, err := scopedToolboxURL(observation.toolboxURL, s.id, "")
 	if err != nil {
-		return err
+		return false, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if stale != nil && stale() {
+		if !s.explicitToolboxURL && endpoint != "" {
+			s.toolboxURL = endpoint
+		}
+		return true, nil
+	}
+	before := s.info
 	s.replaceInfo(observation.info)
+	if s.staleWakeFields(observation.wake) {
+		keepWakeFields(&s.info, before)
+	} else {
+		s.noteObservedWake(observation.wake)
+	}
 	s.reasonFromRead = true
 	s.info.ID = s.id
 	if !s.explicitToolboxURL && endpoint != "" {
 		s.toolboxURL = endpoint
 	}
-	return nil
+	return false, nil
 }
 
 // replaceInfo requires s.mu. An observation that omits persistence, kvm or the
@@ -151,6 +207,7 @@ func (s *Sandbox) replaceInfo(info SandboxInfo) {
 		info.ForkedFrom = s.info.ForkedFrom
 	}
 	s.info = info
+	s.observations++
 }
 
 func (s *Sandbox) toolbox() *toolboxClient { return s.toolboxClient }

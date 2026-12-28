@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ClientTimeoutError, ConnectionError, DaytonaError, ImageBuildFailedError, ImageBuildTimeoutError, NotFoundError, SandboxCreateConnectionError, SandboxCreateRequestTimeoutError, SandboxTerminalStateError, TransferCancelledError } from './errors/DaytonaError.js'
+import { ClientTimeoutError, ConnectionError, DaytonaError, ImageBuildTimeoutError, NotFoundError, QueueTimeoutError, SandboxCreateConnectionError, SandboxCreateRequestTimeoutError, SandboxTerminalStateError, TransferCancelledError } from './errors/DaytonaError.js'
 import { sandboxState, sleep } from './http.js'
 import { eventDestinationFromHeaders } from './events.js'
 import { createdLifecyclePolicy, scopedProxyToolboxUrl } from './Sandbox.js'
@@ -11,6 +11,7 @@ import { usablePathId } from './pathSegment.js'
 import type { Sandbox, SandboxConnectOptionsFromCreate } from './Sandbox.js'
 import { artifactRefOf, imageOptionsBody, isImageBuilder } from './Image.js'
 import type { Image, ImageBuilder } from './Image.js'
+import { imageFailedError } from './Images.js'
 import type { ImagesService } from './Images.js'
 import { MAX_TIMER_DELAY_MS, assertKnownOptions, badRequest, optionalSeconds, waitDeadline } from './options.js'
 import { assertCreateNestedOptions, BUILD_CREATE_KEYS, withoutNullOptions } from './clientOptionKeys.js'
@@ -25,6 +26,18 @@ import { WAIT_READ_SLACK_MS } from './ProcessWire.js'
 import { SandboxCapacityBudget } from './sandboxCapacityRetry.js'
 import { desktopBody } from './desktop.js'
 import type { DesktopBody } from './desktop.js'
+import type { SandboxState } from './types.js'
+
+/** The `error` of a create the server failed because it was never placed before its `create_timeout_at`. */
+const CREATE_QUEUE_TIMED_OUT = 'queue_timed_out'
+
+/** The error a create that ended in a terminal state throws: `QueueTimeoutError` for one never placed in time. */
+function createTerminalError(sandboxId: string, state: SandboxState, rawState: string | undefined, reason: string | undefined, timeoutAt: string | undefined): SandboxTerminalStateError {
+  if (rawState === 'failed' && reason === CREATE_QUEUE_TIMED_OUT) {
+    return new QueueTimeoutError(sandboxId, state, { rawState, reason, operation: 'create', timeoutAt: timeoutAt !== undefined && isRfc3339(timeoutAt) ? timeoutAt : undefined })
+  }
+  return new SandboxTerminalStateError(sandboxId, state, { rawState, reason, operation: 'create' })
+}
 
 /** @internal */
 export async function createSandbox(context: SandboxClientContext, request: PreparedSandboxCreate): Promise<Sandbox> {
@@ -78,7 +91,7 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
   const status = text(created, 'status')
   const state = sandboxState(status)
   if (state === 'error' || state === 'destroying' || state === 'destroyed') {
-    throw new SandboxTerminalStateError(created.id, state, { rawState: status, reason: text(created, 'error'), operation: 'create' })
+    throw createTerminalError(created.id, state, status, text(created, 'error'), text(created, 'create_timeout_at'))
   }
   // A token that could not be sent as a header, or an expiry that is not a
   // timestamp, is absent (the handle mints its own, or uses the token until a
@@ -131,7 +144,7 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
     return sandbox
   } catch (error) {
     if (error instanceof SandboxTerminalStateError) {
-      throw new SandboxTerminalStateError(sandbox.id, error.state, { rawState: error.rawState, reason: error.reason, operation: 'create' })
+      throw createTerminalError(sandbox.id, error.state, error.rawState, error.reason, text(created, 'create_timeout_at'))
     }
     if (error instanceof NotFoundError) throw new SandboxTerminalStateError(sandbox.id, 'destroyed', { reason: sandbox.error || text(created, 'error'), operation: 'create' })
     if (error instanceof DaytonaError && !(error instanceof TransferCancelledError)) return sandbox
@@ -202,14 +215,20 @@ interface BuildWaitBudget {
   readonly queueBudget: number | undefined
 }
 
+function awaitsBuilder(image: Image): boolean {
+  return image.status === 'queued' || image.status === 'pending'
+}
+
 async function waitForBuiltImage(images: ImagesService, initial: Image, budget: BuildWaitBudget): Promise<Image> {
   const { deadline, startedAt, queueBudget } = budget
   const observer = queueBudget === undefined ? undefined : images.createBuildObserver()
   let image = initial
-  let awaitingBuilder = image.status === 'pending'
+  // `queued` (waiting for a builder slot) and `pending` (handed to the build
+  // queue) are both before the build starts.
+  let awaitingBuilder = awaitsBuilder(image)
   for (;;) {
     if (image.status === 'ready') return image
-    if (image.status === 'failed' || image.status === 'error') throw new ImageBuildFailedError(image.error ?? `image ${image.id} build failed`, { statusCode: 409, code: 'IMAGE_BUILD_FAILED', source: 'SDK', imageId: image.id, buildError: image.error ?? undefined })
+    if (image.status === 'failed' || image.status === 'error') throw imageFailedError(image, true)
     // Without a build budget, holds repeat without a deadline (a value above
     // the timer maximum), retrying transient reads, never the single hold a
     // zero budget makes.
@@ -228,7 +247,7 @@ async function waitForBuiltImage(images: ImagesService, initial: Image, budget: 
         ? await images.get(image.id, { wait: 'ready', timeoutSeconds: remainingTimeout })
         : await observer.get(image.id, remainingTimeout)
       // A later pending report may lag a build whose start we already observed.
-      awaitingBuilder &&= image.status === 'pending'
+      awaitingBuilder &&= awaitsBuilder(image)
       if (image.status === 'ready' || image.status === 'failed' || image.status === 'error') continue
       const queuePause = awaitingBuilder && queueBudget !== undefined ? queueBudget * 1000 - (performance.now() - startedAt) : Infinity
       const pause = Math.min(1000 - (Date.now() - started), deadline === undefined ? Infinity : deadline - Date.now(), queuePause)

@@ -14,13 +14,15 @@ import (
 // create, start and resume submissions. The budget admits attempts; it never
 // cuts short an admitted POST, whose actual outcome must remain observable.
 // The returned retry time excludes the final attempt's duration.
+// beforeAttempt runs just before each attempt is sent.
 func (c *Client) retrySandboxCapacity(
-	ctx context.Context, request apiRequest, budget time.Duration,
+	ctx context.Context, request apiRequest, budget time.Duration, beforeAttempt func(),
 ) (time.Duration, error) {
 	started := time.Now()
 	attemptStarted := started
 	backoff := time.Second
 	for {
+		beforeAttempt()
 		err := c.api().do(ctx, request)
 		if err != nil && ctx.Err() != nil {
 			return attemptStarted.Sub(started), transportError(ctx, ctx.Err())

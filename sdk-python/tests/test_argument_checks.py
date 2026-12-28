@@ -820,6 +820,7 @@ async def test_the_contract_bounds_are_accepted() -> None:
     # reach the API as given (the TypeScript twin sends the same).
     secret = {
         "name": "K",
+        "kind": "value",
         "allowed_domains": ["*"],
         "created_at": "2026-01-01T00:00:00Z",
         "updated_at": "2026-01-01T00:00:00Z",
@@ -853,6 +854,7 @@ async def test_a_path_id_with_an_astral_character_is_percent_encoded_as_utf8() -
     # so it passes and is encoded as its four UTF-8 bytes.
     secret = {
         "name": "a\U0001f600",
+        "kind": "value",
         "allowed_domains": ["*"],
         "created_at": "2026-01-01T00:00:00Z",
         "updated_at": "2026-01-01T00:00:00Z",

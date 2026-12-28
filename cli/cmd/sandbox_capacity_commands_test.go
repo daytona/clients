@@ -39,6 +39,10 @@ func TestSandboxCapacity_retriesSubmission_whenAPIRefusesCapacity(t *testing.T) 
 					path, body = "/sandboxes/"+id+"/"+verb, ""
 					requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "paused")})
 				}
+				accepted := `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","name":"box","status":"pending","wait_cap_seconds":3}`
+				if verb != "create" {
+					accepted = wakeAck(id)
+				}
 				check := func(t *testing.T, r *http.Request, b []byte) {
 					if verb == "create" {
 						assert.NotEmpty(t, r.Header.Get("Idempotency-Key"))
@@ -52,7 +56,7 @@ func TestSandboxCapacity_retriesSubmission_whenAPIRefusesCapacity(t *testing.T) 
 				}
 				requests = append(requests,
 					expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: refusal.status, response: refusal.response, check: check},
-					expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: 202, response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","name":"box","status":"pending","wait_cap_seconds":3}`, check: check},
+					expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: 202, response: accepted, check: check},
 				)
 				if verb == "create" {
 					requests = append(requests, expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()})
@@ -136,7 +140,9 @@ func TestSandboxCapacity_keepsReadinessBudget_whenNoRefusal(t *testing.T) {
 				path, body = "/sandboxes/"+ga2SandboxID+"/"+verb, ""
 				requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "paused")})
 			}
-			requests = append(requests, expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: 202, response: ga2CreateAck})
+			// An older server's acceptance, without the version fence: the
+			// wait holds for the whole remaining budget.
+			requests = append(requests, expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: 202, response: ga2CreateAck, skipResponseContract: verb != "create"})
 			if verb == "create" {
 				requests = append(requests, expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()})
 			}

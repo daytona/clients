@@ -21,26 +21,46 @@ import (
 // it is 1 second doubling to 10 seconds. NoWait disables retries; WaitForever
 // removes the SDK deadline. An unadmittable retry returns the last refusal.
 // Admitted requests keep their ordinary request timeout and caller context;
-// transport failures and other statuses are never retried.
+// transport failures and other statuses are never retried. Every attempt
+// sends the same QueueTimeout.
+//
+// Starting may wait for capacity: the server accepts the start (202) and the
+// sandbox stays stopped with StartPending set until a slot frees up, for up to
+// QueueTimeout (default one day). Info().StartTimeoutAt is when the queue
+// gives up. Stop cancels a pending start. When the queue gives up, the
+// sandbox stays stopped and the wait returns *QueueTimeoutError (errors.Is
+// ErrTimeout and ErrConflict). When the wait budget runs out first, the
+// ErrRequestTimeout says the sandbox is still waiting to start: it will start
+// when capacity frees up unless Stop cancels it.
+//
 // The wait after acceptance is the wait every call makes (the README's "How
-// waits work"), with one difference: a started state the events stream already
+// waits work"). When the API's answer reports the version its acceptance wrote,
+// observations older than that version are ignored, a stopped sandbox with
+// StartPending set keeps the wait going, and one the server sent back to rest
+// ends it (*QueueTimeoutError for the queue's timeout, else
+// *SandboxTerminalStateError); an events frame saying so is first confirmed by
+// one read of the sandbox, which decides instead, while the budget leaves time
+// for it (once the budget is spent, or when the read fails, the frame
+// decides). Without that version (an older server), a
+// started state the events stream already
 // held before the request may predate it, so it ends the wait only once the
 // snapshot of a fresh subscribe (or a live event) shows it; a fresh target
-// event completes the wait without a read, except on macOS as below.
+// event completes the wait without a read, except on macOS as below, and a
+// sandbox that stays stopped or paused runs out a finite wait budget
+// (ErrRequestTimeout).
 // A macOS sandbox is read once more after the events stream reports started,
 // while budget remains, for its boot mode and reservation; a failed read keeps
 // the observed success. Client.Start by ID knows the class only when a read
 // during the wait reported it. Other fields,
 // StartedAt, SpotEvictedAt and the lifecycle-policy deadlines included, are as
 // of the last read.
-// An accepted cold start with a finite wait budget that stays stopped or paused
-// runs out that budget, returning ErrRequestTimeout; terminal failures return
-// *SandboxTerminalStateError; the wait's other errors are as for Wait.
+// Terminal failures return *SandboxTerminalStateError; the wait's other
+// errors are as for Wait.
 func (s *Sandbox) Start(ctx context.Context, opts *LifecycleWaitOptions) error {
 	if err := s.client.ensureOpen(); err != nil {
 		return err
 	}
-	budget, err := lifecycleOptions(opts)
+	budget, queueTimeout, err := wakeOptions(opts)
 	if err != nil {
 		return err
 	}
@@ -49,10 +69,11 @@ func (s *Sandbox) Start(ctx context.Context, opts *LifecycleWaitOptions) error {
 		return err
 	}
 	request := apiRequest{Method: http.MethodPost, Path: w.path + "/start"}
-	retryTime, err := s.client.retrySandboxCapacity(ctx, request, budget)
+	accepted, retryTime, err := s.submitWake(ctx, w, request, queueTimeout, budget)
 	if err != nil {
 		return err
 	}
+	w.fenceWake(accepted)
 	if budget == NoWait {
 		return nil
 	}

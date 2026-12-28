@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { badRequest, idempotencyKeyText, MAX_INT32 } from './options.js'
+import { badRequest, idempotencyKeyText, MAX_INT32, serverQueueSeconds } from './options.js'
 import { selectRegion } from './region.js'
 import { gibToMib } from './resources.js'
 export { gibToMib } from './resources.js'
@@ -89,13 +89,12 @@ export function wireWaitSeconds(waitSeconds: number): number {
 
 /** @internal */
 export function createTimeoutSeconds(createTimeoutSeconds: number | undefined): number | undefined {
-  // `null` is Python's `None`: the server's default.
-  if (createTimeoutSeconds === undefined || createTimeoutSeconds === null) return undefined
-  // The server's own budget (an int64 on the wire) that both SDKs carry exactly.
-  if (!Number.isSafeInteger(createTimeoutSeconds) || createTimeoutSeconds < -1) {
-    throw badRequest('createTimeoutSeconds must be an integer from -1 (the server maximum) to 9007199254740991')
-  }
-  return createTimeoutSeconds
+  return serverQueueSeconds('createTimeoutSeconds', createTimeoutSeconds)
+}
+
+/** A start, resume or restart's `queueTimeoutSeconds`, checked as `createTimeoutSeconds` is. @internal */
+export function queueTimeoutSeconds(queueTimeoutSeconds: number | undefined): number | undefined {
+  return serverQueueSeconds('queueTimeoutSeconds', queueTimeoutSeconds)
 }
 
 

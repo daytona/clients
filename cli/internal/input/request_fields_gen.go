@@ -19,6 +19,10 @@ var requestFields = map[string]*Fields{
 		"gpu_type":               &Fields{Choice: &Choice{Scalars: []string{"string"}, Items: []string{"string"}}},
 		"idempotency_key":        nil,
 		"identity": &Fields{Object: map[string]*Fields{
+			"aws_role": &Fields{Object: map[string]*Fields{
+				"allowed_domains": &Fields{IsList: true, List: nil},
+				"role_arn":        nil,
+			}},
 			"fetch": &Fields{Object: map[string]*Fields{
 				"audiences": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
 					"alg":      nil,
@@ -92,12 +96,13 @@ var requestFields = map[string]*Fields{
 		"wait_seconds": nil,
 	}},
 	"api.CreateImageRequest": &Fields{Object: map[string]*Fields{
-		"context_upload_id":   nil,
-		"cpu_arch":            nil,
-		"dockerfile":          nil,
-		"idle_expiry_seconds": nil,
-		"name":                nil,
-		"region_id":           nil,
+		"context_upload_id":      nil,
+		"cpu_arch":               nil,
+		"create_timeout_seconds": nil,
+		"dockerfile":             nil,
+		"idle_expiry_seconds":    nil,
+		"name":                   nil,
+		"region_id":              nil,
 		"source": &Fields{Union: &Union{Key: "type", Members: map[string]*Fields{
 			"named": &Fields{Object: map[string]*Fields{
 				"name": nil,
@@ -118,6 +123,10 @@ var requestFields = map[string]*Fields{
 		"env":                    &Fields{IsMap: true, Map: nil},
 		"idempotency_key":        nil,
 		"identity": &Fields{Object: map[string]*Fields{
+			"aws_role": &Fields{Object: map[string]*Fields{
+				"allowed_domains": &Fields{IsList: true, List: nil},
+				"role_arn":        nil,
+			}},
 			"fetch": &Fields{Object: map[string]*Fields{
 				"audiences": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
 					"alg":      nil,
@@ -251,6 +260,10 @@ var requestFields = map[string]*Fields{
 		"env":             &Fields{IsMap: true, Map: nil},
 		"idempotency_key": nil,
 		"identity": &Fields{Object: map[string]*Fields{
+			"aws_role": &Fields{Object: map[string]*Fields{
+				"allowed_domains": &Fields{IsList: true, List: nil},
+				"role_arn":        nil,
+			}},
 			"fetch": &Fields{Object: map[string]*Fields{
 				"audiences": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
 					"alg":      nil,

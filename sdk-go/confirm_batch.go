@@ -24,6 +24,9 @@ type confirmFetch struct {
 	id string
 	// path is the sandbox's plain read path.
 	path string
+	// plain: a fenced wait's own read of the sandbox (readsItself), always
+	// a plain GET.
+	plain bool
 	// deadline is the latest among the members' (zero: one has none), until
 	// the window closes; members counts the waits still waiting for the read,
 	// and gone is set (under the batcher's lock) when the last one leaves.
@@ -39,6 +42,9 @@ type confirmFetch struct {
 	dropped bool
 	chunk   *confirmChunk
 	done    chan struct{}
+	// batched: the window put the read in a batch-wait request (set when it
+	// closes, under the batcher's lock).
+	batched bool
 	// full: a plain GET answered (the window held only this read), which
 	// refreshes every field; else a batch-wait item.
 	full  bool
@@ -97,13 +103,13 @@ func (c *Client) confirmBatches() *confirmBatcher {
 // startConfirm registers a confirming read of the wait's sandbox, with the
 // wait as its first member, in its endpoint's collection window. The read is
 // the client's, not the wait's: it outlives the wait that started it while
-// another member waits for it.
-func (w *sandboxWait) startConfirm() *confirmFetch {
+// another member waits for it. plain: a fenced wait's own read (readsItself).
+func (w *sandboxWait) startConfirm(plain bool) *confirmFetch {
 	client := w.sandbox.client
 	batcher := client.confirmBatches()
 	fetch := &confirmFetch{
 		id: w.sandbox.id, path: w.path, deadlines: []time.Time{w.deadline}, members: 1,
-		done: make(chan struct{}), factor: 1,
+		done: make(chan struct{}), factor: 1, plain: plain,
 	}
 	endpoint := client.sandboxEndpoint(w.sandbox.id, w.region)
 	batcher.mu.Lock()
@@ -168,14 +174,70 @@ const (
 	// answerCut: the request ended on its own bound or cancellation with
 	// this wait still waiting: no read was had for it.
 	answerCut
+	// answerFrame: a frame the watch delivered meanwhile decided the wait
+	// (err is its outcome); it left the fetch.
+	answerFrame
+	// answerUnserved: the read was had, but it cannot decide this wait's
+	// fenced wake (servesWake): the wait reads the sandbox itself. err is the
+	// read's own failure, for the other members.
+	answerUnserved
 )
+
+// servesWake reports whether a finished read can decide a fenced wake: a
+// plain GET, or a batch-wait item that servesFencedWait (a failed request, or
+// an answer that omits the id, says nothing of a plain GET).
+func (fetch *confirmFetch) servesWake() bool {
+	return fetch.full || (fetch.err == nil && fetch.found && fetch.item.wake.servesFencedWait())
+}
 
 // awaitConfirm waits, as one member, for fetch: its outcome taken into this
 // wait's handle, or this wait's own end (it then leaves the fetch; last
-// reports whether it was the last member).
+// reports whether it was the last member). Each frame delivered on frames
+// meanwhile goes to onFrame (ok false: the watch ended), and one that decides
+// the wait ends it at once (answerFrame).
 func (w *sandboxWait) awaitConfirm(
 	ctx context.Context, fetch *confirmFetch,
+	frames <-chan stateObservation, onFrame func(event stateObservation, ok bool) (bool, error),
 ) (fresh stateObservation, answer confirmAnswer, last bool, err error) {
+	if answer, last, err = w.awaitFetch(ctx, fetch, frames, onFrame); answer != answerRead {
+		return stateObservation{}, answer, last, err
+	}
+	batcher := w.sandbox.client.confirmBatches()
+	// A close or a cancellation ready with the result wins over it, and so
+	// does a budget spent before the wait took it (the wait was slow to
+	// look): the read was not had for it.
+	if stopped := w.ended(ctx); stopped != nil {
+		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), stopped
+	}
+	if !w.deadline.IsZero() && waitRemaining(w.deadline) == 0 {
+		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), w.expiredAt(ctx, w.deadline)
+	}
+	if fetch.cut {
+		return stateObservation{}, answerCut, false, nil
+	}
+	switch {
+	case fetch.err != nil:
+		err = fetch.err
+	case !fetch.found:
+		err = newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")
+	}
+	if w.wake != nil && !fetch.servesWake() {
+		return stateObservation{}, answerUnserved, false, err
+	}
+	if err != nil {
+		return stateObservation{}, answerRead, false, err
+	}
+	fresh, err = w.takeConfirmRead(fetch)
+	return fresh, answerRead, false, err
+}
+
+// awaitFetch waits for fetch to finish (answerRead), for a frame onFrame
+// says decides the wait (answerFrame), or for this wait's own end
+// (answerEnded); on either of the last two the wait leaves the fetch.
+func (w *sandboxWait) awaitFetch(
+	ctx context.Context, fetch *confirmFetch,
+	frames <-chan stateObservation, onFrame func(event stateObservation, ok bool) (bool, error),
+) (confirmAnswer, bool, error) {
 	client := w.sandbox.client
 	batcher := client.confirmBatches()
 	var expired <-chan time.Time
@@ -184,37 +246,28 @@ func (w *sandboxWait) awaitConfirm(
 		defer timer.Stop()
 		expired = timer.C
 	}
-	select {
-	case <-fetch.done:
-		// A close or a cancellation ready with the result wins over it, and
-		// so does a budget spent before the wait took it (the wait was slow
-		// to look): the read was not had for it.
-		if stopped := w.ended(ctx); stopped != nil {
-			return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), stopped
+	for {
+		select {
+		case event, ok := <-frames:
+			if !ok {
+				frames = nil
+			}
+			if decided, err := onFrame(event, ok); decided {
+				return answerFrame, batcher.leave(fetch, w.deadline), err
+			}
+		case <-fetch.done:
+			return answerRead, false, nil
+		case <-ctx.Done():
+			return answerEnded, batcher.leave(fetch, w.deadline), transportError(ctx, ctx.Err())
+		case <-client.ctx.Done():
+			return answerEnded, batcher.leave(fetch, w.deadline), closedError()
+		case <-expired:
+			// The budget ran out before the read answered: it was not had. A
+			// budget that is the caller's context deadline is the caller's
+			// error.
+			return answerEnded, batcher.leave(fetch, w.deadline), w.expiredAt(ctx, w.deadline)
 		}
-		if !w.deadline.IsZero() && waitRemaining(w.deadline) == 0 {
-			return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), w.expiredAt(ctx, w.deadline)
-		}
-	case <-ctx.Done():
-		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), transportError(ctx, ctx.Err())
-	case <-client.ctx.Done():
-		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), closedError()
-	case <-expired:
-		// The budget ran out before the read answered: it was not had. A
-		// budget that is the caller's context deadline is the caller's error.
-		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), w.expiredAt(ctx, w.deadline)
 	}
-	switch {
-	case fetch.cut:
-		return stateObservation{}, answerCut, false, nil
-	case fetch.err != nil:
-		return stateObservation{}, answerRead, false, fetch.err
-	case !fetch.found:
-		missing := newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")
-		return stateObservation{}, answerRead, false, missing
-	}
-	fresh, err = w.takeConfirmRead(fetch)
-	return fresh, answerRead, false, err
 }
 
 // takeConfirmRead takes a finished confirming read's sandbox into the wait's
@@ -295,35 +348,65 @@ func (b *confirmBatcher) flush(client *Client, endpoint string) {
 	// One sandbox can have two reads in a window (a newer report's, while the
 	// older one's still has members), under two spellings: each sandbox is
 	// read once, as Python and TypeScript group a window's ids by identity.
-	groups := groupByIdentity(fetches)
-	if len(groups) == 1 {
-		// A lone sandbox keeps the plain GET, which refreshes every field.
-		ctx := b.bind(client, fetches)
-		b.mu.Unlock()
-		readConfirmSolo(ctx, client, fetches)
-		return
-	}
-	var chunks [][]*confirmFetch
-	var current []*confirmFetch
-	bytes, sandboxes := 0, 0
-	for _, group := range groups {
-		cost := idCost(group[0].id)
-		if sandboxes >= batchMaxIDs || (sandboxes > 0 && bytes+cost > batchMaxIDBytes) {
-			chunks, current, bytes, sandboxes = append(chunks, current), nil, 0, 0
-		}
-		current, bytes, sandboxes = append(current, group...), bytes+cost, sandboxes+1
-	}
-	chunks = append(chunks, current)
+	solo, batched := splitSolo(groupByIdentity(fetches))
+	chunks := chunkGroups(batched)
 	requests := make([]confirmRequest, 0, len(chunks))
 	for _, chunk := range chunks {
+		for _, fetch := range chunk {
+			fetch.batched = true
+		}
 		requests = append(requests, confirmRequest{ctx: b.bind(client, chunk), fetches: chunk})
+	}
+	soloRequests := make([]confirmRequest, 0, len(solo))
+	for _, group := range solo {
+		soloRequests = append(soloRequests, confirmRequest{ctx: b.bind(client, group), fetches: group})
 	}
 	b.mu.Unlock()
 	var group sync.WaitGroup
 	for _, request := range requests {
 		group.Go(func() { readConfirmChunk(request.ctx, client, endpoint, request.fetches) })
 	}
+	for _, request := range soloRequests {
+		group.Go(func() { readConfirmSolo(request.ctx, client, request.fetches) })
+	}
 	group.Wait()
+}
+
+// splitSolo separates the sandboxes read alone with the plain GET from those
+// batched. A sandbox with a fenced wait's own read is read alone: the wait
+// makes it because a batch-wait answer could not decide its wake. A lone
+// sandbox left to batch keeps the plain GET too, which refreshes every field.
+func splitSolo(groups [][]*confirmFetch) (solo, batched [][]*confirmFetch) {
+	for _, group := range groups {
+		if slices.ContainsFunc(group, func(fetch *confirmFetch) bool { return fetch.plain }) {
+			solo = append(solo, group)
+		} else {
+			batched = append(batched, group)
+		}
+	}
+	if len(batched) == 1 {
+		solo, batched = append(solo, batched[0]), nil
+	}
+	return solo, batched
+}
+
+// chunkGroups packs the batched sandboxes into batch-wait requests, within
+// the request's id count and size limits.
+func chunkGroups(batched [][]*confirmFetch) [][]*confirmFetch {
+	var chunks [][]*confirmFetch
+	var current []*confirmFetch
+	bytes, sandboxes := 0, 0
+	for _, group := range batched {
+		cost := idCost(group[0].id)
+		if sandboxes >= batchMaxIDs || (sandboxes > 0 && bytes+cost > batchMaxIDBytes) {
+			chunks, current, bytes, sandboxes = append(chunks, current), nil, 0, 0
+		}
+		current, bytes, sandboxes = append(current, group...), bytes+cost, sandboxes+1
+	}
+	if len(current) > 0 {
+		chunks = append(chunks, current)
+	}
+	return chunks
 }
 
 // bind gives a chunk its request context (entered with b.mu held): bounded by

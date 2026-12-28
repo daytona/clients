@@ -18,14 +18,14 @@ func terminalCreateCases() []createTestCase {
 		createTestCase{
 			name: "gpu", path: "/sandboxes/gpu",
 			call: func(ctx context.Context, client *Client, opts *CreateFromSnapshotOptions) (*Sandbox, error) {
-				return client.CreateGPU(ctx, "img_source", &CreateGPUOptions{Wait: opts.Wait})
+				return client.CreateGPU(ctx, "img_source", &CreateGPUOptions{Wait: opts.Wait, IdempotencyKey: opts.IdempotencyKey})
 			},
 		},
 		createTestCase{
 			name: "build", path: "/sandboxes",
 			call: func(ctx context.Context, client *Client, opts *CreateFromSnapshotOptions) (*Sandbox, error) {
 				return client.CreateFromBuild(ctx, NewImageBuilder("alpine"), &CreateFromBuildOptions{
-					CreateOptions: CreateOptions{Wait: opts.Wait},
+					CreateOptions: CreateOptions{Wait: opts.Wait, IdempotencyKey: opts.IdempotencyKey},
 				})
 			},
 		},

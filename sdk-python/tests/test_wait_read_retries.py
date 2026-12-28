@@ -182,8 +182,8 @@ def test_the_retry_hint_prefers_the_body_then_the_header() -> None:
     assert retry_after_seconds(error) == 4
     error = error_from_response(503, b"<html>busy</html>", content_type="text/html", retry_after="9")
     assert retry_after_seconds(error) == 9
-    # The public fields carry only what the body says.
-    assert error.retry_after_seconds is None and error.retry_after_ms is None
+    # A header-only hint also fills the public field, in whole seconds.
+    assert (error.retry_after_seconds, error.retry_after_ms) == (9, None)
     later = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=30), usegmt=True)
     error = error_from_response(503, b"", content_type=None, retry_after=later)
     assert 25 <= retry_after_seconds(error) <= 30

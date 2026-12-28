@@ -19,6 +19,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
+from daytona.v2._gen.api.models.sandbox_identity_aws_role import SandboxIdentityAwsRole
 from daytona.v2._gen.api.models.sandbox_identity_binding import SandboxIdentityBinding
 from daytona.v2._gen.api.models.sandbox_identity_fetch import SandboxIdentityFetch
 from typing import Optional, Set
@@ -37,13 +38,14 @@ class SandboxIdentity(BaseModel):
     A sandbox's identity bindings and fetch endpoint: the complete desired configuration and how far the sandbox has applied it.
     """ # noqa: E501
     applied_revision: Optional[StrictInt] = Field(default=None, description="Revision the sandbox has applied, or null before the first one.")
+    aws_role: Optional[SandboxIdentityAwsRole] = Field(default=None, description="The IAM role that signs the sandbox's AWS requests, or null when it has none.")
     desired_revision: StrictInt = Field(description="Revision of the desired state, shared with the sandbox secrets.")
     error: Optional[StrictStr] = Field(default=None, description="Failure detail when the desired state could not be applied.")
     fetch: Optional[SandboxIdentityFetch] = Field(default=None, description="The sandbox's identity token fetch endpoint, with defaults filled, or null when it has none.")
     identity_tokens: List[SandboxIdentityBinding] = Field(description="The sandbox's identity token bindings, with defaults filled.")
     status: Optional[StrictStr] = Field(default=None, description="Application status: `pending`, `applied` or `failed`; null before the first change.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["applied_revision", "desired_revision", "error", "fetch", "identity_tokens", "status"]
+    __properties: ClassVar[List[str]] = ["applied_revision", "aws_role", "desired_revision", "error", "fetch", "identity_tokens", "status"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -88,6 +90,9 @@ class SandboxIdentity(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of aws_role
+        if self.aws_role:
+            _dict['aws_role'] = self.aws_role.to_dict()
         # override the default output from pydantic by calling `to_dict()` of fetch
         if self.fetch:
             _dict['fetch'] = self.fetch.to_dict()
@@ -107,6 +112,11 @@ class SandboxIdentity(BaseModel):
         # and model_fields_set contains the field
         if self.applied_revision is None and "applied_revision" in self.model_fields_set:
             _dict['applied_revision'] = None
+
+        # set to None if aws_role (nullable) is None
+        # and model_fields_set contains the field
+        if self.aws_role is None and "aws_role" in self.model_fields_set:
+            _dict['aws_role'] = None
 
         # set to None if error (nullable) is None
         # and model_fields_set contains the field
@@ -136,6 +146,7 @@ class SandboxIdentity(BaseModel):
 
         _obj = cls.model_validate({
             **({"applied_revision": obj["applied_revision"]} if "applied_revision" in obj else {}),
+            **({"aws_role": SandboxIdentityAwsRole.from_dict(obj["aws_role"]) if obj["aws_role"] is not None else None} if "aws_role" in obj else {}),
             "desired_revision": obj.get("desired_revision"),
             **({"error": obj["error"]} if "error" in obj else {}),
             **({"fetch": SandboxIdentityFetch.from_dict(obj["fetch"]) if obj["fetch"] is not None else None} if "fetch" in obj else {}),

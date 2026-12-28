@@ -959,6 +959,7 @@ def test_contract_enums_normalize_unknown_image_retention_and_snapshot_kind() ->
 
 def _secret_list_item_payload(name: str) -> dict[str, object]:
     return {
+        "kind": "value",
         "allowed_domains": [],
         "name": name,
         "created_at": _DEFAULT_TIME,
@@ -968,6 +969,7 @@ def _secret_list_item_payload(name: str) -> dict[str, object]:
 
 def _secret_payload(name: str) -> dict[str, object]:
     return {
+        "kind": "value",
         "allowed_domains": [],
         "name": name,
         "created_at": _DEFAULT_TIME,

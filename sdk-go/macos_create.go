@@ -13,6 +13,9 @@ import (
 // CreateMacOS creates a macOS sandbox from an image name or ID. Image cannot be
 // blank or invalid UTF-8. Wait and uncertain-request errors behave as on Create. macOS CPU and
 // sizing minima are checked locally; reservation availability is decided by the API.
+// Queueing, CreateTimeout (default the organization's default queue timeout
+// when one is set, otherwise one day) and *QueueTimeoutError behave as on
+// Create.
 // Terminal states and a missing sandbox return *SandboxTerminalStateError and
 // the accepted handle, as on Create. Other read failures and a spent wait budget
 // return the handle with a nil error. Caller cancellation and deadline expiry remain errors.

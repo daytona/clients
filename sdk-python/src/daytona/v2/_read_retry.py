@@ -22,7 +22,7 @@ import math
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Awaitable, Callable, Final, Optional
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, WeakSet
 
 import anyio
 
@@ -32,9 +32,12 @@ from .errors import ClientTimeoutError, ConnectionError, DaytonaError
 READ_RETRY_MIN_DELAY_S: Final = 0.2
 READ_RETRY_MAX_DELAY_S: Final = 5.0
 
-# Retry-After header values of error responses, kept beside the error: the
-# public fields carry only what the body says.
+# Retry-After header values of error responses, kept beside the error. The
+# public ``retry_after_seconds`` carries the body's hint, else the header's in
+# whole seconds (``error_from_response``); errors whose field came from the
+# header are in ``_HEADER_FILLED``.
 _HEADER_HINTS: WeakKeyDictionary[DaytonaError, float] = WeakKeyDictionary()
+_HEADER_FILLED: WeakSet[DaytonaError] = WeakSet()
 
 
 def remember_retry_after(error: DaytonaError, header: Optional[str]) -> None:
@@ -72,6 +75,10 @@ def _hint(value: Optional[int], unit: float) -> Optional[float]:
 
 def retry_after_hint_seconds(error: DaytonaError) -> Optional[float]:
     """The body-first server hint, preserving zero and returning ``None`` if absent."""
+    header = _HEADER_HINTS.get(error)
+    if header is not None and error in _HEADER_FILLED:
+        # The public field was filled from the header: its exact value is the hint.
+        return header
     for hint in (_hint(error.retry_after_ms, 0.001), _hint(error.retry_after_seconds, 1.0)):
         if hint is not None:
             return hint
@@ -138,3 +145,8 @@ class ReadRetry:
             pause = min(pause, deadline - _clock.monotonic())
         if pause > 0:
             await self._sleep(pause)
+
+    async def sleep(self, seconds: float) -> None:
+        """A wait's own pause, which the client's close ends as it ends a
+        back-off (:class:`ClientClosedError`)."""
+        await self._sleep(seconds)

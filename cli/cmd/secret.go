@@ -231,7 +231,7 @@ func secretCreateReq(input secretSetInput) (gen.SetSecretRequest, error) {
 		return gen.SetSecretRequest{}, cerr.New(cerr.ExitUsage,
 			"--allowed-domain is required when creating a secret; use --allowed-domain '*' to allow any verified host")
 	}
-	req := gen.SetSecretRequest{Value: input.Value, AllowedDomains: &input.AllowedDomains}
+	req := gen.SetSecretRequest{Value: &input.Value, AllowedDomains: &input.AllowedDomains}
 	if input.DescriptionSet {
 		desc := input.Description
 		req.Description = &desc

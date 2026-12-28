@@ -164,5 +164,5 @@ func runtimeError(t *testing.T, result *mcp.CallToolResult, code string) string 
 }
 
 const runtimeCreated = `{"id":"sbx_fixture","name":"fixture","status":"pending","toolbox_proxy_url":"https://tools.example.test","wait_cap_seconds":0}`
-const runtimeAccepted = `{"id":"sbx_fixture","status":"pending"}`
+const runtimeAccepted = `{"id":"sbx_fixture","status":"pending","version":1,"start_pending":true}`
 const runtimeReservation = `{"id":"res_fixture","org_id":"00000000-0000-4000-8000-000000000001","project_id":"00000000-0000-4000-8000-000000000002","region_id":"earth","status":"active","origin":"explicit","auto_renew":false,"slots_used":0,"period_n":1,"period_seconds":86400,"renewal_pending":false,"created_at":"2026-01-01T00:00:00Z","resources_used":{"cores":0,"memory_mib":0,"disk_mib":0}}`

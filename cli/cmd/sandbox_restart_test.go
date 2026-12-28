@@ -28,8 +28,10 @@ func restartRead(status string) expectedRequest {
 	return expectedRequest{method: http.MethodGet, path: "/sandboxes/" + restartID, status: 200, response: sandboxDetailFixture(restartID, "linux", status), check: plainRead}
 }
 
+// restartAccepted is the answer of a server from before the version fence
+// (no version): the restart keeps its step rules.
 func restartAccepted() expectedRequest {
-	return expectedRequest{method: http.MethodPost, path: "/sandboxes/" + restartID + "/restart", status: 202, response: `{"status":"stopping","id":"` + restartID + `"}`}
+	return expectedRequest{method: http.MethodPost, path: "/sandboxes/" + restartID + "/restart", status: 202, response: `{"status":"stopping","id":"` + restartID + `"}`, skipResponseContract: true}
 }
 
 func TestSandboxRestart_waitsPastTheRunningItBeginsIn(t *testing.T) {
@@ -130,7 +132,7 @@ func TestSandboxRestart_refusalsExitWithConflict(t *testing.T) {
 // stays running throughout, and the wait ends once its toolbox answers again.
 
 func inPlaceAccepted() toolboxExpectedRequest {
-	return toolboxExpectedRequest{method: http.MethodPost, path: "/sandboxes/" + restartID + "/restart", status: 202, auth: true, response: `{"status":"running","id":"` + restartID + `"}`}
+	return toolboxExpectedRequest{method: http.MethodPost, path: "/sandboxes/" + restartID + "/restart", status: 202, auth: true, response: `{"status":"running","id":"` + restartID + `","version":4,"start_pending":false}`}
 }
 
 func inPlaceResolve() toolboxExpectedRequest {
@@ -154,6 +156,19 @@ func TestSandboxRestart_inPlaceWaitsUntilTheToolboxAnswers(t *testing.T) {
 		versionProbe(http.StatusBadGateway, "BAD_GATEWAY"),
 		versionProbe(http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"),
 		versionProbe(http.StatusOK, ""),
+		inPlaceResolve(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}
+
+func TestSandboxRestart_inPlaceRetriesATransientFinalRead(t *testing.T) {
+	stdout, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID}, []toolboxExpectedRequest{
+		inPlaceResolve(),
+		inPlaceAccepted(),
+		versionProbe(http.StatusOK, ""),
+		{method: http.MethodGet, path: "/sandboxes/" + restartID, status: http.StatusServiceUnavailable, auth: true,
+			response: `{"code":"SERVICE_UNAVAILABLE","message":"try again"}`},
 		inPlaceResolve(),
 	})
 	require.NoError(t, err)
@@ -196,6 +211,72 @@ func TestSandboxRestart_inPlaceRebootThatFailedIsAConflict(t *testing.T) {
 	}
 }
 
+// staleInPlaceRead is a read of the sandbox from before a reboot accepted at
+// version 4.
+func staleInPlaceRead() toolboxExpectedRequest {
+	stale := strings.Replace(toolboxSandboxDetailFixture(restartID, "linux", "booting"), `"status":"booting"`, `"status":"booting","version":2`, 1)
+	return toolboxExpectedRequest{method: http.MethodGet, path: "/sandboxes/" + restartID, status: 200, auth: true, response: stale}
+}
+
+func TestSandboxRestart_inPlaceReadFromBeforeTheFenceProbesAgain(t *testing.T) {
+	// Given a probe answered SANDBOX_NOT_RUNNING, a read from before the
+	// reboot, then a toolbox that answers.
+	stdout, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID}, []toolboxExpectedRequest{
+		inPlaceResolve(),
+		inPlaceAccepted(),
+		versionProbe(http.StatusConflict, "SANDBOX_NOT_RUNNING"),
+		staleInPlaceRead(),
+		versionProbe(http.StatusOK, ""),
+		inPlaceResolve(),
+	})
+	// Then the stale read decided nothing: the toolbox was probed again.
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}
+
+func TestSandboxRestart_inPlaceReadsFromBeforeTheFenceTimeOutWithTheProbeError(t *testing.T) {
+	// Given probes answered SANDBOX_NOT_RUNNING and reads from before the
+	// reboot until --timeout runs out.
+	expected := []toolboxExpectedRequest{inPlaceResolve(), inPlaceAccepted()}
+	for range 3 {
+		expected = append(expected, versionProbe(http.StatusConflict, "SANDBOX_NOT_RUNNING"), staleInPlaceRead())
+	}
+	// When
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID, "--timeout", "1200ms"}, expected)
+	// Then it times out with the probe's answer, not the stale status.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.NotContains(t, err.Error(), "reached booting")
+	var daemon *toolboxclient.DaemonError
+	require.ErrorAs(t, err, &daemon)
+	require.Equal(t, "SANDBOX_NOT_RUNNING", daemon.Code)
+}
+
+func TestSandboxRestart_inPlaceProbeThatHangsAfterAStaleReadTimesOutWithTheToolboxAnswer(t *testing.T) {
+	// Given a probe answered SANDBOX_NOT_RUNNING, a read from before the
+	// reboot, then a probe that hangs past --timeout.
+	hang := versionProbe(http.StatusOK, "")
+	hang.check = func(_ *testing.T, r *http.Request, _ []byte) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}
+	// When
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID, "--timeout", "2s"}, []toolboxExpectedRequest{
+		inPlaceResolve(),
+		inPlaceAccepted(),
+		versionProbe(http.StatusConflict, "SANDBOX_NOT_RUNNING"),
+		staleInPlaceRead(),
+		hang,
+	})
+	// Then the timeout names --timeout and carries the toolbox's answer.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "timed out after 2s waiting for the sandbox's toolbox to answer")
+	var daemon *toolboxclient.DaemonError
+	require.ErrorAs(t, err, &daemon)
+	require.Equal(t, "SANDBOX_NOT_RUNNING", daemon.Code)
+}
+
 func TestSandboxRestart_inPlaceStartFailedTheAPIStillRunsKeepsTheToolboxError(t *testing.T) {
 	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID}, []toolboxExpectedRequest{
 		inPlaceResolve(),
@@ -223,6 +304,25 @@ func TestSandboxRestart_inPlaceFinalReadIsBoundedByTheTimeout(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 	require.ErrorContains(t, err, "reading sandbox "+restartID+" after its restart")
+}
+
+func TestSandboxRestart_inPlaceFinalReadThatKeepsFailingTimesOutWithTheFailure(t *testing.T) {
+	// Given a rebooted toolbox that answers, and reads of the sandbox
+	// refused with 503, without a hint, until --timeout.
+	unavailable := toolboxExpectedRequest{method: http.MethodGet, path: "/sandboxes/" + restartID, status: http.StatusServiceUnavailable, auth: true,
+		response: `{"code":"SERVICE_UNAVAILABLE","message":"try again"}`}
+	// When
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID, "--timeout", "1500ms"}, []toolboxExpectedRequest{
+		inPlaceResolve(),
+		inPlaceAccepted(),
+		versionProbe(http.StatusOK, ""),
+		unavailable,
+		unavailable,
+	})
+	// Then it times out (exit 8) carrying the refusal.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "the last read failed")
+	require.ErrorContains(t, err, "503")
 }
 
 func TestSandboxRestart_anAnswerWithoutAStatusIsRefused(t *testing.T) {

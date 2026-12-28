@@ -81,7 +81,7 @@ from ._gen.toolbox import (
 from ._gen.toolbox import (
     TerminalSize as ToolboxTerminalSize,
 )
-from ._read_retry import remember_retry_after
+from ._read_retry import _HEADER_FILLED, _HEADER_HINTS, remember_retry_after
 from ._timestamps import parse_optional_timestamp, rfc3339_timestamp
 from ._timestamps import parse_timestamp as parse_wire_timestamp
 from .errors import DaytonaError, UnsupportedOperationError, create_error, redirect_error
@@ -375,6 +375,13 @@ def error_from_response(
     body says."""
     error = _error_from_response(status_code, body, content_type)
     remember_retry_after(error, retry_after)
+    hint = _HEADER_HINTS.get(error)
+    if hint is not None and error.retry_after_seconds is None and error.retry_after_ms is None:
+        # A header-only hint (the API's no-capacity 503) is the caller's to
+        # back off by too: whole seconds, rounded up. The waits keep reading
+        # the exact header value.
+        error.retry_after_seconds = math.ceil(hint)
+        _HEADER_FILLED.add(error)
     return error
 
 
@@ -1599,6 +1606,8 @@ MAX_BOUNDED_TIMEOUT_SECONDS = 2_147_483.647
 MAX_WIRE_WAIT_SECONDS: int = 2_147_483
 #: The contract's int32 ceiling (MiB sizes, ports).
 INT32_MAX: int = 2_147_483_647
+#: The contract's int64 ceiling (a sandbox's version).
+INT64_MAX: int = 2**63 - 1
 #: The largest integer both SDKs represent exactly (JavaScript's safe
 #: integers): an int64 the API accepts, and the largest millisecond value the
 #: SDKs put on the wire, so both SDKs refuse the same durations.
@@ -2934,6 +2943,8 @@ def parse_image(value: object) -> Image:
         deprecated=data.get("deprecated") is True,
         disk_mib=_optional_int(data.get("disk_mib")),
         last_build=_last_build(value, data),
+        build_started_at=parse_timestamp(data.get("build_started_at")),
+        queue_wait_seconds=_optional_int(data.get("queue_wait_seconds")),
     )
 
 
@@ -3061,7 +3072,7 @@ def mib_to_gib(mib: object) -> Optional[float]:
 
 
 def snapshot_state(image_status: str, dockerfile: bool = False) -> str:
-    if image_status == "pending":
+    if image_status in ("queued", "pending"):
         return "pending"
     if image_status == "building":
         return "building"

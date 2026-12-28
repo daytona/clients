@@ -5,10 +5,14 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
+	"net/url"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -233,4 +237,26 @@ func TestRetryCapacity_keepsFullReadinessBudget_whenFirstAttemptSucceeds(t *test
 		require.Equal(t, 1, calls)
 		require.Equal(t, 2*time.Second, remaining)
 	})
+}
+
+func TestTransientRead_aRefusedCertificateOrUnknownHostIsNotTransient(t *testing.T) {
+	noResponse := func(cause error) error {
+		return &url.Error{Op: "Get", URL: "https://api.example/sandboxes/sbx", Err: cause}
+	}
+	for name, cause := range map[string]error{
+		"unknown authority": x509.UnknownAuthorityError{},
+		"host name":         x509.HostnameError{Host: "api.example"},
+		"verification":      &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}},
+		"no such host":      &net.DNSError{Err: "no such host", Name: "api.example", IsNotFound: true},
+	} {
+		_, transient := TransientRead(noResponse(cause), time.Second)
+		require.False(t, transient, name)
+	}
+	for name, cause := range map[string]error{
+		"connection reset":    errors.New("connection reset by peer"),
+		"temporary dns error": &net.DNSError{Err: "server misbehaving", Name: "api.example", IsTemporary: true},
+	} {
+		_, transient := TransientRead(noResponse(cause), time.Second)
+		require.True(t, transient, name)
+	}
 }

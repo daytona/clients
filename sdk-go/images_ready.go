@@ -45,6 +45,9 @@ func (s *Images) Pull(ctx context.Context, ref string, opts *PullImageOptions) (
 
 // BuildAndWait builds an image and waits until ready, raising
 // ImageBuildFailedError with the image ID and recorded error on failure.
+// A build that waits for a builder is queued, then pending; when no builder
+// takes it within its CreateTimeout the server fails it, and the wait returns
+// ImageBuildTimeoutError with Reason "queue_timed_out".
 // An exhausted Timeout returns ImageBuildTimeoutError with the image ID (the
 // build keeps running); it matches ErrRequestTimeout. A suspended organization
 // (ErrOrgSuspended) or a project at its monthly budget (ErrProjectBudgetExceeded)
@@ -69,7 +72,7 @@ func (s *Images) BuildAndWait(ctx context.Context, builder *ImageBuilder, opts *
 		return image, nil
 	case ImageStatusFailed, ImageStatusError:
 		return s.ready(ctx, image, "image "+image.ID+" build failed")
-	case ImageStatusUnknown, ImageStatusPending, ImageStatusBuilding:
+	case ImageStatusUnknown, ImageStatusQueued, ImageStatusPending, ImageStatusBuilding:
 	}
 	waitCtx, cancel := artifactWaitContext(ctx, options.Timeout, buildTimeoutMessage)
 	defer cancel()
@@ -112,6 +115,9 @@ func (s *Images) readyWithCreateBudget(
 		case ImageStatusReady:
 			return image, nil
 		case ImageStatusFailed, ImageStatusError:
+			if image.Error == createQueueTimedOut {
+				return nil, imageQueueTimeoutError(image.ID, "")
+			}
 			message := image.Error
 			if message == "" {
 				message = failed
@@ -120,7 +126,7 @@ func (s *Images) readyWithCreateBudget(
 				SDKError: newSDKError(CodeImageBuildFailed, 409, message),
 				ImageID:  image.ID, BuildError: image.Error,
 			}
-		case ImageStatusUnknown, ImageStatusPending, ImageStatusBuilding:
+		case ImageStatusUnknown, ImageStatusQueued, ImageStatusPending, ImageStatusBuilding:
 		}
 		next, err := poll.next(ctx, image)
 		if err != nil {
@@ -166,7 +172,7 @@ func (p *imageReadyPoll) next(ctx context.Context, image *Image) (result *Image,
 	pollCtx, cancel = p.budget.pendingContext(ctx, next)
 	switch next.Status {
 	case ImageStatusReady, ImageStatusFailed, ImageStatusError:
-	case ImageStatusUnknown, ImageStatusPending, ImageStatusBuilding:
+	case ImageStatusUnknown, ImageStatusQueued, ImageStatusPending, ImageStatusBuilding:
 		if err = artifactPause(pollCtx, p.images.client, time.Second-time.Since(started)); err != nil {
 			return nil, artifactRetryError(pollCtx, err, p.retry.lastErr)
 		}

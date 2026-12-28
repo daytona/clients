@@ -66,8 +66,8 @@ func TestSandboxPause_linuxRouteAndWait(t *testing.T) {
 func TestSandboxResume_linuxRouteAndWait(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"sandbox", "resume", "11111111-1111-1111-1111-111111111111"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "paused")},
-		{method: http.MethodPost, path: "/sandboxes/11111111-1111-1111-1111-111111111111/resume", status: 202, response: `{"status":"pending","id":"11111111-1111-1111-1111-111111111111"}`},
-		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")},
+		{method: http.MethodPost, path: "/sandboxes/11111111-1111-1111-1111-111111111111/resume", status: 202, response: wakeAck("11111111-1111-1111-1111-111111111111")},
+		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=5000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")},
 	})
 	require.NoError(t, err)
 	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
@@ -152,7 +152,7 @@ func TestSandboxStart_macosRouteNoWait(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"sandbox", "start", "22222222-2222-2222-2222-222222222222", "--no-wait"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "stopped")},
 		macReservationsRead("region-b", "active"),
-		{method: http.MethodPost, path: "/sandboxes/22222222-2222-2222-2222-222222222222/start", status: 202, response: `{"status":"pending","id":"22222222-2222-2222-2222-222222222222"}`},
+		{method: http.MethodPost, path: "/sandboxes/22222222-2222-2222-2222-222222222222/start", status: 202, response: wakeAck("22222222-2222-2222-2222-222222222222")},
 		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "pending")},
 	})
 	require.NoError(t, err)
@@ -163,7 +163,7 @@ func TestSandboxStart_waitAllowsInitialStoppedRace(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"sandbox", "start", "11111111-1111-1111-1111-111111111111"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "macos", "stopped")},
 		macReservationsRead("region-b", "active"),
-		{method: http.MethodPost, path: "/sandboxes/11111111-1111-1111-1111-111111111111/start", status: 202, response: `{"status":"pending","id":"11111111-1111-1111-1111-111111111111"}`},
+		{method: http.MethodPost, path: "/sandboxes/11111111-1111-1111-1111-111111111111/start", status: 202, response: wakeAck("11111111-1111-1111-1111-111111111111")},
 		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "macos", "stopped")},
 		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "macos", "running"), check: func(t *testing.T, r *http.Request, _ []byte) {
 			// check runs on the handler goroutine: assert, never require.
@@ -176,9 +176,9 @@ func TestSandboxStart_waitAllowsInitialStoppedRace(t *testing.T) {
 }
 
 func TestSandboxWait_runningConflictsImmediatelyWhenSandboxStopped(t *testing.T) {
-	_, _, err := runCLI(t, []string{"sandbox", "wait", "22222222-2222-2222-2222-222222222222", "--for", "running", "--timeout", "1s"}, []expectedRequest{
+	_, _, err := runCLI(t, []string{"sandbox", "wait", "22222222-2222-2222-2222-222222222222", "--for", "running", "--timeout", "10s"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "stopped")},
-		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", query: "wait=running&timeout_ms=1000", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "stopped")},
+		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", query: "wait=running&timeout_ms=10000", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "stopped")},
 	})
 	require.Error(t, err)
 	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
@@ -422,7 +422,7 @@ func TestSandboxStart_macosRouteAndWait(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"sandbox", "start", id}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "stopped")},
 		macReservationsRead("region-b", "active"),
-		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
+		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: wakeAck(id)},
 		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(id, "macos", "running")},
 	})
 	require.NoError(t, err)
@@ -481,8 +481,8 @@ func TestSandboxResume_macosWaitsForRunning(t *testing.T) {
 	id := testMacSandboxID
 	stdout, _, err := runCLI(t, []string{"sandbox", "resume", id}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "paused")},
-		{method: http.MethodPost, path: "/sandboxes/" + id + "/resume", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
-		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(id, "macos", "running")},
+		{method: http.MethodPost, path: "/sandboxes/" + id + "/resume", status: 202, response: wakeAck(id)},
+		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=5000", status: 200, response: sandboxDetailFixture(id, "macos", "running")},
 	})
 	require.NoError(t, err)
 	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
@@ -493,8 +493,8 @@ func TestSandboxResume_macosConflictsWhenTheSandboxEndsStopped(t *testing.T) {
 	id := testMacSandboxID
 	_, _, err := runCLI(t, []string{"sandbox", "resume", id}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "paused")},
-		{method: http.MethodPost, path: "/sandboxes/" + id + "/resume", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
-		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(id, "macos", "stopped")},
+		{method: http.MethodPost, path: "/sandboxes/" + id + "/resume", status: 202, response: wakeAck(id)},
+		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=5000", status: 200, response: sandboxDetailFixture(id, "macos", "stopped")},
 	})
 	require.Error(t, err)
 	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
@@ -605,7 +605,7 @@ func TestSandboxStart_macosYesSkipsTheReservationRead(t *testing.T) {
 	id := testMacSandboxID
 	_, _, err := runCLI(t, []string{"sandbox", "start", id, "--no-wait", "--yes"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "stopped")},
-		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
+		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: wakeAck(id)},
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "pending")},
 	})
 	require.NoError(t, err)
@@ -615,7 +615,7 @@ func TestSandboxStart_linuxReadsNoReservations(t *testing.T) {
 	id := "11111111-1111-1111-1111-111111111111"
 	_, _, err := runCLI(t, []string{"sandbox", "start", id, "--no-wait"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "stopped")},
-		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
+		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: wakeAck(id)},
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "pending")},
 	})
 	require.NoError(t, err)
@@ -630,7 +630,7 @@ func TestSandboxStart_macosFindsALiveReservationOnALaterPage(t *testing.T) {
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "stopped")},
 		{method: http.MethodGet, path: "/reservations", query: "limit=200", status: 200, response: `{"reservations":[` + macReservationListItem(elsewhere, "page-2") + `],"next_cursor":"page-2"}`},
 		{method: http.MethodGet, path: "/reservations", query: "cursor=page-2&limit=200", status: 200, response: `{"reservations":[` + macReservationListItem(local, "page-3") + `]}`},
-		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
+		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: wakeAck(id)},
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "pending")},
 	})
 	require.NoError(t, err)
@@ -643,7 +643,7 @@ func TestSandboxStart_macosPendingReservationsAreLive(t *testing.T) {
 			_, _, err := runCLI(t, []string{"sandbox", "start", id, "--no-wait"}, []expectedRequest{
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "stopped")},
 				macReservationsRead("region-b", status),
-				{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
+				{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: wakeAck(id)},
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "pending")},
 			})
 			require.NoError(t, err)

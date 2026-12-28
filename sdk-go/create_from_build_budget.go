@@ -27,7 +27,7 @@ func (b *imageCreateBudget) ready(ctx context.Context, images *Images, initial *
 	switch initial.Status {
 	case ImageStatusReady, ImageStatusFailed, ImageStatusError:
 		image, err = images.ready(ctx, initial, "image "+imageID+" build failed")
-	case ImageStatusUnknown, ImageStatusPending, ImageStatusBuilding:
+	case ImageStatusUnknown, ImageStatusQueued, ImageStatusPending, ImageStatusBuilding:
 		waitCtx, cancel := artifactWaitContext(ctx, b.buildTimeout, buildTimeoutMessage)
 		defer cancel()
 		image, err = images.readyWithCreateBudget(waitCtx, initial, "image "+imageID+" build failed", b)
@@ -51,8 +51,9 @@ func (b *imageCreateBudget) pendingContext(ctx context.Context, image *Image) (c
 	if b == nil {
 		return ctx, func() {}
 	}
-	if b.pendingDeadlineLifted || image.Status != ImageStatusPending {
-		// A later pending report can lag the non-pending state already observed.
+	if b.pendingDeadlineLifted || (image.Status != ImageStatusQueued && image.Status != ImageStatusPending) {
+		// A later queued or pending report can lag the running state already
+		// observed.
 		b.pendingDeadlineLifted = true
 		return ctx, func() {}
 	}
@@ -75,6 +76,27 @@ func (b *imageCreateBudget) failure(imageID string, ready bool) *ImageBuildTimeo
 		SDKError: failure,
 		ImageID:  imageID,
 	}
+}
+
+// imageQueueTimeoutError reports a build the server failed because no
+// builder took it within its CreateTimeout; suffix ends the message.
+func imageQueueTimeoutError(imageID, suffix string) *ImageBuildTimeoutError {
+	message := "image build of " + imageID + " timed out waiting for a builder (" + createQueueTimedOut + ")" + suffix
+	return &ImageBuildTimeoutError{
+		SDKError: newSDKError(CodeRequestTimeout, 408, message),
+		ImageID:  imageID,
+		Reason:   createQueueTimedOut,
+	}
+}
+
+// createFromBuildError says that no sandbox was created when the build's
+// queue gave up.
+func createFromBuildError(err error) error {
+	var timeout *ImageBuildTimeoutError
+	if errors.As(err, &timeout) && timeout.Reason == createQueueTimedOut {
+		return imageQueueTimeoutError(timeout.ImageID, "; no sandbox was created")
+	}
+	return err
 }
 
 func imageCreateTimeoutError(ctx context.Context, err error) error {

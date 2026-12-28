@@ -956,7 +956,7 @@ func TestIgnoredFlagCombinationsAreRefused(t *testing.T) {
 // when a response carries one: every other field passes through.
 func TestSecretAndRegistryOutputNeverHoldsTheCredential(t *testing.T) {
 	t.Setenv("DAYTONA_TEST_SKIP_CONTRACT", "1")
-	secret := `{"name":"API_KEY","allowed_domains":["a.example"],"description":"R&D <ops>","created_at":"2026-11-08T00:00:00Z","updated_at":"2026-11-08T00:00:00Z","value":"s3cr3t-v4lue","Value":"s3cr3t-v4lue","future":1}`
+	secret := `{"name":"API_KEY","kind":"value","allowed_domains":["a.example"],"description":"R&D <ops>","created_at":"2026-11-08T00:00:00Z","updated_at":"2026-11-08T00:00:00Z","value":"s3cr3t-v4lue","Value":"s3cr3t-v4lue","future":1}`
 	registry := `{"host":"ghcr.io","kind":"basic","username":"me","description":"R&D <ops>","created_at":"2026-11-08T00:00:00Z","updated_at":"2026-11-08T00:00:00Z","password":"s3cr3t-v4lue","future":1}`
 	f := newFakeAPI(t)
 	reply := func(body string) http.HandlerFunc {

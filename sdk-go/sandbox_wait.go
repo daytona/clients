@@ -136,7 +136,7 @@ func (s *Sandbox) newWait(operation string, states []SandboxState) (*sandboxWait
 
 func (w *sandboxWait) run(ctx context.Context) error {
 	if err := w.check(ctx); err != nil {
-		return err
+		return w.wakeTimeout(err)
 	}
 	region := w.sandbox.Info().Region
 	if strings.EqualFold(strings.TrimSpace(region), "local") {
@@ -152,7 +152,7 @@ func (w *sandboxWait) run(ctx context.Context) error {
 	if stopped := w.ended(ctx); stopped != nil {
 		return stopped
 	}
-	return err
+	return w.wakeTimeout(err)
 }
 
 func waitReadDecisive(err error) bool {
@@ -194,7 +194,8 @@ func (w *sandboxWait) poll(ctx context.Context, retry *waitReadRetry) error {
 		if decided, outcomeErr := w.readOutcome(outcome); decided {
 			return outcomeErr
 		}
-		if err = w.pause(ctx, w.spacing.observe(observedState(outcome), time.Since(started))); err != nil {
+		pause := w.spacing.observeRead(observedState(outcome), w.wakeQueued(outcome), time.Since(started))
+		if err = w.pause(ctx, pause); err != nil {
 			return retry.finish(err)
 		}
 	}

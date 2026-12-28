@@ -14,6 +14,7 @@ import (
 	"github.com/daytona/clients/cli/internal/input"
 	"github.com/daytona/clients/cli/internal/workload"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 type sandboxCreateFlags struct {
@@ -101,7 +102,7 @@ func (sf createSurface) positionalArg() string {
 func newSandboxCreateCommand() *cobra.Command {
 	return newCreateSurfaceCommand(createSurface{
 		use: "create", short: "Create a sandbox from an image",
-		long: "Create a Linux sandbox from an image (POST /sandboxes). The SDK twin is create([image], …).\nWithout --image the sandbox boots the platform default image, where the deployment has one: otherwise the create fails with DEFAULT_IMAGE_NOT_CONFIGURED, so register an image first (daytona image create NAME --ref REGISTRY_REF) and pass --image.\nUse --persistent for stop/start, pause/resume and fork: disk survives stop/start; memory and processes survive pause/resume. Attached volumes prevent pause and fork, not persistent creation. Unless a per-create policy or project lifecycle default overrides it, the platform lifecycle pauses a persistent sandbox after 300s instead of deleting it.\nUse --kvm for nested virtualization (/dev/kvm inside the sandbox, for an Android emulator or a nested hypervisor); the organization needs kvm sandboxes enabled (otherwise 403 FEATURE_NOT_ENABLED), and a kvm sandbox cannot be persistent or have volumes, project secrets, a desktop or a network policy.\nExamples:\n  daytona sandbox create\n  daytona sandbox create --persistent\n  daytona sandbox create --kvm\n  daytona sandbox create --image py312 --name example-user --server-wait 60s --create-ttl 1h\n  daytona sandbox create --image py312 --lifecycle-timeout 2h --on-lifecycle-timeout delete",
+		long: "Create a Linux sandbox from an image (POST /sandboxes). The SDK twin is create([image], …).\nWithout --image the sandbox boots the platform default image, where the deployment has one: otherwise the create fails with DEFAULT_IMAGE_NOT_CONFIGURED, so register an image first (daytona image create NAME --ref REGISTRY_REF) and pass --image.\nUse --persistent for stop/start, pause/resume and fork: disk survives stop/start; memory and processes survive pause/resume. Attached volumes prevent pause and fork, not persistent creation. Unless a per-create policy or project lifecycle default overrides it, the platform lifecycle pauses a persistent sandbox after 300s instead of deleting it.\nUse --kvm for nested virtualization (/dev/kvm inside the sandbox, for an Android emulator or a nested hypervisor); the organization needs kvm sandboxes enabled (otherwise 403 FEATURE_NOT_ENABLED), and a kvm sandbox cannot be persistent or have volumes, project secrets, a desktop or a network policy.\nExamples:\n  daytona sandbox create\n  daytona sandbox create --persistent\n  daytona sandbox create --kvm\n  daytona sandbox create --image py312 --name example-user --server-wait 60s --create-timeout 1h\n  daytona sandbox create --image py312 --lifecycle-timeout 2h --on-lifecycle-timeout delete",
 		path: "/sandboxes", imageOptional: true, resources: true, burst: true, cpuConstraints: true, user: true, volumes: true, secrets: true, spot: true, kvm: true, networkPolicy: true,
 		decode: decodeAndCreate[gen.CreateSandboxRequest],
 		keys:   input.CheckKeysFor[gen.CreateSandboxRequest],
@@ -111,11 +112,35 @@ func newSandboxCreateCommand() *cobra.Command {
 func newSandboxCreateFromSnapshotCommand() *cobra.Command {
 	return newCreateSurfaceCommand(createSurface{
 		use: "create-from-snapshot <snapshot-name-or-snap_id>", short: "Create a sandbox from a snapshot",
-		long: "Create a Linux sandbox from a snapshot (POST /sandboxes/from-snapshot). The SDK twin is create_from_snapshot(snapshot, …).\nResources come from the snapshot; only name, labels, ports, lifecycle, server-wait and create-ttl apply.\nExample:\n  daytona sandbox create-from-snapshot after-setup --name resumed",
+		long: "Create a Linux sandbox from a snapshot (POST /sandboxes/from-snapshot). The SDK twin is create_from_snapshot(snapshot, …).\nResources come from the snapshot; only name, labels, ports, lifecycle, server-wait and create-timeout apply.\nExample:\n  daytona sandbox create-from-snapshot after-setup --name resumed",
 		path: "/sandboxes/from-snapshot", snapshot: true,
 		decode: decodeAndCreate[gen.CreateSandboxFromSnapshotRequest],
 		keys:   input.CheckKeysFor[gen.CreateSandboxFromSnapshotRequest],
 	})
+}
+
+// addCreateTimeoutFlag registers --create-timeout, sent as
+// create_timeout_seconds only when given, and its earlier name --create-ttl
+// (hidden) on the same value.
+func addCreateTimeoutFlag(f *pflag.FlagSet, target *secondsFlag, what string) {
+	target.keywords = map[string]int64{"max": -1}
+	usage := "how long " + what + " may take to be placed and reach running before the create ends failed (Go duration; max = the deployment's maximum); server default the organization's default queue timeout when one is set, otherwise one day. " +
+		"A short value (for example 30s) is the fail-fast opt-out: a create not placed in time fails with queue_timed_out (exit code 8)"
+	addSecondsFlag(f, target, "create-timeout", "", usage)
+	addSecondsFlag(f, target, "create-ttl", "", usage)
+	_ = f.MarkHidden("create-ttl")
+}
+
+// setCreateTimeout puts --create-timeout (or --create-ttl) into body.
+func setCreateTimeout(body input.Body, f *pflag.FlagSet, target secondsFlag) error {
+	timeout, ttl := f.Changed("create-timeout"), f.Changed("create-ttl")
+	if timeout && ttl {
+		return cerr.Usage("--create-ttl is the earlier name of --create-timeout; pass only one")
+	}
+	if timeout || ttl {
+		body.Set("create_timeout_seconds", target.seconds)
+	}
+	return nil
 }
 
 func decodeAndCreate[T any](cmd *cobra.Command, a *app.App, flags sandboxCreateFlags, body input.Body, headers http.Header) error {
@@ -232,8 +257,7 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	}
 	flags.wait.allowZero = true
 	addSecondsFlag(f, &flags.wait, "server-wait", "", "how long the server holds the create response for the sandbox to reach running (Go duration; 0s answers at once; server default 3s); the CLI still waits for running unless --no-wait")
-	flags.createTTL.keywords = map[string]int64{"max": -1}
-	addSecondsFlag(f, &flags.createTTL, "create-ttl", "", "deadline (Go duration) for the sandbox to reach running, queued or booting, before the server deletes it; max = the server's maximum (server default 1h)")
+	addCreateTimeoutFlag(f, &flags.createTTL, "the sandbox")
 	if sf.macos {
 		macosCreateFlags(f, flags)
 	} else if !sf.snapshot && !sf.gpu {

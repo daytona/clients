@@ -31,6 +31,8 @@ type Update struct {
 	Answered time.Time
 	// Version is the frame's version.
 	Version float64
+	// Wake is what the frame says about a pending start, resume or restart.
+	Wake Wake
 }
 
 // Connection includes the retry policy of a failed ticket mint or upgrade.
