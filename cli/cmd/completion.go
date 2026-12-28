@@ -46,6 +46,7 @@ var flagValueCompletions = []flagValueCompletion{
 	{paths: []string{"daytona sandbox create-gpu"}, flag: "on-lifecycle-timeout", values: []string{"delete"}},
 	{paths: []string{"daytona sandbox search"}, flag: "status", values: sandboxSearchStatus},
 	{paths: []string{"daytona sandbox search"}, flag: "class", values: []string{"linux", "macos", "gpu"}},
+	{paths: []string{"daytona region list"}, flag: "class", values: []string{"linux", "windows", "gpu", "macos"}},
 	{paths: []string{"daytona sandbox process list"}, flag: "state", values: []string{"running", "terminal", "all"}},
 	{paths: []string{"daytona sandbox process list"}, flag: "kind", values: []string{"exec", "pty", "code", "session"}},
 	{paths: []string{"daytona sandbox process logs"}, flag: "encoding", values: []string{"text", "base64"}},

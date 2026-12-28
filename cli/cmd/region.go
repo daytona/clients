@@ -16,6 +16,7 @@ import (
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/app"
+	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/output"
 	"github.com/spf13/cobra"
 )
@@ -40,12 +41,20 @@ func (r regionListRow) MarshalJSON() ([]byte, error) {
 
 func newRegionCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "region", Short: "Inspect regions", GroupID: GroupWorkload}
+	var class string
 	list := &cobra.Command{
 		Use:   "list",
 		Short: "List regions",
-		Long:  "List your regions, indenting each region under its parent.\nColumns are NAME, ID, PRICE MULTIPLIER and AVAILABLE.\nWhen the project or organization sets a default region, a create that names no region goes there and the table marks it (default); otherwise such a create is placed in a region that accepts automatic placement and no row is marked. JSON and YAML carry default_region_id (null when that region is not listed) and default_region_pinned (whether creates that name no region go to it).\nAVAILABLE says whether a create can name the region; a create can still fail for lack of capacity.\nPRICE MULTIPLIER is the region's rate relative to the base price. It needs a login with read:billing in the selected organization, and shows - otherwise (null in JSON and YAML).\nExample:\n  daytona region list",
+		Long:  "List your regions, indenting each region under its parent.\nColumns are NAME, ID, PRICE MULTIPLIER, AVAILABLE and CLASSES.\nWhen the project or organization sets a default region, a create that names no region goes there and the table marks it (default); otherwise such a create is placed in a region that accepts automatic placement and no row is marked. JSON and YAML carry default_region_id (null when that region is not listed) and default_region_pinned (whether creates that name no region go to it).\nAVAILABLE says whether a create can name the region; a create can still fail for lack of capacity.\nPRICE MULTIPLIER is the region's rate relative to the base price. It needs a login with read:billing in the selected organization, and shows - otherwise (null in JSON and YAML).\nCLASSES lists the sandbox classes (linux, windows, gpu, macos) a create naming the region can run, as configured, not as currently available; for a region that contains others, the classes of the regions inside it. It shows - when the region declares none.\n--class keeps the regions that can run that class, and the regions that declare no classes, which may run any.\nExamples:\n  daytona region list\n  daytona region list --class gpu",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			var wanted string
+			if cmd.Flags().Changed("class") {
+				wanted = strings.ToLower(strings.TrimSpace(class))
+				if wanted == "" {
+					return cerr.New(cerr.ExitUsage, "--class takes one sandbox class, such as gpu")
+				}
+			}
 			a := FromContext(cmd.Context())
 			client, _, err := a.WorkloadClient(cmd.Context(), pickProject(a))
 			if err != nil {
@@ -69,6 +78,9 @@ func newRegionCommand() *cobra.Command {
 			multipliers := regionMultipliers(cmd.Context(), a)
 			rows := make([]regionListRow, 0, len(page.Items))
 			for _, region := range page.Items {
+				if wanted != "" && !regionRunsClass(region.V, wanted) {
+					continue
+				}
 				rows = append(rows, regionListRow{Region: region.V, PriceMultiplier: multiplierFor(multipliers, region.V.Id), raw: region.JSON})
 			}
 			out := regionListOutput{List: wholeList(rows), DefaultRegionID: envelope.DefaultRegionID, DefaultRegionPinned: envelope.DefaultRegionPinned}
@@ -79,8 +91,33 @@ func newRegionCommand() *cobra.Command {
 			return a.Printer().TableOf(out, regionListTable(rows, marked))
 		},
 	}
+	list.Flags().StringVar(&class, "class", "", "only regions that can run this sandbox class, client-side (linux, windows, gpu, macos)")
+	flagPlaceholder(list.Flags(), "class", "CLASS")
 	cmd.AddCommand(list)
 	return cmd
+}
+
+// regionRunsClass reports whether a create naming region can run class. A
+// region that declares no classes is not filtered out: its classes are
+// unknown, not empty.
+func regionRunsClass(region gen.Region, class string) bool {
+	if region.Classes == nil {
+		return true
+	}
+	for _, declared := range *region.Classes {
+		if strings.EqualFold(strings.TrimSpace(declared), class) {
+			return true
+		}
+	}
+	return false
+}
+
+// regionClasses renders a region's declared classes, or - when it declares none.
+func regionClasses(region gen.Region) string {
+	if region.Classes == nil || len(*region.Classes) == 0 {
+		return "-"
+	}
+	return strings.Join(*region.Classes, ",")
 }
 
 // regionListOutput is the list envelope plus the catalog's default region
@@ -100,9 +137,9 @@ func regionListTable(items []regionListRow, defaultRegionID *string) output.Tabl
 		if defaultRegionID != nil && item.Id == *defaultRegionID {
 			name += " (default)"
 		}
-		table = append(table, []string{name, item.Id, formatMultiplier(item.PriceMultiplier), strconv.FormatBool(item.Available)})
+		table = append(table, []string{name, item.Id, formatMultiplier(item.PriceMultiplier), strconv.FormatBool(item.Available), regionClasses(item.Region)})
 	}
-	return output.Table{Headers: []string{"NAME", "ID", "PRICE MULTIPLIER", "AVAILABLE"}, Rows: table}
+	return output.Table{Headers: []string{"NAME", "ID", "PRICE MULTIPLIER", "AVAILABLE", "CLASSES"}, Rows: table}
 }
 
 // regionMultiplierTimeout bounds the optional multiplier lookup, so a slow

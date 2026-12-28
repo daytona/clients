@@ -540,11 +540,11 @@ func TestRegionListRendersTheTreeInAPIOrder(t *testing.T) {
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
 	require.Len(t, lines, 5)
-	require.Equal(t, []string{"NAME", "ID", "PRICE", "MULTIPLIER", "AVAILABLE"}, strings.Fields(lines[0]))
+	require.Equal(t, []string{"NAME", "ID", "PRICE", "MULTIPLIER", "AVAILABLE", "CLASSES"}, strings.Fields(lines[0]))
 	// A static credential cannot read the billing route: the column is "-".
-	require.Equal(t, []string{"Earth", "earth", "-", "true"}, strings.Fields(lines[1]))
-	require.Equal(t, []string{"Group-B", "group-b", "-", "false"}, strings.Fields(lines[3]))
-	require.Equal(t, []string{"Region-B", "region-b", "-", "true"}, strings.Fields(lines[4]))
+	require.Equal(t, []string{"Earth", "earth", "-", "true", "-"}, strings.Fields(lines[1]))
+	require.Equal(t, []string{"Group-B", "group-b", "-", "false", "-"}, strings.Fields(lines[3]))
+	require.Equal(t, []string{"Region-B", "region-b", "-", "true", "-"}, strings.Fields(lines[4]))
 	// Each name is indented two spaces per region it is inside.
 	for i, indent := range []string{"Earth", "  Group-A", "    Group-B", "      Region-B"} {
 		require.True(t, strings.HasPrefix(lines[i+1], indent+" "), "row %d: %q", i+1, lines[i+1])
@@ -579,9 +579,9 @@ func TestRegionListShowsPriceMultipliersUnderALogin(t *testing.T) {
 		require.Equal(t, 0, code, errb)
 		lines := strings.Split(strings.TrimSpace(out), "\n")
 		require.Len(t, lines, 4)
-		require.Equal(t, []string{"Earth", "earth", "1.0", "true"}, strings.Fields(lines[1]))
-		require.Equal(t, []string{"Group-A", "group-a", "1.0", "true"}, strings.Fields(lines[2]))
-		require.Equal(t, []string{"Region-B", "region-b", "1.15", "true"}, strings.Fields(lines[3]))
+		require.Equal(t, []string{"Earth", "earth", "1.0", "true", "-"}, strings.Fields(lines[1]))
+		require.Equal(t, []string{"Group-A", "group-a", "1.0", "true", "-"}, strings.Fields(lines[2]))
+		require.Equal(t, []string{"Region-B", "region-b", "1.15", "true", "-"}, strings.Fields(lines[3]))
 	})
 
 	t.Run("json", func(t *testing.T) {
@@ -624,7 +624,7 @@ func TestRegionListShowsPriceMultipliersUnderALogin(t *testing.T) {
 
 		require.Equal(t, 0, code, errb)
 		lines := strings.Split(strings.TrimSpace(out), "\n")
-		require.Equal(t, []string{"Region-B", "region-b", "-", "true"}, strings.Fields(lines[3]))
+		require.Equal(t, []string{"Region-B", "region-b", "-", "true", "-"}, strings.Fields(lines[3]))
 
 		// Structured output carries null, not "-".
 		out, errb, code = run(t, d, nil, "region", "list", "-o", "json")
@@ -655,7 +655,7 @@ func TestRegionListShowsPriceMultipliersUnderALogin(t *testing.T) {
 		require.Equal(t, 0, code, errb)
 		require.Less(t, time.Since(started), 5*time.Second, "the lookup is bounded by regionMultiplierTimeout")
 		lines := strings.Split(strings.TrimSpace(out), "\n")
-		require.Equal(t, []string{"Region-B", "region-b", "-", "true"}, strings.Fields(lines[3]))
+		require.Equal(t, []string{"Region-B", "region-b", "-", "true", "-"}, strings.Fields(lines[3]))
 	})
 }
 

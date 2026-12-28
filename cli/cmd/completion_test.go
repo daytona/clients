@@ -188,6 +188,9 @@ func TestCompletionValuesFollowTheContractEnums(t *testing.T) {
 	}{
 		{"daytona sandbox search", "status", api["SandboxStatus"]},
 		{"daytona sandbox search", "class", api["SandboxClass"]},
+		// The region classes vocabulary is the contract's SandboxClass plus
+		// windows, which Region.classes documents.
+		{"daytona region list", "class", append(slices.Clone(api["SandboxClass"]), "windows")},
 		{"daytona registry set", "kind", api["RegistryKind"]},
 		{"daytona volume create", "type", api["VolumeType"]},
 		{"daytona sandbox process list", "kind", toolbox["Kind"]},
