@@ -37,7 +37,7 @@ type Snapshot struct {
 	Bytes *int64
 	// MemoryBytes is the saved memory size, or nil when unreported.
 	MemoryBytes *int64
-	// DiskBytes is the measured disk data of a full snapshot in bytes, or nil when unreported.
+	// DiskBytes is the measured disk data of the snapshot in bytes, or nil when unreported.
 	DiskBytes *int64
 	// SandboxID identifies the captured sandbox, when reported.
 	SandboxID string

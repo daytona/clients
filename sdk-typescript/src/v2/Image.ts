@@ -172,7 +172,7 @@ export class Snapshot {
   public readonly updatedAt: string
   public readonly bytes?: number
   public readonly memoryBytes?: number
-  /** Measured disk data of a full snapshot, in bytes, when reported. */
+  /** Measured disk data of the snapshot, in bytes, when reported. */
   public readonly diskBytes?: number
   public readonly sandboxId?: string
 

@@ -1382,7 +1382,7 @@ class Snapshot:
     bytes: Optional[int] = None
     memory_bytes: Optional[int] = None
     sandbox_id: Optional[str] = None
-    #: Measured disk data of a full snapshot, in bytes, when reported.
+    #: Measured disk data of the snapshot, in bytes, when reported.
     disk_bytes: Optional[int] = None
 
 
