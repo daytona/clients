@@ -24,13 +24,18 @@ const ABSENT = { region_id: undefined, region_ids: undefined }
 // A null reads as an absent field, as in Python and Go.
 const NULL = { region_id: null, region_ids: null } as unknown as typeof ABSENT
 
+/** What a JSON response decodes to: an undefined field is not there at all. */
+function decoded<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
 interface Sent { readonly path?: string; readonly body: Record<string, unknown> }
 
 /** An API that reuses every build context and records what it is sent. */
 function buildApi(): { readonly http: AxiosInstance; readonly images: ImagesService; readonly sent: Sent[] } {
   const sent: Sent[] = []
   const http = axios.create({ adapter: async (config) => {
-    let data: unknown = imageWire({ id: 'img', ...ABSENT })
+    let data: unknown = decoded(imageWire({ id: 'img', ...ABSENT }))
     if (config.method === 'post') {
       const body = JSON.parse(String(config.data)) as Record<string, unknown>
       sent.push({ path: config.url, body })
@@ -60,7 +65,7 @@ afterEach(() => jest.restoreAllMocks())
 describe('image and snapshot regions', () => {
   it.each([['absent', ABSENT], ['null', NULL]])('reads details and lists whose regions are %s', async (_label, regions) => {
     // Given an API that no longer returns the region fields.
-    const image = imageWire(regions), snapshot = snapshotWire(regions)
+    const image = decoded(imageWire(regions)), snapshot = decoded(snapshotWire(regions))
     // When reading details and lists.
     const found = [
       await new ImagesService(INTERNAL, artifactApi(image).http).get('img-one'),

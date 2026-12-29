@@ -37,8 +37,9 @@ type BuildImageOptions struct {
 	// WaitForever requests the server maximum; otherwise use positive whole seconds.
 	// Named images cannot combine Name and IdleExpiry.
 	IdleExpiry time.Duration
-	// Region is the region the build or import runs in. Naming a region other
-	// than BuilderSandbox.Region returns ErrBadRequest before any request.
+	// Region is the region the build or import runs in, under the option's older
+	// name. If BuilderSandbox.Region is set too, a different region returns
+	// ErrBadRequest before any request.
 	//
 	// Deprecated: use BuilderSandbox.
 	Region string

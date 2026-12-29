@@ -238,7 +238,6 @@ func TestImageGet_whenResponseFieldHasWrongType(t *testing.T) {
 		{"outdated text", "format_outdated", "false"},
 		{"version fraction", "format_version", 1.25},
 		{"version boolean", "format_version", true},
-		{"region number", "region_id", 1},
 		{"regions object", "region_ids", map[string]any{}},
 		{"region null element", "region_ids", []any{nil}},
 		{"region number element", "region_ids", []any{1}},

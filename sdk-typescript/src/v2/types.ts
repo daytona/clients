@@ -939,7 +939,7 @@ export interface BuildImageOptions {
   readonly idleExpirySeconds?: number
   /**
    * The region the build or import runs in, under the option's older name.
-   * Naming a region other than `builderSandbox.region` throws a
+   * If `builderSandbox.region` is set too, a different region throws a
    * `BadRequestError` before any request.
    * @deprecated Use `builderSandbox: { region }`.
    */
