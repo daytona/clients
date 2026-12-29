@@ -61,13 +61,13 @@ func parseMacModel(raw JSONValue) (MacModel, error) {
 	return model, err
 }
 
-func macPeriod(object jsonObject) (time.Duration, error) {
-	seconds, err := integerField(object, "period_seconds", true)
+func requiredSecondsField(object jsonObject, name string) (time.Duration, error) {
+	seconds, err := integerField(object, name, true)
 	if err != nil {
 		return 0, err
 	}
 	if seconds > math.MaxInt64/int64(time.Second) || seconds < math.MinInt64/int64(time.Second) {
-		return 0, badRequest("response field period_seconds overflows time.Duration")
+		return 0, badRequest("response field " + name + " overflows time.Duration")
 	}
 	return time.Duration(seconds) * time.Second, nil
 }
@@ -90,7 +90,7 @@ func parseMacPrice(raw JSONValue) (*MacPrice, error) {
 	if err != nil {
 		return nil, err
 	}
-	price.Period, err = macPeriod(object)
+	price.Period, err = requiredSecondsField(object, "period_seconds")
 	if err != nil {
 		return nil, err
 	}
@@ -161,6 +161,10 @@ func parseMacCatalogRegion(raw JSONValue) (MacCatalogRegion, error) {
 		return region, err
 	}
 	region.DefaultModel, err = field[string](object, "default_model", true)
+	if err != nil {
+		return region, err
+	}
+	region.Included, err = field[*bool](object, "included", false)
 	if err != nil {
 		return region, err
 	}

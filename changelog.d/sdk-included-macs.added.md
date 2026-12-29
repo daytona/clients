@@ -1,0 +1,1 @@
+**Included Macs in the SDKs** — Python, TypeScript and Go now report whether a project's region includes Macs. Sandbox details can show the runner build, base image digest, last reported boot step and outcome, and how long a paused sandbox keeps its memory.

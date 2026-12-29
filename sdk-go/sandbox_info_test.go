@@ -54,6 +54,85 @@ func TestGet_whenMetadataIncludesFutureValues(t *testing.T) {
 	require.Equal(t, 30*time.Second, *original.LifecyclePolicy.Timeout)
 }
 
+func TestSandboxInfoMacDevelopment(t *testing.T) {
+	first := sandboxFixture("sbx")
+	first["class"], first["status"] = "macos", "paused"
+	first["mac_development"] = map[string]any{
+		"pause_limit_seconds": 900, "pause_deadline_at": "2026-01-01T12:00:00Z",
+		"runner_build": "build-1", "base_digest": "digest-1",
+		"boot_step": "future-step", "boot_outcome": "future-result", "future_field": true,
+	}
+	next := sandboxFixture("sbx")
+	next["class"], next["status"] = "macos", "starting"
+	next["mac_development"] = map[string]any{"pause_limit_seconds": 600}
+	without := sandboxFixture("sbx")
+	without["class"] = "macos"
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/sbx": sequence(jsonHandler(t, first), jsonHandler(t, next), jsonHandler(t, without)),
+	})
+	sandbox, err := newTestClient(t, fake.Server).Get(t.Context(), "sbx", nil)
+	require.NoError(t, err)
+	attempt := sandbox.Info().MacDevelopment
+	require.Equal(t, &MacDevelopment{
+		PauseLimit: 15 * time.Minute, PauseDeadlineAt: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
+		RunnerBuild: "build-1", BaseDigest: "digest-1", BootStep: "future-step", BootOutcome: "future-result",
+	}, attempt)
+	attempt.BootStep = "changed"
+	require.Equal(t, "future-step", sandbox.Info().MacDevelopment.BootStep)
+
+	require.NoError(t, sandbox.Refresh(t.Context()))
+	require.Equal(t, &MacDevelopment{PauseLimit: 10 * time.Minute}, sandbox.Info().MacDevelopment)
+	require.NoError(t, sandbox.Refresh(t.Context()))
+	require.Nil(t, sandbox.Info().MacDevelopment)
+}
+
+func TestListMacDevelopmentRequiresDetail(t *testing.T) {
+	item := sandboxFixture("sbx")
+	item["class"] = "macos"
+	detail := sandboxFixture("sbx")
+	detail["class"] = "macos"
+	detail["mac_development"] = map[string]any{"pause_limit_seconds": 600}
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/search": jsonHandler(t, map[string]any{
+			"sandboxes": []any{item}, "total": 1, "total_relation": "eq",
+		}),
+		"GET /sandboxes/sbx": jsonHandler(t, detail),
+	})
+	page, err := newTestClient(t, fake.Server).List(t.Context(), nil)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	sandbox := page.Items[0]
+	require.Nil(t, sandbox.Info().MacDevelopment)
+	require.Len(t, fake.requests(), 1)
+	require.NoError(t, sandbox.Refresh(t.Context()))
+	require.Equal(t, &MacDevelopment{PauseLimit: 10 * time.Minute}, sandbox.Info().MacDevelopment)
+}
+
+func TestWaitMacDevelopmentUsesWholeAttempts(t *testing.T) {
+	for _, name := range []string{"omitted", "replaced"} {
+		t.Run(name, func(t *testing.T) {
+			starting := sandboxFixture("sbx")
+			starting["class"], starting["status"] = "macos", "starting"
+			starting["mac_development"] = map[string]any{"pause_limit_seconds": 900, "boot_step": "guest_ip"}
+			item := sandboxFixture("sbx")
+			item["class"] = "macos"
+			want := &MacDevelopment{PauseLimit: 15 * time.Minute, BootStep: "guest_ip"}
+			if name == "replaced" {
+				item["mac_development"] = map[string]any{"pause_limit_seconds": 600}
+				want = &MacDevelopment{PauseLimit: 10 * time.Minute}
+			}
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/sbx":        jsonHandler(t, starting),
+				"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{item}}),
+			})
+			sandbox, err := newTestClient(t, fake.Server).Get(t.Context(), "sbx", nil)
+			require.NoError(t, err)
+			require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second}))
+			require.Equal(t, want, sandbox.Info().MacDevelopment)
+		})
+	}
+}
+
 func TestGet_whenRequiredResponseFieldIsMissing(t *testing.T) {
 	for _, field := range []string{"id", "class", "name", "status", "cpu", "cores_max", "memory_mib", "disk_mib", "port_map", "region_id"} {
 		t.Run(field, func(t *testing.T) {
@@ -86,6 +165,10 @@ func TestGet_whenResponseFieldsAreMalformed(t *testing.T) {
 		{"labels", []string{}},
 		{"image", map[string]any{"id": 4}},
 		{"spot", "true"},
+		{"mac_development", map[string]any{}},
+		{"mac_development", map[string]any{"pause_limit_seconds": int64(9223372037)}},
+		{"mac_development", map[string]any{"pause_limit_seconds": 900, "pause_deadline_at": "not-a-time"}},
+		{"mac_development", map[string]any{"pause_limit_seconds": 900, "boot_step": false}},
 		{"created_at", "2026-02-30T00:00:00Z"},
 		{"updated_at", "0000-01-01T00:00:00Z"},
 		{"spot_evicted_at", "2026-01-01T00:00:00+24:00"},

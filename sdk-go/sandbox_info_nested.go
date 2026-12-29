@@ -64,8 +64,44 @@ func sandboxOptionalFields(object jsonObject, info *SandboxInfo) error {
 	if err != nil {
 		return err
 	}
+	info.MacDevelopment, err = parseMacDevelopment(object["mac_development"])
+	if err != nil {
+		return err
+	}
 	info.PortMap, err = parsePorts(object)
 	return err
+}
+
+func parseMacDevelopment(raw json.RawMessage) (*MacDevelopment, error) {
+	if !present(raw) {
+		return nil, nil //nolint:nilnil // Only included macOS sandbox details report development attempts.
+	}
+	object, err := parseObject(raw, "mac_development")
+	if err != nil {
+		return nil, err
+	}
+	attempt := &MacDevelopment{}
+	attempt.PauseLimit, err = requiredSecondsField(object, "pause_limit_seconds")
+	if err != nil {
+		return nil, err
+	}
+	attempt.PauseDeadlineAt, err = timestampField(object, "pause_deadline_at")
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range []struct {
+		name   string
+		target *string
+	}{
+		{"runner_build", &attempt.RunnerBuild}, {"base_digest", &attempt.BaseDigest},
+		{"boot_step", &attempt.BootStep}, {"boot_outcome", &attempt.BootOutcome},
+	} {
+		*entry.target, err = field[string](object, entry.name, false)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return attempt, nil
 }
 
 func parseArtifact(raw json.RawMessage) (*ImageRef, error) {

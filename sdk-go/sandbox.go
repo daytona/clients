@@ -231,6 +231,7 @@ func cloneSandboxInfo(info SandboxInfo) SandboxInfo {
 	out.KVM = clonePointer(info.KVM)
 	out.Spot = clonePointer(info.Spot)
 	out.Desktop = clonePointer(info.Desktop)
+	out.MacDevelopment = clonePointer(info.MacDevelopment)
 	out.GPUCount = clonePointer(info.GPUCount)
 	out.Resources.CPUMax = clonePointer(info.Resources.CPUMax)
 	out.Resources.MemoryMaxGiB = clonePointer(info.Resources.MemoryMaxGiB)

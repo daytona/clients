@@ -197,6 +197,7 @@ func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
 	})
 	take("image_build_id", func() { out.ImageBuildID, out.jsonKnown.imageBuildID = fresh.ImageBuildID, true })
 	take("mac_boot_mode", func() { out.MacBootMode = fresh.MacBootMode })
+	take("mac_development", func() { out.MacDevelopment = clonePointer(fresh.MacDevelopment) })
 	take("ssh_gateway_host", func() { out.SSHGatewayHost = fresh.SSHGatewayHost })
 	take("ssh_gateway_port", func() { out.SSHGatewayPort = fresh.SSHGatewayPort })
 	take("image", func() { out.Image = clonePointer(fresh.Image) })

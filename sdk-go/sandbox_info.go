@@ -36,6 +36,10 @@ type SandboxInfo struct {
 	Region string
 	// MacBootMode is an open server-defined macOS boot mode.
 	MacBootMode MacBootMode
+	// MacDevelopment is the last reported development attempt for a project
+	// with included Macs. List and Search may omit it. Call Refresh for the
+	// latest detail; a detail without it clears the previous attempt.
+	MacDevelopment *MacDevelopment
 	// Persistent reports disk persistence; nil means not reported.
 	Persistent *bool
 	// KVM reports whether the sandbox was created with nested
@@ -235,6 +239,24 @@ const (
 	// LifecycleActionDelete deletes the sandbox.
 	LifecycleActionDelete LifecycleAction = "delete"
 )
+
+// MacDevelopment describes one macOS development attempt. Empty build and
+// boot fields mean the server has not reported them.
+type MacDevelopment struct {
+	// PauseLimit is how long a paused sandbox can retain its memory.
+	PauseLimit time.Duration
+	// PauseDeadlineAt is when the paused sandbox stops and releases memory,
+	// keeping its disk. Zero means no deadline was reported.
+	PauseDeadlineAt time.Time
+	// RunnerBuild identifies the runner build that claimed this attempt.
+	RunnerBuild string
+	// BaseDigest identifies the base image selected for this attempt.
+	BaseDigest string
+	// BootStep is the last verified boot step, such as "guest_ip".
+	BootStep string
+	// BootOutcome is the progress or result of that step, such as "timeout".
+	BootOutcome string
+}
 
 // MacBootMode is an open server-defined macOS boot mode.
 type MacBootMode string

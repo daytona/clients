@@ -100,6 +100,33 @@ func TestMacModelsCatalog(t *testing.T) {
 	}
 }
 
+func TestMacModelsCatalogProjectInclusion(t *testing.T) {
+	fixture := map[string]any{"regions": []any{
+		map[string]any{"id": "region-a", "default_model": "m4", "models": []any{}, "included": true},
+		map[string]any{"id": "region-b", "default_model": "m4", "models": []any{}, "included": false},
+		map[string]any{"id": "region-c", "default_model": "m4", "models": []any{}},
+	}}
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /mac-catalog": jsonHandler(t, fixture)})
+	catalog, err := newTestClient(t, fake.Server).MacModels().Catalog(t.Context(), nil)
+	require.NoError(t, err)
+	require.Len(t, catalog.Regions, 3)
+	require.NotNil(t, catalog.Regions[0].Included)
+	require.True(t, *catalog.Regions[0].Included)
+	require.NotNil(t, catalog.Regions[1].Included)
+	require.False(t, *catalog.Regions[1].Included)
+	require.Nil(t, catalog.Regions[2].Included)
+}
+
+func TestMacModelsCatalogRejectsInvalidInclusion(t *testing.T) {
+	fixture := map[string]any{"regions": []any{
+		map[string]any{"id": "region-a", "default_model": "m4", "models": []any{}, "included": "false"},
+	}}
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /mac-catalog": jsonHandler(t, fixture)})
+	_, err := newTestClient(t, fake.Server).MacModels().Catalog(t.Context(), nil)
+	require.ErrorIs(t, err, ErrBadRequest)
+	require.ErrorContains(t, err, "included")
+}
+
 func TestMacModelsNullableDefaultSize(t *testing.T) {
 	// Given
 	fixture := macModelFixture()

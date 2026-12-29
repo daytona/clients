@@ -77,6 +77,10 @@ type MacCatalogRegion struct {
 	ID string
 	// DefaultModel is the region's default model slug.
 	DefaultModel string
+	// Included is true when this project can use Macs without a reservation.
+	// False means select a non-default project in this organization. Nil
+	// means the API did not report inclusion, as for rental regions.
+	Included *bool
 	// MaxReservationPeriods is the most periods one request can buy or add.
 	// Zero means the API did not report a limit.
 	MaxReservationPeriods int64

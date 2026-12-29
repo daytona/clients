@@ -29,7 +29,7 @@ func parseReservation(raw JSONValue) (*MacReservation, error) {
 	if parseErr := parseReservationScalars(object, reservation); parseErr != nil {
 		return nil, parseErr
 	}
-	reservation.Period, err = macPeriod(object)
+	reservation.Period, err = requiredSecondsField(object, "period_seconds")
 	if err != nil {
 		return nil, err
 	}
