@@ -4,12 +4,15 @@
 package cmd
 
 import (
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/daytona/clients/cli/internal/cerr"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,6 +26,110 @@ func macPurchaseCommands() [][]string {
 		{"reservation", "create", "--region", "region-a"},
 		{"reservation", "create", "--region", "region-a", "--count", "2"},
 	}
+}
+
+// Only automatic creates may read the catalog before confirmation.
+func requireMacConsentReads(t *testing.T, args []string, requests []recorded) {
+	t.Helper()
+	if args[0] == "sandbox" && !slices.Contains(args, "new") {
+		require.Equal(t, []recorded{{Method: http.MethodGet, Path: "/mac-catalog", Auth: "Bearer k"}}, requests)
+	} else {
+		require.Empty(t, requests)
+	}
+}
+
+func macStartCatalog(response string) expectedRequest {
+	return expectedRequest{method: http.MethodGet, path: "/mac-catalog", query: "region_ids=region-b", status: 200, response: response}
+}
+
+const includedMacB = `{"id":"region-b","included":true,"default_model":"m4-10c-16g","models":[]}`
+const includedMacA = `{"id":"region-a","included":true,"default_model":"m4-10c-16g","models":[]}`
+
+func TestMacPurchase_includedCreatePinsRegionAndProject(t *testing.T) {
+	dir := cfgDir(t)
+	f := macPurchaseAPI(t)
+	f.handle(http.MethodGet, "/mac-catalog", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer included" {
+			_, _ = io.WriteString(w, `{"regions":[`+includedMacB+`]}`)
+		} else {
+			_, _ = io.WriteString(w, macCatalogFixture())
+		}
+	})
+	f.handle(http.MethodPost, "/sandboxes/macos", func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "region-b", r.Header.Get("X-Daytona-Region"))
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, macPurchaseCreated)
+	})
+	env := map[string]string{"DAYTONA_V2_API_URL": f.srv.URL, "DAYTONA_API_KEY": "included"}
+	args := []string{"sandbox", "create-macos", "--image", "base-macos", "--no-wait"}
+	_, stderr, code := run(t, dir, env, args...)
+	require.Zero(t, code, stderr)
+	require.Len(t, f.requests, 3)
+	require.Equal(t, recorded{Method: http.MethodGet, Path: "/mac-catalog", Auth: "Bearer included"}, f.requests[0])
+	require.Equal(t, recorded{Method: http.MethodPost, Path: "/sandboxes/macos", Auth: "Bearer included", Body: map[string]any{"image": "base-macos", "region_id": "region-b"}}, f.requests[1])
+
+	// With the same config, neither a new project key nor another endpoint
+	// inherits the first project's inclusion.
+	env["DAYTONA_API_KEY"] = "other"
+	_, _, code = run(t, dir, env, args...)
+	require.Equal(t, cerr.ExitUsage, code)
+	require.Equal(t, []recorded{{Method: http.MethodGet, Path: "/mac-catalog", Auth: "Bearer other"}}, f.requests[3:])
+	other := macPurchaseAPI(t)
+	env["DAYTONA_API_KEY"] = "included"
+	env["DAYTONA_V2_API_URL"] = other.srv.URL
+	_, _, code = run(t, dir, env, args...)
+	require.Equal(t, cerr.ExitUsage, code)
+	require.Equal(t, []recorded{{Method: http.MethodGet, Path: "/mac-catalog", Auth: "Bearer included"}}, other.requests)
+}
+
+func TestMacPurchase_requiresMatchingIncludedRegion(t *testing.T) {
+	for _, tc := range []struct {
+		name, region, catalog string
+	}{
+		{"wrong region", "region-b", `{"regions":[` + includedMacA + `]}`},
+		{"ambiguous", "", `{"regions":[` + includedMacA + `,` + includedMacB + `]}`},
+		{"false", "region-b", `{"regions":[{"id":"region-b","included":false,"default_model":"m4-10c-16g","models":[]}]}`},
+		{"older server", "", macCatalogFixture()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"sandbox", "create-macos", "--image", "base-macos", "--no-wait"}
+			read := expectedRequest{method: http.MethodGet, path: "/mac-catalog", status: 200, response: tc.catalog}
+			if tc.region != "" {
+				args = append(args, "--region", tc.region)
+				read.query = "region_ids=" + tc.region
+			}
+			_, _, err := runCLIAllRequests(t, args, []expectedRequest{read})
+			require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+			require.ErrorContains(t, err, "24-hour Mac reservation")
+		})
+	}
+}
+
+func TestMacPurchase_includedRegionSkipsOnlyAutomaticPurchases(t *testing.T) {
+	f := macPurchaseAPI(t)
+	f.on(http.MethodGet, "/mac-catalog", 200, `{"regions":[`+includedMacA+`,`+includedMacB+`]}`)
+	env := map[string]string{"DAYTONA_V2_API_URL": f.srv.URL, "DAYTONA_API_KEY": "k"}
+	args := []string{"sandbox", "create-macos", "--image", "base-macos", "--region", "region-b", "--no-wait"}
+	dir := cfgDir(t)
+	_, stderr, code := run(t, dir, env, args...)
+	require.Zero(t, code, stderr)
+	require.Len(t, f.requests, 3)
+	require.Equal(t, "region_ids=region-b", f.requests[0].Query)
+	require.Equal(t, "region-b", f.requests[1].Body["region_id"])
+	_, _, code = run(t, dir, env, append(args, "--reservation", "new")...)
+	require.Equal(t, cerr.ExitUsage, code)
+	require.Len(t, f.requests, 3)
+}
+
+func TestMacPurchase_includedStartUsesSandboxRegion(t *testing.T) {
+	id := testMacSandboxID
+	_, _, err := runCLI(t, []string{"sandbox", "start", id, "--no-wait"}, []expectedRequest{
+		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "stopped")},
+		macStartCatalog(`{"regions":[` + includedMacB + `]}`),
+		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: wakeAck(id)},
+		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "pending")},
+	})
+	require.NoError(t, err)
 }
 
 func macPurchaseAPI(t *testing.T) *fakeAPI {
@@ -46,7 +153,7 @@ func TestMacPurchase_refuses_when_offTTYWithoutConsent(t *testing.T) {
 			_, _, code := run(t, cfgDir(t), env, args...)
 			// Then
 			require.Equal(t, cerr.ExitUsage, code)
-			require.Empty(t, f.requests)
+			requireMacConsentReads(t, args, f.requests)
 		})
 	}
 }
@@ -63,7 +170,7 @@ func TestMacPurchase_refuses_when_onlyConfigConfirmIsOff(t *testing.T) {
 			require.Zero(t, code)
 			_, _, code = run(t, dir, map[string]string{"DAYTONA_V2_API_URL": f.srv.URL, "DAYTONA_API_KEY": "k"}, args...)
 			require.Equal(t, cerr.ExitUsage, code)
-			require.Empty(t, f.requests)
+			requireMacConsentReads(t, args, f.requests)
 		})
 	}
 }
@@ -155,7 +262,11 @@ func TestMacPurchase_refuses_when_fileMayBuy(t *testing.T) {
 				"sandbox", "create-macos", "--file", file, "--no-wait")
 			// Then
 			require.Equal(t, cerr.ExitUsage, code)
-			require.Empty(t, f.requests)
+			if reservation == `"new"` {
+				require.Empty(t, f.requests)
+			} else {
+				require.Equal(t, []recorded{{Method: http.MethodGet, Path: "/mac-catalog", Auth: "Bearer k"}}, f.requests)
+			}
 		})
 	}
 }

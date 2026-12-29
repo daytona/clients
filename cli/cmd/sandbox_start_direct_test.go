@@ -112,6 +112,7 @@ func TestSandboxStart_requiresMacConsent_whenRunningOrStarting(t *testing.T) {
 			// When
 			stdout, _, err := runCLI(t, []string{"sandbox", "start", id, "--no-wait"}, []expectedRequest{
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", status)},
+				macStartCatalog(macCatalogFixture()),
 				reservations,
 			})
 

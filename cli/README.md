@@ -587,8 +587,15 @@ output.
 
 ### macOS sandboxes
 
-A macOS sandbox runs on a dedicated physical Mac your organization reserves.
-A reservation buys one physical Mac of a named model. Set sandbox sizes at create.
+If your project includes Macs, use its project key and run
+`daytona sandbox create-macos --image base-macos`. Omit `--reservation`,
+`--model` and `--auto-renew`. The CLI checks the selected region with that
+key before skipping purchase confirmation. A busy included Mac never turns
+into a purchase. If you see a purchase prompt instead, check the project and
+region before continuing.
+
+For rentals, a reservation buys one physical Mac of a named model for your
+organization. Set sandbox sizes at create.
 
 Find regions and their regional API endpoints with `daytona region list`
 (`GET /regions`). Use `daytona mac-model list --region '<region>'` to discover
@@ -620,8 +627,8 @@ image's disk size, and a smaller `--disk` is refused. The
 disks and disk volumes of the sandboxes on one Mac at once must fit the model's sandbox
 disk space (`SANDBOX_DISK_MIB` in `mac-model list`), not the Mac's whole SSD.
 Sandbox sizes do not change the reservation.
-The size is fixed at creation, and `daytona
-sandbox get` shows the associated reservation as `reservation_id`. `--disk` is the
+`daytona sandbox get` shows the associated rental as `reservation_id`, or
+null for an included Mac. `--disk` is the
 whole sandbox disk in MiB, macOS included, at least 81920. Without `--model`, a
 reservation gets the region's default model; an unavailable model is never
 upgraded.

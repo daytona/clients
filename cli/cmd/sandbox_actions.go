@@ -40,16 +40,10 @@ func newSandboxWakeCommand(verb string) *cobra.Command {
 	return cmd
 }
 
-// confirmMacStartPurchase asks before a macOS start that can buy a Mac
-// reservation: the API's auto-reserve buys one when the organization holds no
-// live reservation in the sandbox's region. A start the organization's
-// reservations already serve asks nothing. When the reservations cannot be
-// read, it asks, as create-macos does without a reservation.
+// confirmMacStartPurchase covers starts outside an included region. Auto-reserve
+// can buy a Mac when the organization holds no live reservation there.
 func confirmMacStartPurchase(cmd *cobra.Command, resolved workload.ResolvedSandbox) error {
 	a := FromContext(cmd.Context())
-	if a.Mode.AssumeYes {
-		return nil
-	}
 	region := resolved.Detail.RegionId
 	fetch := func(ctx context.Context, cursor string) (output.List[api.Raw[gen.MacReservation]], error) {
 		return getRawList[gen.MacReservation](ctx, resolved.Client, "/reservations", listQuery(pageFlags{limit: maxPageLimit}, cursor), "reservations")
@@ -184,8 +178,11 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 			if err != nil {
 				return err
 			}
-			if verb == "start" && resolved.Detail.Class == workload.ClassMacOS {
-				if err := confirmMacStartPurchase(cmd, resolved); err != nil {
+			waitClient := resolved.Client
+			if verb == "start" && resolved.Detail.Class == workload.ClassMacOS && !a.Mode.AssumeYes {
+				if includedMacRegion(cmd.Context(), resolved.Client, &resolved.Detail.RegionId) != "" {
+					resolved.Client = resolved.Client.WithoutExchange()
+				} else if err := confirmMacStartPurchase(cmd, resolved); err != nil {
 					return err
 				}
 			}
@@ -203,6 +200,7 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 			if err != nil {
 				return err
 			}
+			resolved.Client = waitClient
 			waitOptions := workload.SandboxWaitOptions{
 				ID:      waitID,
 				Target:  waitFor,

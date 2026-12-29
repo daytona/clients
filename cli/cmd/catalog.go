@@ -299,6 +299,32 @@ func formatTermPrices(prices *[]gen.MacTermPrice) string {
 	return strings.Join(cells, ",")
 }
 
+// includedMacRegion checks the project on the exact endpoint that will receive
+// the create or start. An unavailable or older catalog grants no exemption.
+func includedMacRegion(ctx context.Context, client *api.Client, requested *string) string {
+	var query url.Values
+	if requested != nil {
+		query = url.Values{"region_ids": {*requested}}
+	}
+	var catalog gen.MacCatalog
+	if err := client.Do(ctx, http.MethodGet, "/mac-catalog", query, nil, &catalog); err != nil {
+		return ""
+	}
+	var included string
+	for _, region := range catalog.Regions {
+		if requested != nil && region.Id != *requested {
+			continue
+		}
+		if region.Included != nil && *region.Included {
+			if included != "" || region.Id == "" {
+				return ""
+			}
+			included = region.Id
+		}
+	}
+	return included
+}
+
 // fetchMacCatalog reads `GET /mac-catalog` from a regional API endpoint,
 // as `cpu-type list --region` reads `GET /cpu-catalog`, and returns that
 // region's model entries as received (JSON output keeps their nulls) with the

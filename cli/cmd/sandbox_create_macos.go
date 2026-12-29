@@ -22,8 +22,9 @@ import (
 
 func newSandboxCreateMacosCommand() *cobra.Command {
 	return newCreateSurfaceCommand(createSurface{
-		use: "create-macos", short: "Create a macOS sandbox on a reserved Mac",
-		long: "Create a macOS sandbox on a reserved Mac (POST /sandboxes/macos). The SDK twin is create_macos(image, …).\n" +
+		use: "create-macos", short: "Create a macOS sandbox",
+		long: "Create a macOS sandbox (POST /sandboxes/macos). The SDK twin is create_macos(image, …).\n" +
+			"If your project includes Macs in one region, omit --reservation to use them without a purchase prompt. Use --region to choose between included regions.\n" +
 			"Each omitted size uses the Mac model's default size (DEFAULT_SIZE in mac-model list); a create from a captured image without --disk gets the image's disk size.\n" +
 			"Stop and pause need --persistent. A start can run on any Mac of the organization; after a start on a different Mac, iCloud asks the user to sign in again. Delete erases the disk. A reservation end or a Mac failure stops a persistent sandbox that has started and never deletes it; a Mac failure can lose its most recent writes.\n" +
 			"Examples:\n" +
@@ -44,12 +45,27 @@ func decodeAndCreateMacos(cmd *cobra.Command, a *app.App, _ sandboxCreateFlags, 
 	if err := checkMacosCreate(req); err != nil {
 		return err
 	}
-	if req.Reservation == nil || *req.Reservation == "" || *req.Reservation == "new" {
-		if err := a.Confirm("buy", "a 24-hour Mac reservation billed to the organization if needed to create this sandbox"); err != nil {
+	if req.Reservation != nil && *req.Reservation == "new" {
+		if err := a.Confirm("buy", "a 24-hour Mac reservation billed to the organization to create this sandbox"); err != nil {
 			return err
 		}
 	}
-	return postCreate(cmd, a, req, headers)
+	home, _, err := a.WorkloadClient(cmd.Context(), pickProject(a))
+	if err != nil {
+		return err
+	}
+	submit := home
+	if !a.Mode.AssumeYes && (req.Reservation == nil || *req.Reservation == "") {
+		if region := includedMacRegion(cmd.Context(), home, req.RegionId); region != "" {
+			// Pin both the route and the project credential checked by the catalog.
+			req.RegionId = &region
+			headers.Set("X-Daytona-Region", region)
+			submit = home.WithoutExchange()
+		} else if err := a.Confirm("buy", "a 24-hour Mac reservation billed to the organization if needed to create this sandbox"); err != nil {
+			return err
+		}
+	}
+	return postCreate(cmd, a, home, submit, req, headers)
 }
 
 // checkMacosCreate refuses, before the purchase confirmation and any request,

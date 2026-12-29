@@ -148,19 +148,20 @@ func decodeAndCreate[T any](cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	if err != nil {
 		return err
 	}
-	return postCreate(cmd, a, req, headers)
-}
-
-func postCreate(cmd *cobra.Command, a *app.App, req any, headers http.Header) error {
-	path := cmd.Annotations["path"]
 	home, _, err := a.WorkloadClient(cmd.Context(), pickProject(a))
 	if err != nil {
 		return err
 	}
+	return postCreate(cmd, a, home, home, req, headers)
+}
+
+func postCreate(cmd *cobra.Command, a *app.App, home, submit *api.Client, req any, headers http.Header) error {
+	path := cmd.Annotations["path"]
+	var err error
 	var created api.Raw[gen.SandboxCreateOperation]
 	var retryTime time.Duration
 	attempt := func() error {
-		return home.DoWithHeaders(cmd.Context(), http.MethodPost, path, nil, headers, req, &created)
+		return submit.DoWithHeaders(cmd.Context(), http.MethodPost, path, nil, headers, req, &created)
 	}
 	if path == "/sandboxes" && !a.Globals.NoWait {
 		timeout, parseErr := workload.ParseTimeout(a.Globals.Timeout)

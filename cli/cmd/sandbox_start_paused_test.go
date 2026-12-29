@@ -22,7 +22,7 @@ func TestSandboxStart_coldBoots_whenPaused(t *testing.T) {
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, class, "paused")},
 			}
 			if class == "macos" {
-				requests = append(requests, macReservationsRead("region-b", "active"))
+				requests = append(requests, macStartCatalog(macCatalogFixture()), macReservationsRead("region-b", "active"))
 			}
 			running := sandboxDetailFixture(id, class, "running")
 			if class == "macos" {
@@ -58,6 +58,7 @@ func TestSandboxStart_refusesMacPurchase_whenPausedWithoutConsent(t *testing.T) 
 	// When
 	stdout, _, err := runCLI(t, []string{"sandbox", "start", id, "--no-wait"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "paused")},
+		macStartCatalog(macCatalogFixture()),
 		reservations,
 	})
 

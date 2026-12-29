@@ -48,7 +48,7 @@ func purchaseTerminal(t *testing.T) (*os.File, *os.File) {
 	return master, slave
 }
 
-func TestMacPurchase_promptsBeforeHTTP_when_atTerminal(t *testing.T) {
+func TestMacPurchase_promptsBeforePurchase_when_atTerminal(t *testing.T) {
 	for _, answer := range []string{"\r", "n\r", "y\r"} {
 		for index, args := range macPurchaseCommands() {
 			t.Run(fmt.Sprintf("command%d-answer%q", index, answer), func(t *testing.T) {
@@ -94,13 +94,13 @@ func TestMacPurchase_promptsBeforeHTTP_when_atTerminal(t *testing.T) {
 				// Then
 				require.NoError(t, ctx.Err(), output.String())
 				require.True(t, prompted, output.String())
-				require.Zero(t, beforeConsent)
 				f.mu.Lock()
 				defer f.mu.Unlock()
+				requireMacConsentReads(t, args, f.requests[:beforeConsent])
 				if answer == "y\r" {
 					require.NoError(t, err, output.String())
 					if args[0] == "sandbox" {
-						require.Len(t, f.requests, 2)
+						require.Len(t, f.requests, beforeConsent+2)
 					} else {
 						require.Len(t, f.requests, 1)
 					}
@@ -108,7 +108,7 @@ func TestMacPurchase_promptsBeforeHTTP_when_atTerminal(t *testing.T) {
 					var exit *exec.ExitError
 					require.ErrorAs(t, err, &exit)
 					require.Equal(t, cerr.ExitInterrupted, exit.ExitCode())
-					require.Empty(t, f.requests)
+					require.Len(t, f.requests, beforeConsent)
 				}
 			})
 		}

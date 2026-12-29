@@ -1,0 +1,1 @@
+**Included Macs in the CLI** — `daytona sandbox create-macos` and `daytona sandbox start` skip the purchase prompt when Macs are included for your project in the selected region. `--reservation new` still requires purchase confirmation.
