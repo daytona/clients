@@ -93,7 +93,8 @@ include = [
   "/tests",
   # The generator scripts the tests import (the sync-surface drift check,
   # the sensitive-field rule, the nullable-reference rewrite, the
-  # open-enum union rewrite and the optional-field rewrite), so the sdist's test suite collects.
+  # open-enum union rewrite and the optional-field rewrite), so the sdist's
+  # test suite collects.
   "/gen/gen_sync.py",
   "/gen/mark_sensitive.py",
   "/gen/nullable_refs.py",

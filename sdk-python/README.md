@@ -711,11 +711,11 @@ The client also reads what the credential can see about its project and
 organization:
 
 ```python
-key = d.v2.current_api_key()  # name, masked display parts, project, organization,
-# permissions, expiry and last use; never the token
+key = d.v2.current_api_key()      # name, masked display parts, project, organization,
+                                  # permissions, expiry and last use; never the token
 budget = d.v2.get_project_budget()  # the project's monthly spend budget (read:spending)
-limits = d.v2.get_limits()  # the organization's limits and usage (read:limits)
-actions = d.v2.list_audit_actions()  # the actions the audit log records, per target type
+limits = d.v2.get_limits()          # the organization's limits and usage (read:limits)
+actions = d.v2.list_audit_actions() # the actions the audit log records, per target type
 ```
 
 `get_limits()` defaults to the API key's own organization; with `jwt_token`

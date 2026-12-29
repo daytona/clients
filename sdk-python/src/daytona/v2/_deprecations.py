@@ -4,7 +4,10 @@
 """Deprecation warnings that name the caller's own line.
 
 Synchronous calls run on the client's bridge loop, whose stack does not reach
-the caller, so the bridge records the calling line for the warning.
+the caller, so the bridge records the calling line for the warning. A coroutine
+handed straight to ``asyncio.gather()``, ``create_task()`` or ``wait_for()``
+runs from the event loop, with no caller on its stack: its warning names an
+``asyncio`` line.
 """
 
 from __future__ import annotations
