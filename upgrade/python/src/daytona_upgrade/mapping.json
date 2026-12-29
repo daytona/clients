@@ -3927,12 +3927,12 @@
           "ts": null
         },
         "v2": {
-          "py": "{client}.v2.images.build_from_context(context, dockerfile=dockerfile, builder_sandbox=BuilderSandbox(region=region))",
+          "py": "{client}.v2.images.build_from_context(context, dockerfile=dockerfile, builder_sandbox={\"region\": region})",
           "ts": "{client}.v2.images.buildFromContext(context, { dockerfile, builderSandbox: { region } })"
         },
         "notes": {
           "py": [
-            "Build the image first (from daytona.v2 import BuilderSandbox), then create the sandbox from it: wait with images.get(image.id, wait=\"ready\") and pass image.id to create(image.id, region=region); leave the region out of both when target was not passed",
+            "Build the image first, then create the sandbox from it: wait with images.get(image.id, wait=\"ready\") and pass image.id to create(image.id, region=region); leave the region out of both when target was not passed",
             "v0 Image.from_dockerfile(path) uploaded the files its COPY and ADD lines name from the Dockerfile's directory; in v2, pass that directory (its path, or a tar archive of it: its bytes or the path of a .tar file, up to 1 GiB) and the Dockerfile's path inside it as dockerfile; a directory uploads everything .dockerignore does not exclude, so add one for secrets and large files",
             "Linux stop, start, pause, resume and fork require persistent=True at creation; stop works on any persistent non-GPU sandbox, pause() on any persistent sandbox, and the pause lifecycle action requires persistent Linux",
             "Lifecycle settings move to lifecycle_policy: auto_stop_interval=N (N > 0) becomes persistent=True with {\"idle_expiry_seconds\": N * 60, \"on_idle_timeout\": \"stop\"}, and auto_stop_interval=0 becomes \"idle_expiry_seconds\": -1 (no persistence needed); auto_pause_interval=N becomes the same with \"pause\"; ephemeral=True or auto_delete_interval=0 makes the idle action \"delete\" at the same N * 60 (15 * 60, the 0.x default, when auto_stop_interval was not passed; with auto_stop_interval=0 keep \"idle_expiry_seconds\": -1) with no persistence needed; a positive auto_delete_interval has no single v2 setting (see set_auto_delete_interval), auto_archive_interval has no equivalent, and ttl_minutes=N (N > 0) becomes \"timeout_seconds\": N * 60 with \"on_timeout\": \"delete\", which restarts at each start; ttl_minutes=0 (no TTL) has no equivalent, because the v2 timeout cannot be turned off",
@@ -3986,7 +3986,7 @@
         },
         "dockerfileNotes": {
           "py": [
-            "Build the image first with {client}.v2.images.build_from_context(context, dockerfile=dockerfile, builder_sandbox=BuilderSandbox(region=region)) (from daytona.v2 import BuilderSandbox), wait with images.get(image.id, wait=\"ready\"), and pass image.id to create_gpu(image.id, ...); a GB10 image must be imported from a registry instead",
+            "Build the image first with {client}.v2.images.build_from_context(context, dockerfile=dockerfile, builder_sandbox={\"region\": region}), wait with images.get(image.id, wait=\"ready\"), and pass image.id to create_gpu(image.id, ...); a GB10 image must be imported from a registry instead",
             "v0 Image.from_dockerfile(path) uploaded the files its COPY and ADD lines name from the Dockerfile's directory; in v2, pass that directory (its path, or a tar archive of it: its bytes or the path of a .tar file, up to 1 GiB) and the Dockerfile's path inside it as dockerfile; a directory uploads everything .dockerignore does not exclude, so add one for secrets and large files"
           ],
           "ts": [
@@ -4232,17 +4232,17 @@
         "ts": "create"
       },
       "v2": {
-        "py": "{client}.v2.images.build(builder, name=name, builder_sandbox=BuilderSandbox(region=region))",
+        "py": "{client}.v2.images.build(builder, name=name, builder_sandbox={\"region\": region})",
         "ts": "{client}.v2.images.build(builder, { name, builderSandbox: { region } })"
       },
       "category": "differs",
       "notes": {
         "py": [
           "A v0 snapshot is a v2 image, not a v2 sandbox-state snapshot",
-          "Convert v0 Image input to a v2 ImageBuilder; registry references can use images.pull(ref, name=..., builder_sandbox=BuilderSandbox(region=...)), which waits until the image is ready (pass wait=False to return early)",
+          "Convert v0 Image input to a v2 ImageBuilder; registry references can use images.pull(ref, name=..., builder_sandbox={\"region\": ...}), which waits until the image is ready (pass wait=False to return early)",
           "v0 Image methods map to ImageBuilder: Image.base(ref) is ImageBuilder.from_registry(ref) and Image.debian_slim(version) is ImageBuilder.debian_slim(version) (Python 3.10-3.14, no micro versions; with no version 0.x used the local interpreter's series and 2.x uses 3.13, so pass it); pip_install, run_commands, env, workdir, user, cmd, entrypoint, add_local_file, add_local_dir and pip_install_from_requirements keep their names (pip options such as find_links move into a run_commands line, and env takes a mapping or a name and a value); Image.from_dockerfile(path) becomes images.build_from_context(<the Dockerfile's directory>, dockerfile=...) or ImageBuilder.from_dockerfile(<its text>) when it copies no local files; pip_install_from_pyproject(path) becomes add_local_dir(<project directory>, \"/app\").run_commands(\"python -m pip install /app\"); dockerfile_commands(lines) becomes run_commands, env and workdir steps, or from_dockerfile; signatures changed with the move: cmd(...) and entrypoint(...) take the arguments rather than a list (cmd(\"python\", \"app.py\")), run_commands takes strings, paths and other required arguments are passed positionally (add_local_file(\"req.txt\", \"/app/\"), not local_path=...), debian_slim supports Python 3.10 to 3.14, and add_local_dir now honours the directory's .dockerignore",
           "When replacing Image.from_dockerfile(path) with images.build_from_context(directory), it uploads the whole directory except what .dockerignore excludes (0.x uploaded only the COPY sources), so add a .dockerignore for secrets and large files",
-          "Translate region_id to builder_sandbox=BuilderSandbox(region=...) (from daytona.v2 import BuilderSandbox), and leave it out when region_id was not passed; observe readiness with images.get(image.id, wait=\"ready\") and logs with follow_build_logs"
+          "Translate region_id to builder_sandbox={\"region\": ...}, and leave it out when region_id was not passed; observe readiness with images.get(image.id, wait=\"ready\") and logs with follow_build_logs"
         ],
         "ts": [
           "A v0 snapshot is a v2 image, not a v2 sandbox-state snapshot",
@@ -4260,14 +4260,14 @@
           "ts": null
         },
         "v2": {
-          "py": "{client}.v2.images.build_from_context(context, dockerfile=dockerfile, name=name, builder_sandbox=BuilderSandbox(region=region))",
+          "py": "{client}.v2.images.build_from_context(context, dockerfile=dockerfile, name=name, builder_sandbox={\"region\": region})",
           "ts": "{client}.v2.images.buildFromContext(context, { dockerfile, name, builderSandbox: { region } })"
         },
         "notes": {
           "py": [
             "A v0 snapshot is a v2 image, not a v2 sandbox-state snapshot",
             "v0 Image.from_dockerfile(path) uploaded the files its COPY and ADD lines name from the Dockerfile's directory; in v2, pass that directory (its path, or a tar archive of it: its bytes or the path of a .tar file, up to 1 GiB) and the Dockerfile's path inside it as dockerfile; a directory uploads everything .dockerignore does not exclude, so add one for secrets and large files",
-            "Translate region_id to builder_sandbox=BuilderSandbox(region=...) (from daytona.v2 import BuilderSandbox), and leave it out when region_id was not passed; build_from_context returns once the build is submitted: observe readiness with images.get(image.id, wait=\"ready\") and logs with follow_build_logs"
+            "Translate region_id to builder_sandbox={\"region\": ...}, and leave it out when region_id was not passed; build_from_context returns once the build is submitted: observe readiness with images.get(image.id, wait=\"ready\") and logs with follow_build_logs"
           ],
           "ts": [
             "A v0 snapshot is a v2 image, not a v2 sandbox-state snapshot",

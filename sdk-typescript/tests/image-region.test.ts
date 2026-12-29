@@ -109,7 +109,7 @@ describe.each(Object.entries(CALLS))('the builder region of %s', (_name, call) =
     expectRegion(sent)
     expect(emit).toHaveBeenCalledTimes(1)
     expect(emit).toHaveBeenCalledWith(
-      'The region option of images.build(), images.buildFromContext() and images.pull() is deprecated; use builderSandbox: { region }.',
+      'The region option of images.build(), images.buildFromContext() and images.pull() is deprecated; use builderSandbox: { region: \'<region>\' }.',
       { type: 'DeprecationWarning', code: 'DAYTONA_IMAGE_REGION' },
     )
   })
@@ -120,7 +120,9 @@ describe.each(Object.entries(CALLS))('the builder region of %s', (_name, call) =
     [{ region: 'us', builderSandbox: { region: '' } }, /name different regions/],
     [{ builderSandbox: { region: ' eu' } }, /^builderSandbox\.region must have no leading/],
     [{ builderSandbox: { region: 5 } }, /^builderSandbox\.region must be a string/],
-    [{ builderSandbox: { regionId: 'eu' } }, /regionId/],
+    [{ builderSandbox: { regionId: 'eu' } }, /no option `regionId` \(did you mean `region`\?\); pass builderSandbox: \{ region: '<region>' \}$/],
+    [{ builderSandbox: { region_id: 'eu', region: 'eu' } }, /no option `region_id` \(did you mean `region`\?\)/],
+    [{ builderSandbox: { cpu: 2 } }, /^BuilderSandboxOptions has no option `cpu`$/],
     [{ builderSandbox: 'eu' }, /BuilderSandboxOptions/],
   ])('refuses %j before any request', async (options, message) => {
     const { images, sent } = buildApi()

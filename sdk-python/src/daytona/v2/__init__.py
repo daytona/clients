@@ -337,7 +337,7 @@ from .snapshot import AsyncSnapshotsService
 from .volume import AsyncVolumesService
 from .types import (
     BucketOptions,
-    BuilderSandbox,
+    BuilderSandboxOptions,
     BulkReadError,
     BulkReadResult,
     BulkWriteFile,
@@ -786,7 +786,7 @@ __all__ = [
     "RegistryKind",
     "SetRegistryKind",
     "BucketOptions",
-    "BuilderSandbox",
+    "BuilderSandboxOptions",
     "ServiceUnavailableError",
     "SessionEndedError",
     "SessionNotFoundError",

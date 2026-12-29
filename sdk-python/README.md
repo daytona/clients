@@ -314,9 +314,7 @@ To run an image build or import in a chosen region, name it on the builder.
 builder and the sandbox:
 
 ```python
-from daytona.v2 import BuilderSandbox
-
-d.v2.images.pull("python:3.12", name="py312", builder_sandbox=BuilderSandbox(region="<region>"))
+d.v2.images.pull("python:3.12", name="py312", builder_sandbox={"region": "<region>"})
 ```
 
 `region=` on those three `images` methods is deprecated: it works as before
@@ -1192,7 +1190,7 @@ A build that uploads a build context (local files, `build_from_context()`)
 needs a region where the platform accepts build contexts; elsewhere it raises
 `ServiceUnavailableError` (503) naming the region. To build in a region that
 does, pass `region=` to `create_from_build()`, or
-`builder_sandbox=BuilderSandbox(region=...)` to `images.build()` or
+`builder_sandbox={"region": "<region>"}` to `images.build()` or
 `images.build_from_context()`.
 
 `ImageBuilder.env()` values are literal: the image gets exactly the string you

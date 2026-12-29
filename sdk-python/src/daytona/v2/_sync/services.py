@@ -20,7 +20,7 @@ from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsC
 from ..image import ImageBuilder
 from ..types import (
     BucketOptions,
-    BuilderSandbox,
+    BuilderSandboxOptions,
     CpuArch,
     Image,
     ImageBuild,
@@ -74,7 +74,7 @@ class ImagesService:
         name: Optional[str] = None,
         idle_expiry_seconds: Optional[int] = None,
         region: Optional[str] = None,
-        builder_sandbox: Optional[BuilderSandbox] = None,
+        builder_sandbox: Optional[BuilderSandboxOptions] = None,
         cpu_arch: Optional[CpuArch] = None,
         create_timeout_seconds: Optional[int] = None,
     ) -> Image:
@@ -93,7 +93,7 @@ class ImagesService:
         exists for different content or import options raises
         :class:`ImageNameTakenError` and changes nothing; an identical named
         import returns the existing image (a failed one is imported again).
-        ``builder_sandbox=BuilderSandbox(region=...)`` chooses the region the
+        ``builder_sandbox={"region": "<region>"}`` chooses the region the
         build runs in. It follows create's rule: omitted, blank or ``local``
         (any case, any surrounding whitespace) uses the project's default
         region, and any other value must be printable ASCII with no leading or
@@ -146,7 +146,7 @@ class ImagesService:
         name: Optional[str] = None,
         idle_expiry_seconds: Optional[int] = None,
         region: Optional[str] = None,
-        builder_sandbox: Optional[BuilderSandbox] = None,
+        builder_sandbox: Optional[BuilderSandboxOptions] = None,
         cpu_arch: Optional[CpuArch] = None,
         timeout: Optional[float] = None,
         create_timeout_seconds: Optional[int] = None,
@@ -161,8 +161,10 @@ class ImagesService:
         is uploaded straight to storage in parts and verified by the API
         before the build starts; an identical archive the project already
         uploaded is reused without uploading it again. The other arguments
-        are those of :meth:`build`. ``name`` and ``idle_expiry_seconds``
-        cannot be combined: idle expiry applies only to anonymous images.
+        are those of :meth:`build` (such as
+        ``builder_sandbox={"region": "<region>"}``). ``name`` and
+        ``idle_expiry_seconds`` cannot be combined: idle expiry applies only to
+        anonymous images.
         ``timeout`` bounds the build request that follows the upload, in
         seconds, replacing the client's request timeout for it; ``0``, or a
         value above about 24.8 days, is no limit. The upload keeps its own
@@ -340,7 +342,7 @@ class ImagesService:
         name: Optional[str] = None,
         idle_expiry_seconds: Optional[int] = None,
         region: Optional[str] = None,
-        builder_sandbox: Optional[BuilderSandbox] = None,
+        builder_sandbox: Optional[BuilderSandboxOptions] = None,
         cpu_arch: Optional[CpuArch] = None,
         wait: bool = True,
         timeout: Optional[float] = None,
@@ -348,7 +350,8 @@ class ImagesService:
     ) -> Image:
         """Import a registry image, waiting until ready unless ``wait=False``.
 
-        Takes the same image options as :meth:`build`, ``create_timeout_seconds``
+        Takes the same image options as :meth:`build` (such as
+        ``builder_sandbox={"region": "<region>"}``), ``create_timeout_seconds``
         included (the import's wait for a builder, sent only when passed). ``timeout`` is the
         total pull budget in seconds (submission and readiness); omitted,
         zero or a value above about 24.8 days waits without a deadline. The submission is also bounded by the

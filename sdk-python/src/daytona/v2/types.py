@@ -85,7 +85,7 @@ MACOS_RESOURCES_GIB_DEPRECATION: Final[str] = (
 )
 IMAGE_REGION_DEPRECATION: Final[str] = (
     "The region option of images.build(), images.build_from_context() and images.pull() is deprecated; "
-    "use builder_sandbox=BuilderSandbox(region=...)."
+    'use builder_sandbox={"region": "<region>"}.'
 )
 
 
@@ -1280,18 +1280,20 @@ ImageSource = Union[
 ]
 
 
-@dataclass(frozen=True, kw_only=True)
-class BuilderSandbox:
+class BuilderSandboxOptions(TypedDict, total=False):
     """The builder that makes an image: ``builder_sandbox`` on
-    ``images.build()``, ``images.build_from_context()`` and ``images.pull()``.
+    ``images.build()``, ``images.build_from_context()`` and ``images.pull()``::
 
-    ``region`` is the region the build or import runs in; it follows
-    :meth:`AsyncDaytona.create`'s rule, so omitted, blank or ``local`` uses the
-    project's default region. To choose where a sandbox runs, set the region
-    when you create it.
+        images.pull("python:3.12", name="py312", builder_sandbox={"region": "<region>"})
+
+    ``region`` is the region the build or import runs in: an ID that
+    ``daytona region list`` shows, but not a group of regions such as
+    ``earth``. It follows :meth:`AsyncDaytona.create`'s rule, so omitted,
+    ``None``, blank or ``local`` uses the project's default region. To choose
+    where a sandbox runs, set the region when you create it.
     """
 
-    region: Optional[str] = None
+    region: Optional[str]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

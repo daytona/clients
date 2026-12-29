@@ -912,11 +912,12 @@ export interface CreateGpuSandboxOptions extends CreateRequestBaseOptions {
 /** The builder that makes an image: `builderSandbox` on `images.build()`, `buildFromContext()` and `pull()`. */
 export interface BuilderSandboxOptions {
   /**
-   * The region the build or import runs in, by create's rule: omitted, blank
-   * or `local` (any case, any surrounding whitespace) uses the project's
-   * default region; any other value must be printable ASCII with no leading or
-   * trailing whitespace. To choose where a sandbox runs, set the region when
-   * you create it.
+   * The region the build or import runs in: an ID that `daytona region list`
+   * shows, but not a group of regions such as `earth`. It follows create's
+   * rule: omitted, blank or `local` (any case, any surrounding whitespace) uses
+   * the project's default region; any other value must be printable ASCII with
+   * no leading or trailing whitespace. To choose where a sandbox runs, set the
+   * region when you create it.
    */
   readonly region?: string
 }
@@ -941,10 +942,10 @@ export interface BuildImageOptions {
    * The region the build or import runs in, under the option's older name.
    * If `builderSandbox.region` is set too, a different region throws a
    * `BadRequestError` before any request.
-   * @deprecated Use `builderSandbox: { region }`.
+   * @deprecated Use `builderSandbox: { region: '<region>' }`.
    */
   readonly region?: string
-  /** The builder that makes the image. */
+  /** The builder that makes the image: `builderSandbox: { region: '<region>' }` chooses the region the build or import runs in. */
   readonly builderSandbox?: BuilderSandboxOptions
   readonly cpuArch?: CpuArch
   /**

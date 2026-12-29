@@ -33,7 +33,7 @@ func newImageImportCommand() *cobra.Command {
 			"Without a name (here or in --file) the image is anonymous: it is kept for --idle-expiry after its last use\n" +
 			"(omitted, the longest the platform allows: 7 days by default);\n" +
 			"`daytona image promote` names it and makes it permanent.\n" +
-			"Examples:\n  daytona image create my-base --ref python:3.12\n  daytona image create --ref python:3.12 --idle-expiry 24h",
+			"Examples:\n  daytona image create my-base --ref python:3.12\n  daytona image create --ref python:3.12 --idle-expiry 24h\n  daytona image create my-base --ref python:3.12 --builder-region '<region>'",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
@@ -107,7 +107,7 @@ func newImageBuildCommand() *cobra.Command {
 			"next to the Dockerfile when it exists, else .dockerignore at the context root. The Dockerfile and the\n" +
 			"ignore file are always sent. The 1 GiB context limit counts what is uploaded.\n" +
 			imageNameRulesHelp +
-			"Example:\n  daytona image build my-base --dockerfile Dockerfile --context .",
+			"Examples:\n  daytona image build my-base --dockerfile Dockerfile --context .\n  daytona image build my-base --context . --builder-region '<region>'",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())

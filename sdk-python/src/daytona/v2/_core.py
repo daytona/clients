@@ -88,7 +88,6 @@ from .errors import DaytonaError, UnsupportedOperationError, create_error, redir
 from .types import (
     DISABLED,
     ArtifactRetention,
-    BuilderSandbox,
     BulkReadError,
     BulkReadResult,
     BulkWriteFile,
@@ -276,6 +275,7 @@ def loads_json(text: Union[str, bytes], description: str = "JSON response") -> J
 
 
 _CPU_ARCHITECTURES = ("amd64", "arm64")
+_BUILDER_SANDBOX_USAGE = 'pass builder_sandbox={"region": "<region>"}'
 
 
 def builder_region(region: object, builder_sandbox: object) -> Optional[str]:
@@ -284,13 +284,29 @@ def builder_region(region: object, builder_sandbox: object) -> Optional[str]:
     (:func:`region_selector`), and different regions are refused."""
     if builder_sandbox is None:
         return region_selector(region)
-    if not isinstance(builder_sandbox, BuilderSandbox):
-        raise create_error("builder_sandbox must be a BuilderSandbox", 400, "BAD_REQUEST", "SDK")
-    selected = region_selector(builder_sandbox.region, "builder_sandbox.region")
+    if not isinstance(builder_sandbox, dict):
+        raise create_error(
+            f"builder_sandbox must be a dict; {_BUILDER_SANDBOX_USAGE}", 400, "BAD_REQUEST", "SDK"
+        )
+    unknown = [
+        # The API's name for the field, and the CLI's in --file.
+        f"{name} (did you mean region?)" if name == "region_id" else str(name)
+        for name in builder_sandbox
+        if name != "region"
+    ]
+    if unknown:
+        raise create_error(
+            f"builder_sandbox contains unknown fields: {', '.join(unknown)}; {_BUILDER_SANDBOX_USAGE}",
+            400,
+            "BAD_REQUEST",
+            "SDK",
+        )
+    given = builder_sandbox.get("region")
+    selected = region_selector(given, "builder_sandbox.region")
     if region is None:
         return selected
     deprecated = region_selector(region)
-    if builder_sandbox.region is not None and selected != deprecated:
+    if given is not None and selected != deprecated:
         raise create_error(
             "region and builder_sandbox.region name different regions; pass only builder_sandbox",
             400,

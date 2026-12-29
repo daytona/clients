@@ -128,7 +128,6 @@ from .services import (
 )
 from .types import (
     AuditActionList,
-    BuilderSandbox,
     DaytonaConfig,
     GpuType,
     Image,
@@ -1050,7 +1049,7 @@ class AsyncDaytona:
         image = await self.images.build(
             builder,
             idle_expiry_seconds=idle_expiry_seconds,
-            builder_sandbox=BuilderSandbox(region=build_region),
+            builder_sandbox={"region": build_region},
             cpu_arch=cpu_arch,
         )
         # The build budget starts once the submission (an ordinary request) is accepted.
