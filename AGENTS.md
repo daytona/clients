@@ -1169,7 +1169,7 @@ TypeScript tool).
   `X-Daytona-*` pair and drop only `User-Agent`.
 - **An image's region is its builder's.** `images.build()`,
   `build_from_context()` / `buildFromContext()` and `pull()` take it as
-  `builder_sandbox={"region": ...}` / `builderSandbox: { region }` /
+  `builder_sandbox={"region": "<region>"}` / `builderSandbox: { region }` /
   Go `BuilderSandbox` (CLI `--builder-region`, `--file`
   `builder_sandbox.region_id`). `region` there is the deprecated older name
   (Python `FutureWarning`, TS one process warning, Go `// Deprecated:`, the
