@@ -133,6 +133,9 @@ For macOS, set `CreateMacOSOptions.Desktop` to
 `&daytona.MacOSDesktopConfig{Resolution: &daytona.DesktopResolution{Width: 1920, Height: 1080}}`.
 Choose 1280×800 (default), 1600×900 or 1920×1080. The size applies to
 screenshots, recordings and mouse coordinates too.
+To request any size, even 1280×800, check that the reservation's `Software`
+is not nil and `Software.Features` contains `MacReservationFeatureDesktopResolution`.
+Otherwise leave `Desktop` nil to use the default, or choose another reservation.
 
 ## Nested virtualization
 

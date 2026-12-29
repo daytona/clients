@@ -1381,6 +1381,9 @@ one with `d.v2.create_macos(image, ...)` (`POST /sandboxes/macos`);
 Set `desktop={"resolution": {"width": 1920, "height": 1080}}` on `create_macos`
 to choose the desktop size in pixels: 1280×800 (default), 1600×900 or 1920×1080.
 The size applies to screenshots, recordings and mouse coordinates too.
+To request any size, even 1280×800, check that the reservation's `software`
+is not `None` and `software.features` includes `desktop_resolution`.
+Otherwise omit `desktop` to use the default, or choose another reservation.
 
 `image` is a macOS image name
 such as `base-macos`. `resources=MacosResources(cpu=, memory_mib=, disk_mib=)` sizes

@@ -627,6 +627,8 @@ class Daytona:
         1280x800 (default), 1600x900 or 1920x1080. For example, pass
         ``desktop={"resolution": {"width": 1920, "height": 1080}}``.
         The size persists across stop/start and pause/resume.
+        An explicit size requires ``desktop_resolution`` in the reservation's
+        ``software.features``. Omit ``desktop`` to use 1280x800 on any Mac.
 
         ``resources`` sizes the sandbox (:class:`MacosResources`: physical CPU
         cores, at least 4; ``memory_mib`` at least 4096; ``disk_mib`` at least 81920,
