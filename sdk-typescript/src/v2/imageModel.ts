@@ -10,6 +10,13 @@ export interface ImageModel {
   readonly id: string
   readonly name?: string
   readonly anonymous: boolean
+  /**
+   * The regions it is available in; empty when the API does not return them.
+   * @deprecated The Daytona API will stop returning image and snapshot
+   * regions. To choose where a sandbox runs, set the region when you create
+   * it. If you chose a region when you made the image or snapshot, keep that
+   * value and use it.
+   */
   readonly availableIn: readonly string[]
   readonly bytes?: number
   readonly sandboxClass: string
@@ -19,6 +26,13 @@ export interface ImageModel {
   readonly expiresAt?: string
   readonly layerCount?: number
   readonly origin: ImageOrigin
+  /**
+   * The home region; `''` when the API does not return it.
+   * @deprecated The Daytona API will stop returning image and snapshot
+   * regions. To choose where a sandbox runs, set the region when you create
+   * it. If you chose a region when you made the image or snapshot, keep that
+   * value and use it.
+   */
   readonly region: string
   readonly retention: ArtifactRetention
   readonly rawRetention: string

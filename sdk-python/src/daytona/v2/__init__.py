@@ -308,6 +308,7 @@ from .errors import (
     TextDecodeError,
     TransferCancelledError,
     AuthenticationError,
+    UnpaidInvoicesError,
     UnprocessableEntityError,
     UnsupportedMediaTypeError,
     UnsupportedOperationError,
@@ -338,6 +339,7 @@ from .snapshot import AsyncSnapshotsService
 from .volume import AsyncVolumesService
 from .types import (
     BucketOptions,
+    BuilderSandboxOptions,
     BulkReadError,
     BulkReadResult,
     BulkWriteFile,
@@ -787,6 +789,7 @@ __all__ = [
     "RegistryKind",
     "SetRegistryKind",
     "BucketOptions",
+    "BuilderSandboxOptions",
     "ServiceUnavailableError",
     "SessionEndedError",
     "SessionNotFoundError",
@@ -809,6 +812,7 @@ __all__ = [
     "TransferCancelSignal",
     "TransferProgressCallback",
     "AuthenticationError",
+    "UnpaidInvoicesError",
     "UnprocessableEntityError",
     "UnsupportedMediaTypeError",
     "UnsupportedOperationError",

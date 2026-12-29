@@ -67,6 +67,8 @@ type CreateMacOSOptions struct {
 	// Persistent retains disk across stop/start and memory across pause/resume.
 	Persistent *bool
 	// Reservation selects a reservation ID or "new"; empty uses a fitting reservation.
+	// With TransparentTCP enabled or an image that received stand-in addresses,
+	// use an existing reservation. Neither "new" nor auto-reserve is available.
 	Reservation string
 	// AutoRenew applies only when Reservation is "new"; nil uses the account default.
 	AutoRenew *bool

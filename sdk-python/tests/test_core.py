@@ -54,6 +54,7 @@ from daytona.v2 import (
     SandboxTerminalStateError,
     Secret,
     Snapshot,
+    UnpaidInvoicesError,
     UsageLimit,
     codes,
 )
@@ -7906,6 +7907,10 @@ def test_source_and_code_dispatch_precedes_generic_and_status_fallback():
         BillingDisabledError,
     )
     assert isinstance(
+        parse_error_payload(409, {"code": "UNPAID_INVOICES", "message": "unpaid", "source": "DAYTONA_API"}),
+        UnpaidInvoicesError,
+    )
+    assert isinstance(
         parse_error_payload(
             409, {"code": "SANDBOX_NOT_RUNNING", "message": "not running", "source": "DAYTONA_PROXY"}
         ),
@@ -14289,7 +14294,13 @@ async def test_image_build_and_pull_submissions_are_ordinary_requests_with_one_o
     images = AsyncImagesService(api)  # type: ignore[arg-type]
 
     await images.build(ImageBuilder.from_dockerfile("FROM python:3.12"), name="built", cpu_arch="arm64")
-    await images.pull("python:3.12", idle_expiry_seconds=60, cpu_arch="amd64", region="eu", timeout=3600)
+    await images.pull(
+        "python:3.12",
+        idle_expiry_seconds=60,
+        cpu_arch="amd64",
+        builder_sandbox={"region": "eu"},
+        timeout=3600,
+    )
     await images.pull("python:3.12", timeout=0)
 
     assert [(spec.timeout, spec.unbounded_read) for spec in api.specs] == [(None, False)] * 6

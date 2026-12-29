@@ -194,7 +194,7 @@ it.each(['bytes', 'file'] as const)('uploads a %s context in parts, completes it
     await writeFile(context, data)
   }
   // When it is built from the context.
-  const image = await service().buildFromContext(context, { dockerfile: 'Dockerfile', name: 'web', region: 'region-c' })
+  const image = await service().buildFromContext(context, { dockerfile: 'Dockerfile', name: 'web', builderSandbox: { region: 'region-c' } })
   // Then the declaration names the archive, the parts carry it whole and
   // unauthenticated, the upload is completed and the build names it.
   expect(json('POST', '/build-contexts')).toEqual({
@@ -524,7 +524,7 @@ it.each([
   { region: ' ', sent: undefined },
   { region: 'eu-1', sent: 'eu-1' },
 ])('declares the upload in region $region as build() selects it', async ({ region, sent }) => {
-  await service().buildFromContext(archive(), { region })
+  await service().buildFromContext(archive(), { builderSandbox: { region } })
   expect((json('POST', '/build-contexts') as { region_id?: string }).region_id).toBe(sent)
   // The build always names the region the upload was verified in.
   expect((json('POST', '/images') as { region_id?: string }).region_id).toBe('region-c')

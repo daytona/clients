@@ -727,8 +727,12 @@ class AsyncDaytona:
 
         ``network_policy`` sets the sandbox's egress policy, as on
         :meth:`create`: it applies from the sandbox's first boot. If the policy
-        cannot be enforced, the API answers ``503``. Change it later with
-        :meth:`AsyncSandbox.update_network_policy`.
+        cannot be enforced, the API answers ``503``. Set ``transparent_tcp=True``
+        in ``outbound_proxy`` to proxy all outbound TCP instead of just web
+        traffic. When enabled, or when creating from an image that received
+        stand-in addresses, use an existing reservation on a supported Mac
+        and omit ``volumes``. Neither ``reservation="new"`` nor auto-reserve
+        is available. Change the policy later with :meth:`AsyncSandbox.update_network_policy`.
 
         ``ca_certificates`` lists CA certificates to trust for TLS in the
         sandbox, each one PEM-encoded X.509 certificate, at most 4. Processes
@@ -1057,7 +1061,7 @@ class AsyncDaytona:
         image = await self.images.build(
             builder,
             idle_expiry_seconds=idle_expiry_seconds,
-            region=build_region,
+            builder_sandbox={"region": build_region},
             cpu_arch=cpu_arch,
         )
         # The build budget starts once the submission (an ordinary request) is accepted.

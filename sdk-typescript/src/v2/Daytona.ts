@@ -319,7 +319,9 @@ export class Daytona {
    * `idempotencyKey`, `waitSeconds` and `createTimeoutSeconds` behave as on
    * {@link create}. `networkPolicy` sets the outbound network policy as on
    * {@link create}; a sandbox with a policy runs only on a Mac that can
-   * enforce it.
+   * enforce it. When `networkPolicy.outboundProxy.transparentTcp` is `true`,
+   * or the image received stand-in addresses, use an existing reservation
+   * on a supported Mac and omit `volumes`. Neither `'new'` nor auto-reserve is available.
    *
    * Creating macOS sandboxes must be enabled for the organization;
    * otherwise the API answers `403` `FEATURE_NOT_ENABLED`

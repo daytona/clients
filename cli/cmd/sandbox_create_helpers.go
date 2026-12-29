@@ -109,11 +109,24 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	if err := setNetworkPolicy(cmd, body, flags); err != nil {
 		return nil, err
 	}
-	if policy, ok := body["network_policy"].(input.Body); ok {
-		if err := checkPassthroughDomains(policy["passthrough_domains"], policy["allow_domains"]); err != nil {
-			return nil, err
+	policy, ok := body["network_policy"].(input.Body)
+	if !ok {
+		policy, _ = body["network_policy"].(map[string]any)
+	}
+	proxy, _ := policy["outbound_proxy"].(map[string]any)
+	if value, present := proxy["transparent_tcp"]; present && value == nil {
+		return nil, cerr.Usage("network_policy.outbound_proxy.transparent_tcp must be a boolean")
+	}
+	if proxy["transparent_tcp"] == true {
+		if !sf.macos {
+			return nil, cerr.Usage("network_policy.outbound_proxy.transparent_tcp requires a macOS sandbox")
 		}
-	} else if policy, ok := body["network_policy"].(map[string]any); ok {
+		// checkMacosCreate checks the decoded lists, including empty lists.
+	} else {
+		// Without default deny, a CIDR list would leave the sandbox open.
+		if cmd.Flags().Changed("allow-cidr") && policy["block_all"] != true && policy["allow_domains"] == nil {
+			return nil, cerr.Usage("--allow-cidr restricts egress only with --block-all or --allow-domain; without them the policy is open")
+		}
 		if err := checkPassthroughDomains(policy["passthrough_domains"], policy["allow_domains"]); err != nil {
 			return nil, err
 		}
@@ -229,7 +242,7 @@ func passthroughDomainUsage(prefix string) string {
 // API answers with NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL.
 func setNetworkPolicy(cmd *cobra.Command, body input.Body, flags sandboxCreateFlags) error {
 	changed := cmd.Flags().Changed
-	proxyChanged := changed(outboundProxyFlag) || changed(outboundProxySecretFlag)
+	proxyChanged := changed(outboundProxyFlag) || changed(outboundProxySecretFlag) || changed(transparentTCPFlag)
 	if !changed("allow-domain") && !changed("allow-cidr") && !changed("block-all") && !proxyChanged && !changed(passthroughDomainFlag) {
 		return nil
 	}
@@ -253,13 +266,6 @@ func setNetworkPolicy(cmd *cobra.Command, body input.Body, flags sandboxCreateFl
 	}
 	if changed("block-all") {
 		policy.Set("block_all", flags.blockAll)
-	}
-	// Judged on the merged policy (flags over --file): without a domain list
-	// the API leaves block_all false, and an open policy ignores allow_cidrs,
-	// so the sandbox would be created unrestricted while the command line
-	// reads like an allow list.
-	if changed("allow-cidr") && policy["block_all"] != true && policy["allow_domains"] == nil {
-		return cerr.Usage("--allow-cidr restricts egress only with --block-all or --allow-domain; without them the policy is open")
 	}
 	return nil
 }

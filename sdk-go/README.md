@@ -529,7 +529,15 @@ if err != nil {
 
 All create options are checked before the billed build. The shared `CPUArch` type
 provides `CPUArchAMD64` and `CPUArchARM64` for both sandbox and image options.
-`Region` and `CPUArch` apply to both stages. `BuildTimeout` bounds readiness
+`Region` and `CPUArch` apply to both stages. To choose the region a build or
+import runs in elsewhere, set `BuildImageOptions.BuilderSandbox`
+(`BuilderSandbox{Region: "<region>"}`); `BuildImageOptions.Region` is
+deprecated and works as before, and naming two different regions returns
+`ErrBadRequest`. The `Region` and `AvailableIn` of an `Image` or a `Snapshot`
+are deprecated too, because the Daytona API will stop returning them; they are
+`""` and nil when it does not. To choose where a sandbox runs, set the region
+when you create it. If you chose a region when you made the image or snapshot,
+keep that value and use it. `BuildTimeout` bounds readiness
 separately (zero or `WaitForever` means no SDK deadline); the sandbox then
 receives its full `Wait`.
 Build failures return `*ImageBuildFailedError` without creating a sandbox.
@@ -710,10 +718,9 @@ with `sandbox.UpdateNetworkPolicy`.
 to the proxy and never into the sandbox; it needs an `https` URL, which the
 SDK checks before sending, and an empty one means no credentials. The
 secret's allowed domains must include the proxy host (`["*"]` for an IP
-address host), or the API refuses it. An update replaces the whole policy: a
-spec with only `OutboundProxy` drops `BlockAll` and the allow lists, opening
-egress through the proxy, and one with a nil `OutboundProxy` removes the
-proxy. `GetNetworkPolicy` reports it as
+address host), or the API refuses it. An update replaces the whole policy:
+repeat the rules you want to keep. A nil `OutboundProxy` removes the proxy.
+`GetNetworkPolicy` reports it as
 `NetworkPolicy.OutboundProxy` with the normalized URL, nil when egress is not
 proxied. The proxy works on Linux and macOS where support is enabled. If
 removal on macOS matches `ErrMacosOutboundProxyRemovalRequiresStop` through
@@ -722,6 +729,24 @@ then retry the removal. An ephemeral sandbox cannot stop; create a
 replacement without the proxy. Adding a proxy returns `ErrBadRequest`
 when macOS proxy support is disabled, or `ErrServiceUnavailable` when the
 outbound proxy feature is disabled.
+
+**All outbound TCP on macOS.** Set `TransparentTCP: true` in
+`OutboundProxySpec` to send SSH, database connections and other TCP traffic
+through the proxy without configuring each client. DNS lookups return
+stand-in addresses and the proxy resolves the names. Other traffic, including
+UDP, is blocked. Port 80 accepts only HTTP and port 443 only TLS with a server
+name, so SSH on port 443 closes. Enabling this on a running sandbox closes
+its open connections.
+
+Use an existing reservation on a Mac that supports transparent TCP.
+`Reservation: "new"` is rejected and auto-reserve is unavailable. Do not
+attach volumes. These limits also apply to copies of disks that received
+stand-in addresses, even after opting out. Omit `AllowDomains`, `AllowCIDRs`
+and `PassthroughDomains`.
+`BlockAll` defaults to true in this mode and cannot be false. **To turn off
+`TransparentTCP` and still block direct connections, explicitly keep
+`BlockAll` set to true in the replacement policy.** Omitting both opens
+direct access.
 
 **TLS passthrough.** `NetworkPolicySpec.PassthroughDomains` lists entries of
 `AllowDomains` whose HTTPS connections on TCP port 443 are relayed without TLS

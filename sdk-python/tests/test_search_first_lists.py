@@ -15,11 +15,19 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+import anyio
 import pytest
 from network_policy_test_server import FakeApi, PlannedResponse
 
 from daytona import AsyncDaytona, AsyncDaytonaV2Client, Daytona, DaytonaConfig
-from daytona.v2 import BadRequestError, DaytonaError, NotFoundError, SearchUnavailableError
+from daytona.v2 import (
+    BadRequestError,
+    DaytonaError,
+    ListResult,
+    NotFoundError,
+    SearchUnavailableError,
+    Snapshot,
+)
 from daytona.v2.services import _search_not_served, _search_or_list, _SearchProbe
 
 pytestmark = pytest.mark.anyio
@@ -206,6 +214,70 @@ async def test_a_list_raises_a_501_with_another_code_without_falling_back(case: 
     assert paths == [case.search_path + case.query]
     assert isinstance(error, DaytonaError)
     assert (error.status_code, error.code) == (501, "NOT_IMPLEMENTED")
+
+
+@pytest.mark.parametrize("sync", [False, True], ids=["async", "sync"])
+@pytest.mark.parametrize("search_status", [200, 404, 501])
+async def test_snapshot_sizes_on_detail_and_list(
+    monkeypatch: pytest.MonkeyPatch, sync: bool, search_status: int
+) -> None:
+    sizes = [
+        {"bytes": None, "memory_bytes": 1024, "disk_bytes": 4096},
+        {"bytes": 2048, "memory_bytes": 1024, "disk_bytes": 4096},
+        {"bytes": 2048, "memory_bytes": 1024},
+        {"bytes": 2048, "memory_bytes": 1024, "disk_bytes": None},
+        {"bytes": 2048, "memory_bytes": None, "disk_bytes": 0},
+        {"bytes": None, "memory_bytes": None, "disk_bytes": 4294967297},
+    ]
+    items = [
+        {**_SNAPSHOT, **size, "id": f"snap_{i}", "cursor": f"c{i}", "sandbox_id": "sbx"}
+        for i, size in enumerate(sizes, 1)
+    ]
+    responses = [PlannedResponse(200, {**_SNAPSHOT, **sizes[0]})]
+    query = "?cursor=start&limit=6&sandbox_id=sbx"
+    paths = ["/snapshots/snap_1", "/snapshots/search" + query]
+    body = {"snapshots": items, "next_cursor": "c6"}
+    if search_status == 200:
+        body.update(total=8, total_relation="eq")
+    else:
+        code = "NOT_FOUND" if search_status == 404 else "SEARCH_NOT_CONFIGURED"
+        responses.append(PlannedResponse(search_status, _error(code)))
+        paths.append("/snapshots" + query)
+    responses.append(PlannedResponse(200, body))
+
+    config = DaytonaConfig(api_key="key")
+
+    def read_sync() -> tuple[Snapshot, ListResult[Snapshot]]:
+        with Daytona(config) as root:
+            snapshots = root.v2.snapshots
+            return snapshots.get("snap_1"), snapshots.list(cursor="start", limit=6, sandbox_id="sbx")
+
+    with FakeApi(responses) as api:
+        monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
+        if sync:
+            detail, page = await anyio.to_thread.run_sync(read_sync)
+        else:
+            async with AsyncDaytona(config) as async_root:
+                detail = await async_root.v2.snapshots.get("snap_1")
+                page = await async_root.v2.snapshots.list(cursor="start", limit=6, sandbox_id="sbx")
+    assert [(r.method, r.path) for r in api.requests] == [("GET", path) for path in paths]
+    assert (detail.bytes, detail.memory_bytes, detail.disk_bytes) == (None, 1024, 4096)
+    assert page.next_cursor == "c6"
+    assert [(s.bytes, s.memory_bytes, s.disk_bytes) for s in page.items] == [
+        (size["bytes"], size["memory_bytes"], size.get("disk_bytes")) for size in sizes
+    ]
+
+
+@pytest.mark.parametrize("field", ["memory_bytes", "disk_bytes"])
+@pytest.mark.parametrize("value", ["4096", 1.25])
+async def test_snapshot_rejects_non_integer_sizes(field: str, value: str | float) -> None:
+    error, paths = await _run(
+        [PlannedResponse(200, {**_SNAPSHOT, field: value})], lambda v2: v2.snapshots.get("snap_1")
+    )
+    assert paths == ["/snapshots/snap_1"]
+    assert isinstance(error, BadRequestError)
+    assert (error.status_code, error.code, error.source) == (400, "BAD_REQUEST", "SDK")
+    assert field in str(error)
 
 
 @pytest.mark.parametrize(("status", "code"), [(501, "SEARCH_NOT_CONFIGURED"), (404, "NOT_FOUND")])
