@@ -54,18 +54,20 @@ func decodeAndCreateMacos(cmd *cobra.Command, a *app.App, _ sandboxCreateFlags, 
 	if err != nil {
 		return err
 	}
-	submit := home
+	var includedRegion string
 	if !a.Mode.AssumeYes && (req.Reservation == nil || *req.Reservation == "") {
-		if region := includedMacRegion(cmd.Context(), home, req.RegionId); region != "" {
-			// Pin both the route and the project credential checked by the catalog.
-			req.RegionId = &region
-			headers.Set("X-Daytona-Region", region)
-			submit = home.WithoutExchange()
+		includedRegion, err = includedMacRegion(cmd.Context(), home, req.RegionId)
+		if err != nil {
+			return err
+		}
+		if includedRegion != "" {
+			req.RegionId = &includedRegion
+			headers.Set("X-Daytona-Region", includedRegion)
 		} else if err := a.Confirm("buy", "a 24-hour Mac reservation billed to the organization if needed to create this sandbox"); err != nil {
 			return err
 		}
 	}
-	return postCreate(cmd, a, home, submit, req, headers)
+	return postCreate(cmd, a, home, includedRegion, req, headers)
 }
 
 // checkMacosCreate refuses, before the purchase confirmation and any request,

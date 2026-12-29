@@ -746,7 +746,7 @@ info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
 `client.MacModels().Catalog(ctx, nil)` reports `Included` per region. When
 it points to `true`, call `client.CreateMacOS(ctx, "base-macos", nil)` with
 that project's key. There is no purchase or reservation ID. A `false` value
-means select a non-default project; `nil` means no inclusion was reported.
+means Macs are not included in this project; `nil` means no inclusion was reported.
 `Sandbox.Info().MacDevelopment` can show boot progress and the pause limit.
 
 ## GPU sandboxes

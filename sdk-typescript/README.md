@@ -993,8 +993,8 @@ they throw `ForbiddenError` (403).
 If `await daytona.v2.macModels.catalog()` reports `included: true` for your
 region, call `await daytona.v2.createMacos('base-macos')` with that project's
 key. Omit the reservation, model and renewal options. No purchase is made,
-even if all Macs are busy. `included: false` means select a non-default
-project. `sandbox.macDevelopment` can show boot progress and the pause limit.
+even if all Macs are busy. `included: false` means Macs are not included in
+this project. `sandbox.macDevelopment` can show boot progress and the pause limit.
 
 For rentals (`included` absent), a sandbox runs on a dedicated Mac
 reserved by your organization. Create one with

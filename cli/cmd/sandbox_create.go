@@ -152,16 +152,16 @@ func decodeAndCreate[T any](cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	if err != nil {
 		return err
 	}
-	return postCreate(cmd, a, home, home, req, headers)
+	return postCreate(cmd, a, home, "", req, headers)
 }
 
-func postCreate(cmd *cobra.Command, a *app.App, home, submit *api.Client, req any, headers http.Header) error {
+func postCreate(cmd *cobra.Command, a *app.App, home *api.Client, includedRegion string, req any, headers http.Header) error {
 	path := cmd.Annotations["path"]
 	var err error
 	var created api.Raw[gen.SandboxCreateOperation]
 	var retryTime time.Duration
 	attempt := func() error {
-		return submit.DoWithHeaders(cmd.Context(), http.MethodPost, path, nil, headers, req, &created)
+		return home.DoWithHeaders(cmd.Context(), http.MethodPost, path, nil, headers, req, &created)
 	}
 	if path == "/sandboxes" && !a.Globals.NoWait {
 		timeout, parseErr := workload.ParseTimeout(a.Globals.Timeout)
@@ -172,7 +172,7 @@ func postCreate(cmd *cobra.Command, a *app.App, home, submit *api.Client, req an
 		err = retryErr
 		retryTime = timeout - remaining
 	} else {
-		err = attempt()
+		err = submitWithMacInclusion(home, includedRegion, attempt)
 	}
 	if err != nil {
 		return withRetryKeyHint(err, headers.Get("Idempotency-Key"))

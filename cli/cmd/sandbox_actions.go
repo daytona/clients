@@ -178,19 +178,26 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 			if err != nil {
 				return err
 			}
-			waitClient := resolved.Client
+			var includedRegion string
 			if verb == "start" && resolved.Detail.Class == workload.ClassMacOS && !a.Mode.AssumeYes {
-				if includedMacRegion(cmd.Context(), resolved.Client, &resolved.Detail.RegionId) != "" {
-					resolved.Client = resolved.Client.WithoutExchange()
-				} else if err := confirmMacStartPurchase(cmd, resolved); err != nil {
+				includedRegion, err = includedMacRegion(cmd.Context(), resolved.Client, &resolved.Detail.RegionId)
+				if err != nil {
 					return err
+				}
+				if includedRegion == "" {
+					if err := confirmMacStartPurchase(cmd, resolved); err != nil {
+						return err
+					}
 				}
 			}
 			var result any
 			var waitID, waitFor string
-			attempt := func() error {
+			submit := func() error {
 				result, waitID, waitFor, err = run(cmd, resolved)
 				return err
+			}
+			attempt := func() error {
+				return submitWithMacInclusion(resolved.Client, includedRegion, submit)
 			}
 			if (verb == "start" || verb == "resume") && !a.Globals.NoWait {
 				timeout, err = resolved.Client.RetryCapacity(cmd.Context(), timeout, attempt)
@@ -200,7 +207,6 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 			if err != nil {
 				return err
 			}
-			resolved.Client = waitClient
 			waitOptions := workload.SandboxWaitOptions{
 				ID:      waitID,
 				Target:  waitFor,

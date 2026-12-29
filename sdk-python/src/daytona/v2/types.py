@@ -1020,8 +1020,8 @@ class MacCatalogRegion:
     models: tuple[MacCatalogModel, ...]
     #: Most periods one request can buy or add. None if the API does not report it.
     max_reservation_periods: Optional[int] = None
-    #: True for Macs included without a reservation. False means select a non-default
-    #: project in this organization. None for rentals or when the API does not report it.
+    #: True for Macs included without a reservation. False if this project does not
+    #: include Macs. None for rentals or when the API does not report it.
     included: Optional[bool] = None
 
 

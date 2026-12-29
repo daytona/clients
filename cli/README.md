@@ -587,10 +587,10 @@ output.
 
 ### macOS sandboxes
 
-If your project includes Macs, use its project key and run
-`daytona sandbox create-macos --image base-macos`. Omit `--reservation`,
-`--model` and `--auto-renew`. The CLI checks the selected region with that
-key before skipping purchase confirmation. A busy included Mac never turns
+If your project includes Macs, run `daytona sandbox create-macos --image base-macos`.
+Omit `--reservation`, `--model` and `--auto-renew`. The CLI checks the
+selected project and region before skipping purchase confirmation and checks
+again if it refreshes your login to retry the request. A busy included Mac never turns
 into a purchase. If you see a purchase prompt instead, check the project and
 region before continuing.
 

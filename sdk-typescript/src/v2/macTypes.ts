@@ -62,7 +62,7 @@ export interface MacCatalogModel {
 export interface MacCatalogRegion {
   readonly id: string
   readonly defaultModel: string
-  /** True for Macs included without a reservation, false to select a non-default project. Omitted for rentals. */
+  /** True for Macs included without a reservation, false if this project does not include Macs. Omitted for rentals. */
   readonly included?: boolean
   readonly models: readonly MacCatalogModel[]
   /** Most periods one request can buy or add. Absent if the API does not report it. */

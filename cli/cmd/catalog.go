@@ -301,28 +301,88 @@ func formatTermPrices(prices *[]gen.MacTermPrice) string {
 
 // includedMacRegion checks the project on the exact endpoint that will receive
 // the create or start. An unavailable or older catalog grants no exemption.
-func includedMacRegion(ctx context.Context, client *api.Client, requested *string) string {
+func includedMacRegion(ctx context.Context, client *api.Client, requested *string) (string, error) {
 	var query url.Values
 	if requested != nil {
 		query = url.Values{"region_ids": {*requested}}
 	}
 	var catalog gen.MacCatalog
 	if err := client.Do(ctx, http.MethodGet, "/mac-catalog", query, nil, &catalog); err != nil {
-		return ""
+		switch cerr.ExitCode(err) {
+		case cerr.ExitAuth, cerr.ExitForbidden:
+			return "", err
+		}
+		return "", nil
 	}
 	var included string
+	excluded := false
 	for _, region := range catalog.Regions {
 		if requested != nil && region.Id != *requested {
 			continue
 		}
-		if region.Included != nil && *region.Included {
-			if included != "" || region.Id == "" {
-				return ""
+		if region.Included == nil {
+			continue
+		}
+		if region.Id == "" {
+			return "", nil
+		}
+		if !*region.Included {
+			excluded = true
+			continue
+		}
+		if included != "" {
+			return "", nil
+		}
+		included = region.Id
+	}
+	if included == "" && excluded {
+		return "", cerr.Usage("Macs are not included in this project").WithHint("use a project that includes Macs")
+	}
+	if included != "" {
+		for _, region := range catalog.Regions {
+			if region.Id == included && (region.Included == nil || !*region.Included) {
+				return "", nil
 			}
-			included = region.Id
 		}
 	}
-	return included
+	return included, nil
+}
+
+// A replacement login credential must prove inclusion before the transport
+// replays the write. Restore ordinary refresh for subsequent detail reads.
+func submitWithMacInclusion(client *api.Client, region string, submit func() error) error {
+	exchange := client.OnUnauthorized
+	if region == "" || exchange == nil {
+		return submit()
+	}
+	var checkErr error
+	client.OnUnauthorized = func(ctx context.Context, rejected string) (string, error) {
+		fresh, err := exchange(ctx, rejected)
+		if err != nil || fresh == "" || fresh == rejected {
+			return fresh, err
+		}
+		replacement := client.WithoutExchange()
+		replacement.Credential = fresh
+		checked, err := includedMacRegion(ctx, replacement, &region)
+		if err != nil {
+			checkErr = err
+		} else if checked != region {
+			checkErr = cerr.Usage("could not confirm that Macs are included in %s after refreshing your login", region).
+				WithHint("check your project and region before retrying")
+		}
+		if checkErr != nil {
+			return "", checkErr
+		}
+		return fresh, nil
+	}
+	defer func() { client.OnUnauthorized = exchange }()
+	client.RearmUnauthorized()
+	err := submit()
+	// The transport otherwise returns the original 401 or 403 on exchange failure.
+	if checkErr != nil {
+		return checkErr
+	}
+	return err
 }
 
 // fetchMacCatalog reads `GET /mac-catalog` from a regional API endpoint,

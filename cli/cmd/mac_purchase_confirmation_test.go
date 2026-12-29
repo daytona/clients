@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/assert"
@@ -44,6 +45,7 @@ func macStartCatalog(response string) expectedRequest {
 
 const includedMacB = `{"id":"region-b","included":true,"default_model":"m4-10c-16g","models":[]}`
 const includedMacA = `{"id":"region-a","included":true,"default_model":"m4-10c-16g","models":[]}`
+const excludedMacB = `{"id":"region-b","included":false,"default_model":"m4-10c-16g","models":[]}`
 
 func TestMacPurchase_includedCreatePinsRegionAndProject(t *testing.T) {
 	dir := cfgDir(t)
@@ -88,7 +90,7 @@ func TestMacPurchase_requiresMatchingIncludedRegion(t *testing.T) {
 	}{
 		{"wrong region", "region-b", `{"regions":[` + includedMacA + `]}`},
 		{"ambiguous", "", `{"regions":[` + includedMacA + `,` + includedMacB + `]}`},
-		{"false", "region-b", `{"regions":[{"id":"region-b","included":false,"default_model":"m4-10c-16g","models":[]}]}`},
+		{"conflicting entries", "region-b", `{"regions":[` + includedMacB + `,` + excludedMacB + `]}`},
 		{"older server", "", macCatalogFixture()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -102,6 +104,140 @@ func TestMacPurchase_requiresMatchingIncludedRegion(t *testing.T) {
 			require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
 			require.ErrorContains(t, err, "24-hour Mac reservation")
 		})
+	}
+}
+
+func TestMacPurchase_projectExclusionDoesNotOfferPurchase(t *testing.T) {
+	id := testMacSandboxID
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"create", []string{"sandbox", "create-macos", "--image", "base-macos", "--no-wait"}},
+		{"selected region", []string{"sandbox", "create-macos", "--image", "base-macos", "--region", "region-b", "--no-wait"}},
+		{"start", []string{"sandbox", "start", id, "--no-wait"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests []expectedRequest
+			if tc.name == "start" {
+				requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "stopped")})
+			}
+			read := macStartCatalog(`{"regions":[` + excludedMacB + `]}`)
+			if tc.name == "create" {
+				read.query = ""
+			}
+			_, _, err := runCLIAllRequests(t, tc.args, append(requests, read))
+			require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+			message := stderrOf(err)
+			require.Contains(t, message, "Macs are not included in this project")
+			require.Contains(t, message, "use a project that includes Macs")
+			require.NotContains(t, message, "--yes")
+			require.NotContains(t, message, "reservation")
+		})
+	}
+}
+
+func TestMacPurchase_catalogPermissionErrorDoesNotOfferPurchase(t *testing.T) {
+	_, _, err := runCLIAllRequests(t, []string{"sandbox", "create-macos", "--image", "base-macos", "--no-wait"}, []expectedRequest{
+		{method: http.MethodGet, path: "/mac-catalog", status: 403, response: `{"code":"FORBIDDEN","message":"permission denied","source":"DAYTONA_API"}`},
+	})
+	require.Equal(t, cerr.ExitForbidden, cerr.ExitCode(err))
+	require.NotContains(t, stderrOf(err), "--yes")
+}
+
+func TestMacPurchase_rechecksLoginBeforeReplayingIncludedWrite(t *testing.T) {
+	const included = `{"regions":[` + includedMacB + `]}`
+	const unauthorized = `{"code":"UNAUTHORIZED","message":"expired","source":"DAYTONA_API"}`
+	const forbidden = `{"code":"FORBIDDEN","message":"permission denied","source":"DAYTONA_API"}`
+	id := testMacSandboxID
+	for _, cmd := range []struct {
+		args           []string
+		path, response string
+	}{
+		{[]string{"sandbox", "create-macos", "--image", "base-macos", "--no-wait"}, "/sandboxes/macos", macPurchaseCreated},
+		{[]string{"sandbox", "start", id, "--no-wait"}, "/sandboxes/" + id + "/start", wakeAck(id)},
+	} {
+		for _, tc := range []struct {
+			name, catalog string
+			status, exit  int
+		}{
+			{"included", included, 200, 0},
+			{"cached key forbidden", included, 200, 0},
+			{"other region", `{"regions":[` + includedMacA + `]}`, 200, cerr.ExitUsage},
+			{"excluded", `{"regions":[` + excludedMacB + `]}`, 200, cerr.ExitUsage},
+			{"no inclusion", macCatalogFixture(), 200, cerr.ExitUsage},
+			{"catalog forbidden", forbidden, 403, cerr.ExitForbidden},
+			{"catalog unauthorized", unauthorized, 401, cerr.ExitAuth},
+			{"catalog unavailable", `{"code":"SERVICE_UNAVAILABLE","message":"try again"}`, 503, cerr.ExitUsage},
+			{"write rejected twice", included, 200, cerr.ExitAuth},
+		} {
+			t.Run(cmd.args[1]+"/"+tc.name, func(t *testing.T) {
+				f := macPurchaseAPI(t)
+				f.on("GET", "/sandboxes/"+id, 200, sandboxDetailFixture(id, "macos", "stopped"))
+				dir := cfgDir(t)
+				oidcProfile(t, dir, f.srv.URL, time.Hour)
+				old, fresh := "Bearer pt_x", "Bearer pt_xx"
+				if tc.name == "cached key forbidden" {
+					old, fresh = "Bearer dtn_old", "Bearer dtn_fresh"
+					f.on("GET", "/orgs", 200, organizationsFixture())
+					mint := "/projects/" + testProjP1 + "/api-keys"
+					f.on("POST", mint, 201, apiKeyFixture("8", testProjP1, "dtn_old", []string{"read:sandboxes"}))
+					_, stderr, code := run(t, dir, nil, "sandbox", "get", id)
+					require.Zero(t, code, stderr)
+					f.on("POST", mint, 201, apiKeyFixture("9", testProjP1, "dtn_fresh", []string{"read:sandboxes", "write:sandboxes"}))
+				} else {
+					installIssuer(t, f, 300)
+				}
+				f.handle("GET", "/mac-catalog", func(w http.ResponseWriter, r *http.Request) {
+					if r.Header.Get("Authorization") == old {
+						_, _ = io.WriteString(w, included)
+						return
+					}
+					assert.Equal(t, "region_ids=region-b", r.URL.RawQuery)
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, tc.catalog)
+				})
+				f.handle("POST", cmd.path, func(w http.ResponseWriter, r *http.Request) {
+					if cmd.args[1] == "create-macos" {
+						assert.Equal(t, "region-b", r.Header.Get("X-Daytona-Region"))
+					}
+					switch {
+					case r.Header.Get("Authorization") == fresh && tc.name != "write rejected twice":
+						w.WriteHeader(http.StatusAccepted)
+						_, _ = io.WriteString(w, cmd.response)
+					case tc.name == "cached key forbidden":
+						w.WriteHeader(http.StatusForbidden)
+						_, _ = io.WriteString(w, forbidden)
+					default:
+						w.WriteHeader(http.StatusUnauthorized)
+						_, _ = io.WriteString(w, unauthorized)
+					}
+				})
+
+				_, stderr, code := run(t, dir, nil, cmd.args...)
+				require.Equal(t, tc.exit, code, stderr)
+				require.NotContains(t, stderr, "--yes")
+				if tc.name == "excluded" {
+					require.Contains(t, stderr, "use a project that includes Macs")
+				}
+				var calls []string
+				for _, r := range f.requests {
+					switch r.Path {
+					case "/mac-catalog":
+						calls = append(calls, "catalog "+r.Auth)
+					case cmd.path:
+						calls = append(calls, "write "+r.Auth)
+					case "/reservations":
+						t.Fatal("unexpected rental fallback")
+					}
+				}
+				want := []string{"catalog " + old, "write " + old, "catalog " + fresh}
+				if tc.catalog == included {
+					want = append(want, "write "+fresh)
+				}
+				require.Equal(t, want, calls)
+			})
+		}
 	}
 }
 
