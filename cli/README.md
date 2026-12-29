@@ -390,11 +390,12 @@ the import or build runs in as `--builder-region`, or as
 organization's, then the platform's default region. They also require a
 narrower region than `earth` or a broad area and return 400 when the selected
 region is too broad. Their `--region`, and a top-level `region_id` in `--file`,
-are deprecated: they work as before and print a warning. Flags override
-`--file`, and two different regions in the flags, or in the file, are refused.
+are deprecated: they work as before and print a warning, which `--quiet`
+hides. Flags override `--file`, and two different regions in the flags, or in
+the file, are refused.
 `image list --region` is deprecated too, because the Daytona API will stop
 returning image and snapshot regions; once it does, the filter ends with an
-error. To choose where a sandbox runs, set the region when you create it. If
+error unless there are no images to filter. To choose where a sandbox runs, set the region when you create it. If
 you chose a region when you made the image or snapshot, keep that value and
 use it.
 
@@ -996,8 +997,8 @@ commands that use them; any other command rejects them as unknown flags
 (exit 2). `--region` is on `sandbox create*`, `sandbox list`, `sandbox
 search`, `image list`, `image create`, `image build`, `reservation create`,
 `cpu-type list` and `mac-model list`; on the three `image` commands it is
-deprecated. A renamed flag's old spelling is
-refused with a hint that names the new one.
+deprecated and still accepted. An old flag spelling the CLI no longer accepts
+is refused with a hint that names the new one.
 
 `daytona upgrade [path] [options...]` runs the SDK migration tool for the
 project at `path` (default: the current directory): `npx @daytona/upgrade` for
@@ -1939,7 +1940,8 @@ case (`Name`, `CORES_MAX`), is refused (exit 2). Keys of map values such as
 `env` and `labels` are names of your own and are sent as given. A field whose
 value is one of several shapes (`image create`'s `source`) is checked by its
 `type`: an unknown `type`, or a key the chosen shape does not have, is refused
-too. The bodies use the API's request fields:
+too. The bodies use the API's request fields, except `builder_sandbox`, whose
+`region_id` the CLI sends as the request's region:
 
 | Command | Body |
 |---|---|

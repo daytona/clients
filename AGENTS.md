@@ -1173,7 +1173,8 @@ TypeScript tool).
   Go `BuilderSandbox` (CLI `--builder-region`, `--file`
   `builder_sandbox.region_id`). `region` there is the deprecated older name
   (Python `FutureWarning`, TS one process warning, Go `// Deprecated:`, the
-  CLI one stderr line per invocation), as is `image list --region`; two names
+  CLI one stderr line per invocation unless `--quiet`), as is
+  `image list --region`; two names
   for different regions are refused before any request. One place per language
   writes the wire field: Python `set_builder_region`, TS `builderRegionBody`,
   Go `imageBuildRequest.Region` and the upload declaration.

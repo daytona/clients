@@ -8,4 +8,4 @@ working. Python raises a `FutureWarning` at the calling line (at an `asyncio`
 line when the coroutine is handed straight to `asyncio.gather()`,
 `create_task()` or `wait_for()`), TypeScript in Node.js emits one
 `DeprecationWarning` process warning per process, and the CLI prints one line
-on stderr per command.
+on stderr per command (`--quiet` hides it).
