@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import axios, { AxiosHeaders } from 'axios'
 import type { AxiosInstance } from 'axios'
 import { createRegion } from '../src/v2/clientCreateOptions.js'
@@ -133,6 +136,38 @@ describe.each(Object.entries(CALLS))('the builder region of %s', (_name, call) =
       expect(sent[0]?.body).not.toHaveProperty('region_id')
       expect(submission?.body.region_id).toBe('default-region')
     }
+  })
+})
+
+describe('a build whose options change after the call', () => {
+  let directory: string
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'image-region-'))
+    await writeFile(join(directory, 'Dockerfile'), 'FROM alpine')
+    await writeFile(join(directory, 'context.tar'), 'archive bytes')
+  })
+  afterEach(() => rm(directory, { recursive: true, force: true }))
+
+  const builds: Readonly<Record<string, (images: ImagesService, options: BuildImageOptions) => Promise<Image>>> = {
+    'bytes': (images, options) => images.buildFromContext(new TextEncoder().encode('archive bytes'), options),
+    'a tar path': (images, options) => images.buildFromContext(join(directory, 'context.tar'), options),
+    'a directory': (images, options) => images.buildFromContext(directory, options),
+    'a builder with local files': (images, options) => images.build(ImageBuilder.fromRegistry('alpine').addLocalFile(__filename, '/test.ts'), options),
+  }
+  it.each(Object.keys(builds).flatMap((context) => ['region', 'builderSandbox'].map((option) => [context, option] as const)))('keeps the first values for %s and %s', async (context, option) => {
+    const { images, sent } = buildApi()
+    // Given a build started with one options object.
+    const target: { region?: string } = { region: 'eu' }
+    const options = option === 'region' ? Object.assign(target, { name: 'first' }) : { name: 'first', builderSandbox: target }
+    const building = builds[context]!(images, options)
+    // When the caller reuses that object, nested ones included, for the next build.
+    options.name = 'second'
+    target.region = 'us'
+    await building
+    // Then the first build is declared and submitted with what it was given.
+    expect(sent.map(({ path }) => path)).toEqual(['/build-contexts', '/images'])
+    expect(sent.map(({ body }) => body.region_id)).toEqual(['eu', 'eu'])
+    expect(sent[1]?.body.name).toBe('first')
   })
 })
 

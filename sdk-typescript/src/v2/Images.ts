@@ -32,7 +32,7 @@ import { retrySandboxTransition } from './sandboxTransitionRetry.js'
 import type { GetArtifactOptions } from './artifactOptions.js'
 import { INTERNAL, assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
-import { builderRegion, builderRegionBody, warnImageRegionDeprecated } from './imageRegion.js'
+import { builderRegion, builderRegionBody, warnImageRegionDeprecated, withBuilderRegion } from './imageRegion.js'
 import { iterPages } from './pages.js'
 
 export type { GetArtifactOptions } from './artifactOptions.js'
@@ -165,11 +165,12 @@ export class ImagesService {
    */
   public async build(builder: ImageBuilder, options: BuildImageOptions = {}): Promise<Image> {
     if (!isImageBuilder(builder)) throw badRequest('images.build() takes an ImageBuilder (ImageBuilder.fromDockerfile(...), .fromRegistry(...))')
-    assertKnownOptions('BuildImageOptions', options, BUILD_IMAGE_OPTION_KEYS)
+    options = snapshotOptions('BuildImageOptions', options, BUILD_IMAGE_OPTION_KEYS) ?? {}
     // Validate every image option before inspecting or reading any local file.
     const request = buildImageRequest(builder, options)
     warnImageRegionDeprecated(options.region)
     if (localSourcesOf(builder).length !== 0) {
+      options = withBuilderRegion(options)
       if (request.name !== undefined && request.idle_expiry_seconds !== undefined) {
         throw badRequest('idleExpirySeconds applies only to an anonymous image; omit name or idleExpirySeconds')
       }
@@ -198,10 +199,11 @@ export class ImagesService {
    * build, as in {@link build}.
    */
   public async buildFromContext(context: BuildContext, options: BuildFromContextOptions = {}): Promise<Image> {
-    assertKnownOptions('BuildFromContextOptions', options, BUILD_FROM_CONTEXT_OPTION_KEYS)
+    options = snapshotOptions('BuildFromContextOptions', options, BUILD_FROM_CONTEXT_OPTION_KEYS) ?? {}
     // Checked before filesystem access or upload, as build() checks before its request.
     const imageOptions = imageOptionsBody(options)
     warnImageRegionDeprecated(options.region)
+    options = withBuilderRegion(options)
     // Checked before the upload: the API refuses the pair only at the build.
     if (imageOptions.name !== undefined && imageOptions.idle_expiry_seconds !== undefined) {
       throw badRequest('idleExpirySeconds applies only to an anonymous image; omit name or idleExpirySeconds')
