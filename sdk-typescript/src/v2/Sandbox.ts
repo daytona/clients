@@ -80,6 +80,7 @@ import type {
   RunOptions,
   ProcessResult,
   MacBootMode,
+  MacDevelopment,
   SandboxAccessToken,
   SandboxConnectOptions,
   SandboxHandleJSON,
@@ -437,6 +438,11 @@ export class Sandbox {
    */
   public get macBootMode(): MacBootMode | undefined {
     return this.observed.macBootMode
+  }
+
+  /** Boot progress and pause limits from the last detail read, for projects with included macOS capacity. */
+  public get macDevelopment(): MacDevelopment | undefined {
+    return this.observed.macDevelopment
   }
   /** Whether the sandbox keeps writable state across stop/start and memory
    * across pause/resume; undefined until known. */

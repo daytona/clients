@@ -25,7 +25,7 @@ const MAC_PRICE: ResponseFields = {
 }
 const MAC_CATALOG: ResponseFields = {
   regions: arrayOf(nested({
-    id: 'string', default_model: 'string', max_reservation_periods: 'integer?',
+    id: 'string', default_model: 'string', included: 'boolean?', max_reservation_periods: 'integer?',
     models: arrayOf(nested({ model: nested(MAC_MODEL), available: 'integer', price: nested(MAC_PRICE, 'nullable') })),
   })),
 }
@@ -77,6 +77,7 @@ export class MacModelsService {
       regions: data.regions.map((region) => ({
         id: region.id,
         defaultModel: region.default_model,
+        included: region.included ?? undefined,
         maxReservationPeriods: region.max_reservation_periods ?? undefined,
         models: region.models.map((entry) => ({
           model: mapMacModel(entry.model),

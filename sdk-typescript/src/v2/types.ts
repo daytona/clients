@@ -1014,6 +1014,7 @@ export interface SandboxDto {
   snapshot?: { readonly id: string; readonly name?: string | null } | null
   /** macOS only: set on the `running` that ends a resume; null otherwise. */
   mac_boot_mode?: string | null
+  mac_development?: api.Sandbox['mac_development']
   /** macOS only: the reservation selected for this sandbox. `GET /sandboxes/search` items omit it. */
   reservation_id?: string | null
   /** macOS only: SHA-256 fingerprints of the sandbox's CA certificates; omitted when empty. */
@@ -1967,7 +1968,7 @@ export type VolumeState = (typeof API_VOLUME_STATUSES)[number] | 'unknown'
 export type VolumeType = (typeof API_VOLUME_TYPES)[number] | 'unknown'
 
 export type {
-  MacResources, MacModel, MacPrice, MacTermPrice, MacCatalogModel, MacCatalogRegion, MacCatalog,
+  MacResources, MacModel, MacPrice, MacTermPrice, MacCatalogModel, MacCatalogRegion, MacCatalog, MacDevelopment,
   MacReservation, MacReservationStatus, MacReservationEndReason, MacReservationOrigin,
   MacReservationFeature, MacReservationSoftware,
   MacReservationBatch, ListReservationsOptions, CreateReservationOptions,

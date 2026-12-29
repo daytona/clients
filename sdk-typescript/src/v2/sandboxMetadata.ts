@@ -14,13 +14,14 @@ import { isBlank } from './pyText.js'
 import { usablePathId } from './pathSegment.js'
 import { arrayOf, checkResponse, nested } from './responseFields.js'
 import type { ResponseFields } from './responseFields.js'
-import type { ImageRef, MacBootMode, SandboxClass, SandboxDto, SandboxHandleJSON, SandboxInfo, SandboxLifecycle } from './types.js'
+import type { ImageRef, MacBootMode, MacDevelopment, SandboxClass, SandboxDto, SandboxHandleJSON, SandboxInfo, SandboxLifecycle } from './types.js'
 
 /** The handle's current observation; only the handle updates this storage. */
 export type SandboxMetadata = {
   -readonly [K in keyof Omit<SandboxHandleJSON, 'sandboxId' | 'memoryMib' | 'memoryMaxMib' | 'diskMib' | 'diskMaxMib'>]: SandboxHandleJSON[K]
 } & {
   macBootMode: MacBootMode | undefined
+  macDevelopment: MacDevelopment | undefined
   sshGatewayHost: string | undefined
   sshGatewayPort: number | undefined
   startPending: boolean | undefined
@@ -86,6 +87,10 @@ const SANDBOX: ResponseFields = {
   last_activity_at: 'timestamp?', create_timeout_at: 'timestamp?', ssh_gateway_host: 'string?', ssh_gateway_port: 'int32?',
   start_pending: 'boolean?', last_error: 'string?', start_timeout_at: 'timestamp?', version: 'integer?',
   ca_certificate_fingerprints: arrayOf('string', true),
+  mac_development: nested({
+    pause_limit_seconds: 'integer', pause_deadline_at: 'timestamp?', runner_build: 'string?',
+    base_digest: 'string?', boot_step: 'string?', boot_outcome: 'string?',
+  }, true),
 }
 
 /**
@@ -113,6 +118,7 @@ export function assertSandboxResponse(sandbox: unknown): asserts sandbox is Sand
 }
 
 export function metadataFromSandbox(sandbox: SandboxDto): SandboxMetadata {
+  const development = sandbox.mac_development
   return {
     name: sandbox.name,
     image: artifactRefOf(sandbox.image),
@@ -128,6 +134,14 @@ export function metadataFromSandbox(sandbox: SandboxDto): SandboxMetadata {
     state: sandboxState(sandbox.status),
     error: sandbox.error ?? undefined,
     macBootMode: sandbox.mac_boot_mode ?? undefined,
+    macDevelopment: development == null ? undefined : Object.freeze({
+      pauseLimitSeconds: development.pause_limit_seconds,
+      pauseDeadlineAt: development.pause_deadline_at ?? undefined,
+      runnerBuild: development.runner_build ?? undefined,
+      baseDigest: development.base_digest ?? undefined,
+      bootStep: development.boot_step ?? undefined,
+      bootOutcome: development.boot_outcome ?? undefined,
+    }),
     imageBuildId: sandbox.image_build_id ?? undefined,
     // Every API sandbox object carries `class` (checked at the boundary with
     // assertSandboxResponse); partial internal data leaves it unknown.
@@ -183,6 +197,7 @@ export function metadataFromInfo(info: SandboxInfo): SandboxMetadata {
     rawState: info.rawState,
     error: info.error,
     macBootMode: undefined,
+    macDevelopment: undefined,
     imageBuildId: info.imageBuildId,
     sandboxClass: sandboxClass(info.rawSandboxClass ?? info.sandboxClass),
     rawSandboxClass: info.rawSandboxClass ?? info.sandboxClass,

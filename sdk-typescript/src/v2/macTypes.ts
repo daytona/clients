@@ -62,9 +62,25 @@ export interface MacCatalogModel {
 export interface MacCatalogRegion {
   readonly id: string
   readonly defaultModel: string
+  /** True for Macs included without a reservation, false to select a non-default project. Omitted for rentals. */
+  readonly included?: boolean
   readonly models: readonly MacCatalogModel[]
   /** Most periods one request can buy or add. Absent if the API does not report it. */
   readonly maxReservationPeriods?: number
+}
+
+/** The current macOS development attempt. Build and boot details are absent until reported. */
+export interface MacDevelopment {
+  /** How long a paused sandbox can keep its memory before it stops. */
+  readonly pauseLimitSeconds: number
+  /** When the paused sandbox will stop and release its memory, in RFC 3339 format. Its disk is kept. */
+  readonly pauseDeadlineAt?: string
+  readonly runnerBuild?: string
+  readonly baseDigest?: string
+  /** Last verified boot step, as reported by the API. */
+  readonly bootStep?: string
+  /** Progress or result of that step, as reported by the API. */
+  readonly bootOutcome?: string
 }
 
 export interface MacCatalog {

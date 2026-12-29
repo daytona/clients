@@ -358,6 +358,7 @@ export type {
   MacTermPrice,
   MacCatalogModel,
   MacCatalogRegion,
+  MacDevelopment,
   MacReservation,
   MacReservationBatch,
   MacReservationEndReason,
