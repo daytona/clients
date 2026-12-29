@@ -6759,6 +6759,7 @@
     "decline_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "delete_sandbox": "Use sandbox_delete.",
     "exchange_token": "Use the dashboard or CLI to exchange credentials without passing them through the model.",
+    "get_reservation_purchase": "MCP cannot send the original Idempotency-Key. Check the purchase through the API with that key, the original project and region, and the same bulk setting. Do not place another order to check it.",
     "list_sandboxes": "Use sandbox_list.",
     "lookup_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "mint_sandbox_access_token": "Use the sandbox tools; raw credentials are not returned through the API tools.",
