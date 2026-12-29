@@ -1107,8 +1107,11 @@ Desktop creates are available only where the deployment enables them;
 elsewhere the create raises `FeatureNotEnabledError` (403
 `FEATURE_NOT_ENABLED`). `sandbox.desktop` is the desktop the sandbox was
 created with (for a restored or forked sandbox, the one captured from its
-source), not live state: `sandbox.computer_use.display.info()` reports the
-live display size. It is read from every response that carries it: `get()`,
+source). On macOS `sandbox.desktop` is always `None`, even if you set
+`desktop.resolution` at creation. Use `sandbox.computer_use.display.info()`
+for the live display size.
+
+`sandbox.desktop` is read from every response that carries it: `get()`,
 `refresh_data()` and `list()` / `search()` items. It is `None` for a sandbox
 without a desktop, and on a `create*()` or `fork()` handle until it is read
 (`refresh_data()`), since those responses have no such field. A wait's

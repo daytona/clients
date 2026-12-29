@@ -122,8 +122,11 @@ Desktop creates are available only where the deployment enables them;
 elsewhere the create returns `ErrFeatureNotEnabled` (403
 `FEATURE_NOT_ENABLED`). `SandboxInfo.Desktop` is the desktop the sandbox was
 created with (for a restored or forked sandbox, the one captured from its
-source), not live state: `ComputerUse().Displays().Info` reports the live
-display size. It is read from every response that carries it: `Get`,
+source). On macOS `SandboxInfo.Desktop` is always `nil`, even if you set
+`Desktop.Resolution` at creation. Use `sandbox.ComputerUse().Displays().Info(ctx)`
+for the live display size.
+
+`SandboxInfo.Desktop` is read from every response that carries it: `Get`,
 `Refresh`, and `List` / `Search` items. It is nil for a sandbox without a
 desktop, and on a `Create` or `Fork` handle until it is read (`Refresh`), since
 those responses have no such field. A wait's batched read omits it and keeps
