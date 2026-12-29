@@ -990,8 +990,15 @@ they throw `ForbiddenError` (403).
 
 ### macOS sandboxes
 
-A macOS sandbox runs on a dedicated Mac reserved by your organization. Create
-one with `daytona.v2.createMacos(image, options)` (`POST /sandboxes/macos`).
+If `await daytona.v2.macModels.catalog()` reports `included: true` for your
+region, call `await daytona.v2.createMacos('base-macos')` with that project's
+key. Omit the reservation, model and renewal options. No purchase is made,
+even if all Macs are busy. `included: false` means select a non-default
+project. `sandbox.macDevelopment` can show boot progress and the pause limit.
+
+For rentals (`included` absent), a sandbox runs on a dedicated Mac
+reserved by your organization. Create one with
+`daytona.v2.createMacos(image, options)` (`POST /sandboxes/macos`).
 `create()` makes Linux sandboxes. `image` is a macOS image name
 such as `base-macos`. Set `resources: { cpu, memoryMib, diskMib }`:
 `cpu` is an integer number of physical cores (at

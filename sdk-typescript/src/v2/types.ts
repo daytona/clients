@@ -1014,7 +1014,14 @@ export interface SandboxDto {
   snapshot?: { readonly id: string; readonly name?: string | null } | null
   /** macOS only: set on the `running` that ends a resume; null otherwise. */
   mac_boot_mode?: string | null
-  mac_development?: api.Sandbox['mac_development']
+  mac_development?: {
+    readonly pause_limit_seconds: number
+    readonly pause_deadline_at?: string
+    readonly runner_build?: string
+    readonly base_digest?: string
+    readonly boot_step?: string
+    readonly boot_outcome?: string
+  }
   /** macOS only: the reservation selected for this sandbox. `GET /sandboxes/search` items omit it. */
   reservation_id?: string | null
   /** macOS only: SHA-256 fingerprints of the sandbox's CA certificates; omitted when empty. */

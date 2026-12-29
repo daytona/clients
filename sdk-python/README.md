@@ -1342,8 +1342,14 @@ they raise `ForbiddenError` (403).
 
 ### macOS sandboxes
 
-A macOS sandbox runs on a dedicated Mac reserved by your organization. Create
-one with `d.v2.create_macos(image, ...)` (`POST /sandboxes/macos`);
+If `d.v2.mac_models.catalog()` reports `included=True` for your region,
+call `d.v2.create_macos("base-macos")` with that project's key. Omit the
+reservation, model and renewal options. No purchase is made, even if all
+Macs are busy. `included=False` means select a non-default project.
+`sandbox.mac_development` can show boot progress and the pause limit.
+
+For rentals (`included is None`), a sandbox runs on a dedicated Mac
+reserved by your organization. Create one with `d.v2.create_macos(image, ...)` (`POST /sandboxes/macos`);
 `create()` makes Linux sandboxes.
 `image` is a macOS image name
 such as `base-macos`. `resources=MacosResources(cpu=, memory_mib=, disk_mib=)` sizes
