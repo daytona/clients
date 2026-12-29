@@ -90,6 +90,9 @@ python3 gen/mark_sensitive.py gen/.toolbox-3.0.json gen/.api-3.0.json
 # (gen/nullable_refs.py).
 python3 gen/nullable_refs.py gen/.toolbox-3.0.json gen/.api-3.0.json
 python3 gen/open_enum_unions.py gen/.toolbox-3.0.json gen/.api-3.0.json
+# Response fields the API will stop returning are read as optional
+# (gen/optional_fields.py).
+python3 gen/optional_fields.py gen/.api-3.0.json
 
 export OPENAPI_GENERATOR_CLI_SEARCH_URL=""
 for key in toolbox api; do

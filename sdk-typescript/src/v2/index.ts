@@ -240,6 +240,7 @@ export type {
   LifecycleAction,
   CreateSandboxFromSnapshotOptions,
   BuildImageOptions,
+  BuilderSandboxOptions,
   CaptureImageOptions,
   LifecyclePolicyOptions,
   SandboxLifecycle,

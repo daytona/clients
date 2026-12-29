@@ -34,8 +34,8 @@ await client.create({ image });
 `);
   // When / Then both get the build-context form and its notes.
   expect(found.map(({ id, v2 }) => [id, v2])).toEqual([
-    ['client.snapshot.create', 'client.v2.images.buildFromContext(context, { dockerfile, name, region })'],
-    ['client.create', 'client.v2.images.buildFromContext(context, { dockerfile, region })'],
+    ['client.snapshot.create', 'client.v2.images.buildFromContext(context, { dockerfile, name, builderSandbox: { region } })'],
+    ['client.create', 'client.v2.images.buildFromContext(context, { dockerfile, builderSandbox: { region } })'],
   ]);
   for (const suggestion of found) expect(suggestion.notes.join(' ')).toContain('Image.fromDockerfile(path) uploaded the files its COPY and ADD lines name');
 });
@@ -70,7 +70,7 @@ const client = new Daytona();
 await client.v0.snapshot.create({ name: 'web', image: V0Image.fromDockerfile('Dockerfile') });
 `, '"@daytona/sdk":"^2.0.0"');
   // Then the build-context form is suggested.
-  expect(found.map(({ v2 }) => v2)).toEqual(['client.v2.images.buildFromContext(context, { dockerfile, name, region })']);
+  expect(found.map(({ v2 }) => v2)).toEqual(['client.v2.images.buildFromContext(context, { dockerfile, name, builderSandbox: { region } })']);
 });
 
 it('notes on a filesystem call that v2 paths are absolute, in the Python tool\'s words', async () => {
@@ -99,5 +99,5 @@ await client.snapshot.create({ name: 'web', image: Image.fromDockerfile('D'), 'i
   const report: Report = JSON.parse(result.output);
   const forms = report.items.flatMap(item => item.suggestion ? [item.suggestion.v2] : []);
   // Then its row keeps the ordinary form.
-  expect(forms).toEqual(['client.v2.images.build(builder, { name, region })']);
+  expect(forms).toEqual(['client.v2.images.build(builder, { name, builderSandbox: { region } })']);
 });

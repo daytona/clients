@@ -15,19 +15,20 @@ func parseImage(raw JSONValue) (*Image, error) {
 	}
 	result := &Image{}
 	for _, entry := range []struct {
-		name   string
-		target *string
+		name     string
+		target   *string
+		required bool
 	}{
-		{"id", &result.ID},
-		{"class", &result.RawClass},
-		{"origin", &result.RawOrigin},
-		{"region_id", &result.Region},
-		{"retention", &result.RawRetention},
-		{"status", &result.RawStatus},
-		{"name", &result.Name},
-		{"error", &result.Error},
+		{"id", &result.ID, true},
+		{"class", &result.RawClass, true},
+		{"origin", &result.RawOrigin, true},
+		{"region_id", &result.Region, false},
+		{"retention", &result.RawRetention, true},
+		{"status", &result.RawStatus, true},
+		{"name", &result.Name, false},
+		{"error", &result.Error, false},
 	} {
-		value, parseErr := field[string](object, entry.name, entry.name != "name" && entry.name != "error")
+		value, parseErr := field[string](object, entry.name, entry.required)
 		if parseErr != nil {
 			return nil, parseErr
 		}
@@ -134,8 +135,8 @@ func artifactOptionalInteger(object jsonObject, name string) (*int64, error) {
 }
 
 func artifactRegions(object jsonObject) ([]string, error) {
-	entries, err := field[[]JSONValue](object, "region_ids", true)
-	if err != nil {
+	entries, err := field[[]JSONValue](object, "region_ids", false)
+	if err != nil || !present(object["region_ids"]) {
 		return nil, err
 	}
 	regions := make([]string, 0, len(entries))

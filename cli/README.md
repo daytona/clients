@@ -383,10 +383,21 @@ next to `items`.
 search and catalog commands. On a sandbox create, omitting it falls back to the
 project's default, then the organization's, then `earth`; `earth` means
 anywhere and may land in any geography. A known unavailable region returns
-`REGION_UNAVAILABLE` (409). Image creates have no `earth` fallback: omitting
-`--region` uses the project's default region, then the organization's, then the
-platform's default region. They also require a narrower region than `earth` or
-a broad area and return 400 when the selected region is too broad.
+`REGION_UNAVAILABLE` (409). `image create` and `image build` take the region
+the import or build runs in as `--builder-region`, or as
+`{"builder_sandbox": {"region_id": "<region>"}}` in `--file`. They have no
+`earth` fallback: omitting it uses the project's default region, then the
+organization's, then the platform's default region. They also require a
+narrower region than `earth` or a broad area and return 400 when the selected
+region is too broad. Their `--region`, and a top-level `region_id` in `--file`,
+are deprecated: they work as before and print a warning, which `--quiet`
+hides. Flags override `--file`, and two different regions in the flags, or in
+the file, are refused.
+`image list --region` is deprecated too, because the Daytona API will stop
+returning image and snapshot regions; once it does, the filter ends with an
+error unless there are no images to filter. To choose where a sandbox runs, set the region when you create it. If
+you chose a region when you made the image or snapshot, keep that value and
+use it.
 
 `daytona version` always prints the CLI's own version. It also reads
 `GET /config` from the API the CLI is pointed at (the default API unless
@@ -992,8 +1003,9 @@ Flags every command takes: `--api-url`, `--api-key`, `--profile`, `--org`,
 commands that use them; any other command rejects them as unknown flags
 (exit 2). `--region` is on `sandbox create*`, `sandbox list`, `sandbox
 search`, `image list`, `image create`, `image build`, `reservation create`,
-`cpu-type list` and `mac-model list`. A renamed flag's old spelling is
-refused with a hint that names the new one.
+`cpu-type list` and `mac-model list`; on the three `image` commands it is
+deprecated and still accepted. An old flag spelling the CLI no longer accepts
+is refused with a hint that names the new one.
 
 `daytona upgrade [path] [options...]` runs the SDK migration tool for the
 project at `path` (default: the current directory): `npx @daytona/upgrade` for
@@ -1935,7 +1947,8 @@ case (`Name`, `CORES_MAX`), is refused (exit 2). Keys of map values such as
 `env` and `labels` are names of your own and are sent as given. A field whose
 value is one of several shapes (`image create`'s `source`) is checked by its
 `type`: an unknown `type`, or a key the chosen shape does not have, is refused
-too. The bodies use the API's request fields:
+too. The bodies use the API's request fields, except `builder_sandbox`, whose
+`region_id` the CLI sends as the request's region:
 
 | Command | Body |
 |---|---|
@@ -1945,8 +1958,8 @@ too. The bodies use the API's request fields:
 | `sandbox create-gpu` | `image` (the positional argument wins), `gpu` (default 1, not `null`; `--gpu-count` wins), `gpu_type` (a type name or an array of names; `null` is the platform's default type), `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox update` | `{"labels": {...}, "lifecycle_policy": {...}}` only: `labels` replaces the label set except the label `name`, which is kept unless the new set names it (then it must equal the sandbox name; `--clear-labels` keeps it too), `lifecycle_policy` takes `timeout_seconds`, `on_timeout`, `idle_expiry_seconds` (`-1` clears), `on_idle_timeout`, `wake_on_request` (boolean). The CLI sends them as two requests (labels first) |
 | `snapshot create` | `name` |
-| `image create` | `name` (the positional argument wins), `source` (`{"type": "registry", "ref": "..."}` or `{"type": "named", "name": "..."}`), `region_id`, `cpu_arch`, `idle_expiry_seconds`; a `dockerfile` field is refused (use `image build`) |
-| `image build` | the CLI's own descriptor, all strings: `name` (the positional argument wins), `context` (a local directory or tar file), `dockerfile` (a path inside the context), `region_id`, `cpu_arch`; `--dockerfile` and `--context` win even when given empty (then refused) |
+| `image create` | `name` (the positional argument wins), `source` (`{"type": "registry", "ref": "..."}` or `{"type": "named", "name": "..."}`), `builder_sandbox` (`region_id`), `cpu_arch`, `idle_expiry_seconds`, `region_id` (deprecated: use `builder_sandbox`); a `dockerfile` field is refused (use `image build`) |
+| `image build` | the CLI's own descriptor, whose values are strings except `builder_sandbox`: `name` (the positional argument wins), `context` (a local directory or tar file), `dockerfile` (a path inside the context), `builder_sandbox` (`region_id`), `cpu_arch`, `region_id` (deprecated: use `builder_sandbox`); `--dockerfile` and `--context` win even when given empty (then refused) |
 | `volume create` | `name` (the positional argument wins), `type`, `size_gib`, `bucket` (`name`, `origin`, `endpoint`, `region`, `prefix`, `path_style`, `credentials`) |
 | `reservation create` | `region_id`, `model`, `auto_renew`, `periods`, `term_days`; with `--count` the bulk request, which adds `count` and `min_count`. `--count` selects the bulk request; a `count` field alone is rejected |
 

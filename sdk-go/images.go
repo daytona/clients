@@ -136,9 +136,8 @@ func (s *Images) Delete(ctx context.Context, id string) error {
 // named images. Name conflicts and reserved prefixes are reported by the API.
 // A blank or invalid UTF-8 name returns ErrBadRequest before any request.
 // The image is then read again by the ID the promotion answered with, so the
-// result reports its current state (regions included), as Get does. The name
-// is applied once the promotion succeeds; a failed read afterwards returns its
-// error.
+// result reports its current state, as Get does. The name is applied once the
+// promotion succeeds; a failed read afterwards returns its error.
 func (s *Images) Promote(ctx context.Context, id, name string) (*Image, error) {
 	segment, err := pathSegment(id)
 	if err != nil {

@@ -61,7 +61,7 @@ value above about 24.8 days is unbounded). A failed import raises `ImageBuildFai
 error message, except one that no builder started in time (`error ==
 "queue_timed_out"`), which raises `ImageBuildTimeoutError` with `reason ==
 "queue_timed_out"`. `images.build()` remains non-waiting. Both take the same image
-options (`name`, `region`, `cpu_arch`, `idle_expiry_seconds`) and
+options (`name`, `builder_sandbox`, `cpu_arch`, `idle_expiry_seconds`) and
 `create_timeout_seconds` (the server-side budget for the wait for a builder;
 see [Waiting for capacity](#waiting-for-capacity)), and their
 submission is an ordinary request, bounded by `request_timeout`.
@@ -69,7 +69,7 @@ submission is an ordinary request, bounded by `request_timeout`.
 Image names may not start with a resource id prefix (`img_`, `snap_`, `sbx_`,
 `vol_`, `fn_`): such a name raises `ImageNameReservedError`. A named
 `images.pull()` whose name already exists for different content or import
-options (source, region, CPU architecture) raises `ImageNameTakenError` (409
+options (source, builder region, CPU architecture) raises `ImageNameTakenError` (409
 `IMAGE_NAME_TAKEN`) and changes nothing; an identical one returns the existing
 image (a failed one is imported again). Capturing or promoting to a name that
 exists raises `ImageNameTakenError` too.
@@ -304,9 +304,28 @@ geography. Every `d.v2.create*()` method accepts `region=`, including
 `create_from_snapshot` and `create_from_build`.
 
 ```python
-d.v2.images.pull("python:3.12", name="py312", region="<region>")
+d.v2.images.pull("python:3.12", name="py312")
 sandbox = d.v2.create("py312", region="<region>", wait_seconds=60)
 ```
+
+To run an image build or import in a chosen region, name it on the builder.
+`images.build()`, `images.build_from_context()` and `images.pull()` take it as
+`builder_sandbox`; `create_from_build()` uses its own `region=` for both the
+builder and the sandbox:
+
+```python
+from daytona.v2 import BuilderSandbox
+
+d.v2.images.pull("python:3.12", name="py312", builder_sandbox=BuilderSandbox(region="<region>"))
+```
+
+`region=` on those three `images` methods is deprecated: it works as before
+and warns with `FutureWarning`; two different regions raise `BadRequestError`.
+The `region` and `available_in` of an `Image` or a `Snapshot` are deprecated
+too, because the Daytona API will stop returning them; they read as `""` and
+`()` when it does not. To choose where a sandbox runs, set the region when you
+create it. If you chose a region when you made the image or snapshot, keep
+that value and use it.
 
 A known region that cannot currently accept sandbox creates raises
 `REGION_UNAVAILABLE` (409). Some regions are groups of others (a geo area, or
@@ -758,9 +777,10 @@ strings, without credentials or URLs. It's a snapshot, not a way back:
 reconnect with `d.v2.get(...)` using the sandbox id it carries.
 
 Resource models are frozen, keyword-only dataclasses: for example, images
-expose `sandbox_class`, `layer_count` and `available_in`; snapshots expose
-`sandbox_class` / `raw_sandbox_class` and `memory_bytes`; volumes expose
-`size_gib`, `used_bytes` and read-only `options`. An image's `source` is a
+expose `sandbox_class`, `layer_count` and `bytes`; snapshots expose
+`sandbox_class` / `raw_sandbox_class`, `memory_bytes` and `disk_bytes`
+(the measured disk size, `None` when not reported);
+volumes expose `size_gib`, `used_bytes` and read-only `options`. An image's `source` is a
 frozen `RegistryImageSource`, `DockerfileImageSource`, `NamedImageSource` or
 `ManifestImageSource`, told apart by `source.type`; a source kind a later API
 adds reads as `UnknownImageSource` (`type == "unknown"`, the wire type in
@@ -1170,9 +1190,10 @@ image = d.v2.images.get(image.id, wait="ready", timeout=600)
 
 A build that uploads a build context (local files, `build_from_context()`)
 needs a region where the platform accepts build contexts; elsewhere it raises
-`ServiceUnavailableError` (503) naming the region. Pass `region=` to
-`create_from_build()`, `images.build()` or `images.build_from_context()` to
-build in a region that does.
+`ServiceUnavailableError` (503) naming the region. To build in a region that
+does, pass `region=` to `create_from_build()`, or
+`builder_sandbox=BuilderSandbox(region=...)` to `images.build()` or
+`images.build_from_context()`.
 
 `ImageBuilder.env()` values are literal: the image gets exactly the string you
 pass (`$PATH` is not expanded); a blank value, or one with a control character

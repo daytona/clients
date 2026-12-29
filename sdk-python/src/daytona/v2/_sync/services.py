@@ -20,6 +20,7 @@ from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsC
 from ..image import ImageBuilder
 from ..types import (
     BucketOptions,
+    BuilderSandbox,
     CpuArch,
     Image,
     ImageBuild,
@@ -73,6 +74,7 @@ class ImagesService:
         name: Optional[str] = None,
         idle_expiry_seconds: Optional[int] = None,
         region: Optional[str] = None,
+        builder_sandbox: Optional[BuilderSandbox] = None,
         cpu_arch: Optional[CpuArch] = None,
         create_timeout_seconds: Optional[int] = None,
     ) -> Image:
@@ -91,13 +93,16 @@ class ImagesService:
         exists for different content or import options raises
         :class:`ImageNameTakenError` and changes nothing; an identical named
         import returns the existing image (a failed one is imported again).
-        ``region``
-        follows create's rule: omitted, blank or ``local`` (any case, any
-        surrounding whitespace) uses the project's default region and sends no
-        ``region_id``; any other value is sent as given and must be printable
-        ASCII with no leading or trailing whitespace. The submission is an
-        ordinary request, bounded by the client's request timeout; it returns
-        without waiting for the build (``get(image.id, wait="ready")``).
+        ``builder_sandbox=BuilderSandbox(region=...)`` chooses the region the
+        build runs in. It follows create's rule: omitted, blank or ``local``
+        (any case, any surrounding whitespace) uses the project's default
+        region, and any other value must be printable ASCII with no leading or
+        trailing whitespace. ``region`` is deprecated: it is the same option
+        under its older name and warns with ``FutureWarning``; naming two
+        different regions raises :class:`BadRequestError` before any request.
+        The submission is an ordinary request, bounded by the client's request
+        timeout; it returns without waiting for the build
+        (``get(image.id, wait="ready")``).
         Local files recorded by the builder are read at build time, archived
         deterministically and uploaded as a build context before submission.
         Each upload part fails once no bytes move for the client's request
@@ -126,6 +131,7 @@ class ImagesService:
                 name=name,
                 idle_expiry_seconds=idle_expiry_seconds,
                 region=region,
+                builder_sandbox=builder_sandbox,
                 cpu_arch=cpu_arch,
                 create_timeout_seconds=create_timeout_seconds,
             )
@@ -140,6 +146,7 @@ class ImagesService:
         name: Optional[str] = None,
         idle_expiry_seconds: Optional[int] = None,
         region: Optional[str] = None,
+        builder_sandbox: Optional[BuilderSandbox] = None,
         cpu_arch: Optional[CpuArch] = None,
         timeout: Optional[float] = None,
         create_timeout_seconds: Optional[int] = None,
@@ -172,6 +179,7 @@ class ImagesService:
                 name=name,
                 idle_expiry_seconds=idle_expiry_seconds,
                 region=region,
+                builder_sandbox=builder_sandbox,
                 cpu_arch=cpu_arch,
                 timeout=timeout,
                 create_timeout_seconds=create_timeout_seconds,
@@ -318,9 +326,9 @@ class ImagesService:
         :class:`ImageNameReservedError`.
 
         The image is then read again by the id the promotion answered with, so
-        the result reports the image's current state (its regions included),
-        as :meth:`get` does. The name is applied once the promotion succeeds;
-        a failed read afterwards raises its error.
+        the result reports the image's current state, as :meth:`get` does. The
+        name is applied once the promotion succeeds; a failed read afterwards
+        raises its error.
         """
         return self._bridge.call(lambda: self._impl.promote(image_id, name))
 
@@ -332,6 +340,7 @@ class ImagesService:
         name: Optional[str] = None,
         idle_expiry_seconds: Optional[int] = None,
         region: Optional[str] = None,
+        builder_sandbox: Optional[BuilderSandbox] = None,
         cpu_arch: Optional[CpuArch] = None,
         wait: bool = True,
         timeout: Optional[float] = None,
@@ -354,6 +363,7 @@ class ImagesService:
                 name=name,
                 idle_expiry_seconds=idle_expiry_seconds,
                 region=region,
+                builder_sandbox=builder_sandbox,
                 cpu_arch=cpu_arch,
                 wait=wait,
                 timeout=timeout,

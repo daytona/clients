@@ -93,7 +93,8 @@ func (c *Client) CreateFromBuild(
 	prepared.body.Key = createIdempotencyKey(prepared.body.Name, prepared.body.Key)
 	buildOptions := BuildImageWaitOptions{
 		BuildImageOptions: BuildImageOptions{
-			Region: prepared.body.Region, CPUArch: options.CPUArch, IdleExpiry: options.IdleExpiry,
+			BuilderSandbox: BuilderSandbox{Region: prepared.body.Region},
+			CPUArch:        options.CPUArch, IdleExpiry: options.IdleExpiry,
 		},
 		Timeout: options.BuildTimeout,
 	}

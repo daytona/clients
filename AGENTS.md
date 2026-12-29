@@ -236,7 +236,10 @@ create, whose `GpuType` / `GPUType` input is open; ADR 0001 records the
 three). Python's generator turns a contract union of an open enum and any
 other string (`anyOf: [{$ref: E}, {type: string}]`, or lists of them) into
 its string member, bounds kept, when every enum value meets those bounds
-(`sdk-python/gen/open_enum_unions.py`). Known lists come from `sdk-typescript/src/v2/gen/*-enums.ts` / the
+(`sdk-python/gen/open_enum_unions.py`). It also makes the image and snapshot
+`region_id` / `region_ids` optional, which the contract still requires
+(`sdk-python/gen/optional_fields.py`; TypeScript `RegionsOptional` in
+`gen/api-types.ts`, Go in `image_parse.go`). Known lists come from `sdk-typescript/src/v2/gen/*-enums.ts` / the
 `daytona/v2/_gen` enums; never cast an open wire value into a closed public type.
 
 TypeScript: consumers import the alias layers as namespaces (`import type *
@@ -802,7 +805,8 @@ TypeScript tool).
     `accessToken`, `findByName()`'s `region`, `getLimits()`'s
     `organizationId`, `captureImage()`'s `name` / `idleExpirySeconds`, each
     `updateLifecyclePolicy()` field, the image options of `images.build()` /
-    `pull()` (`name`, `idleExpirySeconds`, `region`, `cpuArch`),
+    `pull()` (`name`, `idleExpirySeconds`, `builderSandbox` and its `region`,
+    the deprecated `region`, `cpuArch`),
     `secrets.set()`'s `description`, `volumes.create()`'s `bucket` and each
     optional field of it, `registries.set()`'s `password` /
     `description`, the reservations' `idempotencyKey`
@@ -1163,6 +1167,17 @@ TypeScript tool).
   compile the SDK source run no npm hooks, and sdk-ci fails on
   `git diff -- src/version.ts` drift. Browsers keep the
   `X-Daytona-*` pair and drop only `User-Agent`.
+- **An image's region is its builder's.** `images.build()`,
+  `build_from_context()` / `buildFromContext()` and `pull()` take it as
+  `builder_sandbox=BuilderSandbox(region=...)` / `builderSandbox: { region }` /
+  Go `BuilderSandbox` (CLI `--builder-region`, `--file`
+  `builder_sandbox.region_id`). `region` there is the deprecated older name
+  (Python `FutureWarning`, TS one process warning, Go `// Deprecated:`, the
+  CLI one stderr line per invocation unless `--quiet`), as is
+  `image list --region`; two names
+  for different regions are refused before any request. One place per language
+  writes the wire field: Python `set_builder_region`, TS `builderRegionBody`,
+  Go `imageBuildRequest.Region` and the upload declaration.
 - **Region is per create, never config.** `region=` / `{ region }` on every
   create and on `find_by_name` / `findByName`; neither the root nor the v2
   config carries a region or reads `DAYTONA_TARGET`.
@@ -1931,7 +1946,9 @@ TypeScript tool).
   `json.dumps` work. List and search pages are immutable (Python tuples, TS
   `readonly T[]`), keyword-only and not iterable in Python: `.items` is the
   one way in, in both SDKs. An absent value is `None` in Python and an
-  optional `undefined` in TypeScript, never `null` (and never `''`): a
+  optional `undefined` in TypeScript, never `null` (and never `''`, except the
+  deprecated `region` of an image or a snapshot, which reads `''`, and its
+  `available_in` / `availableIn` empty, when the API does not return them): a
   handle's `state` is always set (`unknown` before a read), and the `labels`
   of a create handle, or a fork handle whose detail read failed or was
   skipped (`wait_seconds=0`), are `None` / `undefined` (unknown, not empty)

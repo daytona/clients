@@ -22,7 +22,7 @@ import anyio
 import httpx
 import pytest
 
-from daytona.v2 import ImageBuilder, _context_upload
+from daytona.v2 import BuilderSandbox, ImageBuilder, _context_upload
 from daytona.v2._bridge import SyncBridge
 from daytona.v2._sync.services import ImagesService
 from daytona.v2._transport import AsyncTransport
@@ -247,7 +247,14 @@ async def test_a_context_is_uploaded_in_parts_completed_and_built(
         context.write_bytes(data)
     with storage_peer() as peer:
         # When it is built from the context.
-        image = await build(peer, context, sync, dockerfile="Dockerfile", name="web", region="region-c")
+        image = await build(
+            peer,
+            context,
+            sync,
+            dockerfile="Dockerfile",
+            name="web",
+            builder_sandbox=BuilderSandbox(region="region-c"),
+        )
         # Then the declaration names the archive, the parts carry it whole and
         # unauthenticated, the upload is completed and the build names it.
         declared = peer.json("POST", "/build-contexts")
@@ -607,7 +614,7 @@ async def test_the_upload_is_declared_in_the_region_build_selects(
     region: str | None, sent: str | None
 ) -> None:
     with storage_peer() as peer:
-        await build(peer, archive(), False, region=region)
+        await build(peer, archive(), False, builder_sandbox=BuilderSandbox(region=region))
         assert peer.json("POST", "/build-contexts").get("region_id") == sent
         # The build always names the region the upload was verified in.
         assert peer.json("POST", "/images")["region_id"] == "region-c"

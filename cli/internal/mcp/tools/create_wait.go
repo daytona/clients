@@ -54,8 +54,8 @@ func (r *Runtime) importImage(ctx context.Context, c *api.Client, in createInput
 		status = image.Status
 		switch image.Status {
 		case "ready":
-			if image.Id == "" || image.RegionId == "" {
-				return gen.Image{}, invalid("ready image response omitted id or region_id")
+			if image.Id == "" {
+				return gen.Image{}, invalid("ready image response omitted id")
 			}
 			return image, nil
 		case "failed":

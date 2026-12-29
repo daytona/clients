@@ -72,7 +72,7 @@ remains non-waiting.
 Image names may not start with a resource id prefix (`img_`, `snap_`, `sbx_`,
 `vol_`, `fn_`): such a name throws `ImageNameReservedError`. A named
 `images.pull()` whose name already exists for different content or import
-options (source, region, CPU architecture) throws `ImageNameTakenError` (409
+options (source, builder region, CPU architecture) throws `ImageNameTakenError` (409
 `IMAGE_NAME_TAKEN`) and changes nothing; an identical one returns the existing
 image (a failed one is imported again). Capturing or promoting to a name that
 exists throws `ImageNameTakenError` too.
@@ -270,6 +270,23 @@ The response identifies the default region and lists region names,
 availability, and published API URLs. Omit `region` to use the default.
 Commands and files target the selected sandbox. When you select a regional
 API endpoint, use resources available through that endpoint.
+
+To run an image build or import in a chosen region, name it on the builder.
+`images.build()`, `images.buildFromContext()` and `images.pull()` take it as
+`builderSandbox`; `createFromBuild()` uses its own `region` for both the
+builder and the sandbox:
+
+```ts
+await daytona.v2.images.pull('python:3.12', { name: 'py312', builderSandbox: { region: '<region>' } })
+```
+
+`region` on those three `images` methods is deprecated: it works as before and
+warns once per process; two different regions throw `BadRequestError`. The
+`region` and `availableIn` of an `Image` or a `Snapshot` are deprecated too,
+because the Daytona API will stop returning them; they read as `''` and `[]`
+when it does not. To choose where a sandbox runs, set the region when you
+create it. If you chose a region when you made the image or snapshot, keep
+that value and use it.
 
 A region that is not currently available for creates throws
 `REGION_UNAVAILABLE` (409). Some regions are groups of others (a geo area, or
@@ -627,8 +644,9 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   never `null`.
 
 Resource models use readonly camelCase fields: for example, images expose
-`sandboxClass`, `layerCount` and `availableIn`; snapshots expose `sandboxClass`
-and `memoryBytes`; volumes expose `sizeGib` and `usedBytes`. Closed SDK
+`sandboxClass`, `layerCount` and `bytes`; snapshots expose `sandboxClass`,
+`memoryBytes` and `diskBytes` (the measured disk size, `undefined` when not
+reported); volumes expose `sizeGib` and `usedBytes`. Closed SDK
 enums map unrecognized values to `unknown` and preserve the original in a
 `raw…` sibling, such as `sandbox.rawSandboxClass`. An image's `source` is an
 `ImageSource` (exported from `@daytona/sdk/v2`) told apart by `source.type`; a
@@ -937,9 +955,9 @@ image = await daytona.v2.images.get(image.id, { wait: 'ready', timeoutSeconds: 6
 
 A build that uploads a build context (local files, `buildFromContext()`)
 needs a region where the platform accepts build contexts; elsewhere it throws
-`ServiceUnavailableError` (503) naming the region. Pass `region` to
-`createFromBuild()`, `images.build()` or `images.buildFromContext()` to build
-in a region that does.
+`ServiceUnavailableError` (503) naming the region. To build in a region that
+does, pass `region` to `createFromBuild()`, or `builderSandbox: { region }` to
+`images.build()` or `images.buildFromContext()`.
 
 `waitSeconds` is the create wait budget in whole seconds (default 60).
 `waitSeconds: 0` returns as soon as the create is accepted, unless its response

@@ -27,6 +27,7 @@ import anyio
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 from typing_extensions import Self
 
+from ._deprecations import caller_site, sync_call_site
 from ._shutdown import refuse_during_interpreter_shutdown, shutdown_refusal_for
 from .errors import ClientClosedError, DaytonaError, _interrupt_error_of
 
@@ -130,8 +131,11 @@ class SyncBridge:
         # (see errors._attach_interrupt_error); written on the loop before
         # `unwound` is set, read here only after waiting on it.
         interrupt_errors: list[DaytonaError] = []
+        # A deprecation warning raised on the loop names this caller's line.
+        call_site = caller_site()
 
         async def run_and_signal() -> T:
+            sync_call_site.set(call_site)
             # In-flight accounting lives HERE, on the loop, so it is ordered
             # with the work itself: counting on the submitting thread races the
             # coroutine's first step (the loop can run it to its first await

@@ -46,8 +46,8 @@ class Snapshot(BaseModel):
     kind: SnapshotKind
     memory_bytes: Optional[StrictInt] = Field(default=None, description="The memory size in bytes, or null for snapshots without memory state.")
     name: StrictStr = Field(description="The project-unique snapshot name.")
-    region_id: StrictStr = Field(description="The home region.")
-    region_ids: List[StrictStr] = Field(description="Every region where the snapshot is available.")
+    region_id: Optional[StrictStr] = Field(default=None, description="The home region.")
+    region_ids: Optional[List[StrictStr]] = Field(default=None, description="Every region where the snapshot is available.")
     sandbox_id: Optional[StrictStr] = Field(default=None, description="The ID of the sandbox the snapshot was captured from, or null when that sandbox no longer exists.")
     status: StrictStr = Field(description="The snapshot status.")
     updated_at: datetime = Field(description="When the snapshot was last updated.")
@@ -148,8 +148,8 @@ class Snapshot(BaseModel):
             "kind": obj.get("kind"),
             **({"memory_bytes": obj["memory_bytes"]} if "memory_bytes" in obj else {}),
             "name": obj.get("name"),
-            "region_id": obj.get("region_id"),
-            "region_ids": obj.get("region_ids"),
+            **({"region_id": obj["region_id"]} if "region_id" in obj else {}),
+            **({"region_ids": obj["region_ids"]} if "region_ids" in obj else {}),
             **({"sandbox_id": obj["sandbox_id"]} if "sandbox_id" in obj else {}),
             "status": obj.get("status"),
             "updated_at": obj.get("updated_at")
