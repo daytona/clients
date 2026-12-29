@@ -321,6 +321,10 @@ def test_outbound_proxy_left_to_the_api(proxy: dict[str, object]) -> None:
             {"url": "http://p.example:80", "credentials_secret": None},
             OutboundProxy(url="http://p.example:80"),
         ),
+        (
+            {"url": "http://p.example:80", "transparent_tcp": None},
+            OutboundProxy(url="http://p.example:80"),
+        ),
     ],
 )
 async def test_a_null_optional_field_reads_as_absent(outbound_proxy: object, expected: object) -> None:

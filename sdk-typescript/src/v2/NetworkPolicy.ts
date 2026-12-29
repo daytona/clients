@@ -155,8 +155,9 @@ function optionalOutboundProxy(value: unknown, fieldName: string): OutboundProxy
     throw badRequest(`${fieldName}.credentials_secret must be a string`)
   }
   const proxy = typeof secret === 'string' ? { url: data.url, credentialsSecret: secret } : { url: data.url }
-  if (data.transparent_tcp === undefined) return proxy
-  return { ...proxy, transparentTcp: requiredBoolean(data.transparent_tcp, `${fieldName}.transparent_tcp`) }
+  const transparentTcp = data.transparent_tcp
+  if (transparentTcp === undefined || transparentTcp === null) return proxy
+  return { ...proxy, transparentTcp: requiredBoolean(transparentTcp, `${fieldName}.transparent_tcp`) }
 }
 
 function requestStringArray(value: unknown, fieldName: string): string[] {

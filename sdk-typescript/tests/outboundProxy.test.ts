@@ -215,9 +215,11 @@ describe('network policy outbound proxy', () => {
       )).rejects.toMatchObject({ code: 'BAD_REQUEST', source: 'SDK' })
       await expect(client.create('python:3.12', { networkPolicy: { outboundProxy: { url: 8080 } as never } }))
         .rejects.toMatchObject({ code: 'BAD_REQUEST', source: 'SDK' })
-      await expect(client.createMacos('base-macos', {
-        networkPolicy: { outboundProxy: { url: 'https://p.example', transparentTcp: 'false' as never } },
-      })).rejects.toMatchObject({ message: 'networkPolicy.outboundProxy.transparentTcp must be a boolean', code: 'BAD_REQUEST', source: 'SDK' })
+      for (const invalid of ['false', null]) {
+        await expect(client.createMacos('base-macos', {
+          networkPolicy: { outboundProxy: { url: 'https://p.example', transparentTcp: invalid as never } },
+        })).rejects.toMatchObject({ message: 'networkPolicy.outboundProxy.transparentTcp must be a boolean', code: 'BAD_REQUEST', source: 'SDK' })
+      }
     } finally {
       await api.close()
     }
@@ -232,6 +234,7 @@ describe('network policy outbound proxy', () => {
   it.each([
     [null, undefined],
     [{ url: 'http://p.example:80', credentials_secret: null }, { url: 'http://p.example:80' }],
+    [{ url: 'http://p.example:80', transparent_tcp: null }, { url: 'http://p.example:80' }],
   ])('reads a null optional field %j as absent', async (outboundProxy, expected) => {
     // As for every optional response field, and as in Python and Go.
     const api = await startFakeApi([

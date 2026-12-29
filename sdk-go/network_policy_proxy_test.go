@@ -176,6 +176,7 @@ func TestSandboxNetworkReadsOutboundProxy(t *testing.T) {
 		{"absent", nil, nil, ""},
 		{"no credentials", map[string]any{"url": "http://p.example:80"}, &OutboundProxy{URL: "http://p.example:80"}, ""},
 		{"null credentials", map[string]any{"url": "http://p.example:80", "credentials_secret": nil}, &OutboundProxy{URL: "http://p.example:80"}, ""},
+		{"null transparent TCP", map[string]any{"url": "http://p.example:80", "transparent_tcp": nil}, &OutboundProxy{URL: "http://p.example:80"}, ""},
 		{"not an object", "http://p.example", nil, "desired.outbound_proxy"},
 		{"no url", map[string]any{}, nil, "response field desired.outbound_proxy.url is required"},
 		{

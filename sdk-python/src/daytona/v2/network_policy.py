@@ -198,12 +198,12 @@ def _optional_outbound_proxy(value: JsonValue, *, field_name: str) -> OutboundPr
     secret = payload.get("credentials_secret")
     if secret is not None and not isinstance(secret, str):
         raise create_error(f"{field_name}.credentials_secret must be a string", 400, "BAD_REQUEST", "SDK")
+    transparent_tcp = payload.get("transparent_tcp")
     return OutboundProxy(
         url=url,
         credentials_secret=secret,
-        transparent_tcp=_required_bool(
-            payload.get("transparent_tcp", False), field_name=f"{field_name}.transparent_tcp"
-        ),
+        transparent_tcp=transparent_tcp is not None
+        and _required_bool(transparent_tcp, field_name=f"{field_name}.transparent_tcp"),
     )
 
 
