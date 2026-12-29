@@ -1,0 +1,24 @@
+changelog.d/snapshot-disk-bytes.added.md
+  h_e7759ddd73fa65 1
+sdk-go/snapshot.go
+  h_e7759ddd73fa65 40
+sdk-python/README.md
+  h_e7759ddd73fa65 763
+sdk-python/src/daytona/v2/types.py
+  h_e7759ddd73fa65 1385
+sdk-typescript/README.md
+  h_e7759ddd73fa65 631-632
+sdk-typescript/src/v2/Image.ts
+  h_e7759ddd73fa65 175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "abae6a17a2fc0650f2612074d16a27f313d48e35",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
