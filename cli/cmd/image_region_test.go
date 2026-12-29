@@ -135,6 +135,19 @@ func TestImageCreateAndBuild_refuseRegionsBeforeAnyRequest(t *testing.T) {
 	}
 }
 
+func TestImageCreateAndBuild_showTheBuilderSandboxOfAFile(t *testing.T) {
+	for _, file := range []string{`{"builder_sandbox":{"region":"eu"}}`, `{"builder_sandbox":"eu"}`} {
+		for _, build := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/build=%t", file, build), func(t *testing.T) {
+				_, _, err := imageRegionRun(t, build, file, nil, true)
+				var usage *cerr.Error
+				require.ErrorAs(t, err, &usage)
+				require.Contains(t, usage.Hint, `{"builder_sandbox": {"region_id": "<region>"}}`)
+			})
+		}
+	}
+}
+
 func TestImageCreate_flagsOverrideAFileRegionOfAnotherType(t *testing.T) {
 	for _, flag := range []string{"--region", "--builder-region"} {
 		t.Run(flag, func(t *testing.T) {

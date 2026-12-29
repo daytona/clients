@@ -19,13 +19,15 @@ const (
 	CPUArchARM64 CPUArch = "arm64"
 )
 
-// BuilderSandbox describes the builder that makes an image.
+// BuilderSandbox describes the builder that makes an image, for example
+// BuildImageOptions{BuilderSandbox: BuilderSandbox{Region: "<region>"}}.
 type BuilderSandbox struct {
-	// Region is the region the build or import runs in. Empty, blank or
-	// "local" uses the default. To choose where a sandbox runs, set the region
-	// when you create it. An empty value counts as unset beside a deprecated
-	// BuildImageOptions.Region, which then selects the region; a blank one or
-	// "local" beside another region returns ErrBadRequest.
+	// Region is the region the build or import runs in: an ID that
+	// "daytona region list" shows, but not a group of regions such as "earth".
+	// Empty, blank or "local" uses the default. To choose where a sandbox runs,
+	// set the region when you create it. An empty value counts as unset beside a
+	// deprecated BuildImageOptions.Region, which then selects the region; a blank
+	// one or "local" beside another region returns ErrBadRequest.
 	Region string
 }
 
@@ -41,9 +43,10 @@ type BuildImageOptions struct {
 	// name. If BuilderSandbox.Region is set too, a different region returns
 	// ErrBadRequest before any request.
 	//
-	// Deprecated: use BuilderSandbox.
+	// Deprecated: use BuilderSandbox: BuilderSandbox{Region: "<region>"}.
 	Region string
-	// BuilderSandbox describes the builder that makes the image.
+	// BuilderSandbox describes the builder that makes the image. Its Region
+	// chooses where the build or import runs.
 	BuilderSandbox BuilderSandbox
 	// CPUArch selects amd64 or arm64; empty uses the server default.
 	CPUArch CPUArch

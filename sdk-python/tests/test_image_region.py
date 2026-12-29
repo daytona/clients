@@ -6,10 +6,11 @@ does not, and the builder's region option with its deprecated older name."""
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import json
 import warnings
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,9 +22,11 @@ from network_policy_test_server import FakeApi, PlannedResponse
 from optional_fields import OPTIONAL_FIELDS, relax
 
 from daytona import AsyncDaytona, Daytona, DaytonaConfig
-from daytona.v2 import BadRequestError, BuilderSandbox, Image, ImageBuilder, Snapshot
+from daytona.v2 import BadRequestError, BuilderSandboxOptions, Image, ImageBuilder, Snapshot, services
 from daytona.v2._api_core import expect_image
 from daytona.v2._bridge import SyncBridge
+from daytona.v2._context_upload import BuildContext
+from daytona.v2._core import builder_region
 from daytona.v2._sync.services import ImagesService
 from daytona.v2._transport import AsyncTransport
 from daytona.v2.services import AsyncImagesService, AsyncSnapshotsService
@@ -162,6 +165,9 @@ async def build_from_context(images: AsyncImagesService, **options: object) -> I
 calls = pytest.mark.parametrize("call", [pull, build, build_with_files, build_from_context])
 
 
+USAGE = r'pass builder_sandbox=\{"region": "<region>"\}$'
+
+
 def assert_regions(api: Api, region: str) -> None:
     assert [path for path, _ in api.sent][-1] == "/images"
     for _, body in api.sent:
@@ -175,7 +181,7 @@ async def test_the_builder_option_selects_the_region_without_a_warning(call: Cal
     api = Api()
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        await call(AsyncImagesService(api.transport()), builder_sandbox=BuilderSandbox(region="eu"))
+        await call(AsyncImagesService(api.transport()), builder_sandbox={"region": "eu"})
     assert_regions(api, "eu")
 
 
@@ -183,7 +189,7 @@ async def test_the_builder_option_selects_the_region_without_a_warning(call: Cal
 @pytest.mark.parametrize("both", [False, True], ids=["region", "region and an equal builder option"])
 async def test_the_deprecated_option_still_works_and_warns_once(call: Call, both: bool) -> None:
     api = Api()
-    options = {"builder_sandbox": BuilderSandbox(region="eu")} if both else {}
+    options = {"builder_sandbox": {"region": "eu"}} if both else {}
     with pytest.warns(FutureWarning) as captured:
         await call(AsyncImagesService(api.transport()), region="eu", **options)  # type: ignore[arg-type]
     assert [str(warning.message) for warning in captured] == [IMAGE_REGION_DEPRECATION]
@@ -195,12 +201,15 @@ async def test_the_deprecated_option_still_works_and_warns_once(call: Call, both
 @pytest.mark.parametrize(
     ("region", "builder", "message"),
     [
-        ("us", BuilderSandbox(region="eu"), "name different regions"),
-        ("local", BuilderSandbox(region="eu"), "name different regions"),
-        ("us", BuilderSandbox(region=""), "name different regions"),
-        (None, BuilderSandbox(region=" eu"), r"^builder_sandbox\.region must have no leading"),
-        (None, BuilderSandbox(region=5), r"^builder_sandbox\.region must be a string"),  # type: ignore[arg-type]
-        (None, {"region": "eu"}, "^builder_sandbox must be a BuilderSandbox"),
+        ("us", {"region": "eu"}, "name different regions"),
+        ("local", {"region": "eu"}, "name different regions"),
+        ("us", {"region": ""}, "name different regions"),
+        (None, {"region": " eu"}, r"^builder_sandbox\.region must have no leading"),
+        (None, {"region": 5}, r"^builder_sandbox\.region must be a string"),
+        (None, "eu", "^builder_sandbox must be a dict; " + USAGE),
+        (None, [("region", "eu")], "^builder_sandbox must be a dict; " + USAGE),
+        (None, {"cpu": 2, "region": "eu"}, "^builder_sandbox contains unknown fields: cpu; " + USAGE),
+        (None, {"region_id": "eu"}, r"unknown fields: region_id \(did you mean region\?\); " + USAGE),
     ],
 )
 async def test_regions_that_disagree_are_refused_before_any_request(
@@ -213,8 +222,8 @@ async def test_regions_that_disagree_are_refused_before_any_request(
 
 
 @calls
-@pytest.mark.parametrize("builder", [None, BuilderSandbox(), BuilderSandbox(region=" LOCAL ")])
-async def test_the_default_region_is_not_sent(call: Call, builder: BuilderSandbox | None) -> None:
+@pytest.mark.parametrize("builder", [None, {}, {"region": None}, {"region": " LOCAL "}])
+async def test_the_default_region_is_not_sent(call: Call, builder: BuilderSandboxOptions | None) -> None:
     api = Api()
     await call(AsyncImagesService(api.transport()), builder_sandbox=builder)
     if api.sent[0][0] == "/build-contexts":
@@ -223,6 +232,36 @@ async def test_the_default_region_is_not_sent(call: Call, builder: BuilderSandbo
         assert api.sent[0][1]["region_id"] == "default-region"
     else:
         assert "region_id" not in api.sent[0][1]
+
+
+@pytest.mark.parametrize("call", [build_with_files, build_from_context])
+async def test_a_dict_changed_during_the_upload_keeps_its_first_region(
+    call: Call, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    builder: BuilderSandboxOptions = {"region": "eu"}
+    prepare = services.prepared_context
+
+    @contextlib.asynccontextmanager
+    async def change_then_prepare(source: BuildContext, dockerfile: str) -> AsyncIterator[Any]:
+        builder["region"] = "us"
+        async with prepare(source, dockerfile) as archive:
+            yield archive
+
+    monkeypatch.setattr(services, "prepared_context", change_then_prepare)
+    api = Api()
+    await call(AsyncImagesService(api.transport()), builder_sandbox=builder)
+    assert_regions(api, "eu")
+
+
+def test_the_deprecation_text_shows_a_value_that_works() -> None:
+    shown = IMAGE_REGION_DEPRECATION.rpartition("; use builder_sandbox=")[2].rstrip(".")
+    assert builder_region(None, json.loads(shown)) == "<region>"
+
+
+def test_a_synchronous_call_refuses_the_api_name_of_the_region() -> None:
+    client = Daytona(DaytonaConfig(api_key="test"))
+    with client, pytest.raises(BadRequestError, match=USAGE):
+        client.v2.images.pull("alpine", builder_sandbox={"region_id": "eu"})  # type: ignore[arg-type]
 
 
 def test_a_synchronous_call_warns_at_the_callers_line() -> None:
@@ -240,7 +279,7 @@ def test_a_synchronous_call_warns_at_the_callers_line() -> None:
         line = frame.f_lineno + 2
         with pytest.warns(FutureWarning) as captured:
             images.pull("alpine", region="eu")
-        images.pull("alpine", builder_sandbox=BuilderSandbox(region="eu"))
+        images.pull("alpine", builder_sandbox={"region": "eu"})
     finally:
         bridge.close(transport.close)
     assert [(warning.filename, warning.lineno) for warning in captured] == [(str(Path(__file__)), line)]

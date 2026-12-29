@@ -30,7 +30,8 @@ func newSandboxCreateMacosCommand() *cobra.Command {
 			"Examples:\n" +
 			"  daytona sandbox create-macos --image base-macos\n" +
 			"  daytona sandbox create-macos --image base-macos --reservation RESERVATION_ID --cores 10 --memory 16384 --disk 163840 --persistent\n" +
-			"  daytona sandbox create-macos --image base-macos --block-all --allow-domain example.com",
+			"  daytona sandbox create-macos --image base-macos --block-all --allow-domain example.com\n" +
+			"  daytona sandbox create-macos --image base-macos --outbound-proxy https://proxy.example.com --outbound-proxy-transparent-tcp",
 		path: "/sandboxes/macos", secrets: true, macos: true, volumes: true, networkPolicy: true,
 		decode: decodeAndCreateMacos,
 		keys:   input.CheckKeysFor[gen.CreateMacosSandboxRequest],
@@ -55,7 +56,9 @@ func decodeAndCreateMacos(cmd *cobra.Command, a *app.App, _ sandboxCreateFlags, 
 		return err
 	}
 	var includedRegion string
-	if !a.Mode.AssumeYes && (req.Reservation == nil || *req.Reservation == "") {
+	// Transparent TCP cannot auto-reserve. Older APIs reject the unknown
+	// proxy field rather than buying a Mac.
+	if !a.Mode.AssumeYes && !usesTransparentTCP(req.NetworkPolicy) && (req.Reservation == nil || *req.Reservation == "") {
 		includedRegion, err = includedMacRegion(cmd.Context(), home, req.RegionId)
 		if err != nil {
 			return err
@@ -81,6 +84,17 @@ func checkMacosCreate(req gen.CreateMacosSandboxRequest) error {
 	for _, m := range minimums {
 		if m.value != nil && *m.value < m.min {
 			return cerr.Usage("%s must be at least %d, got %d", m.flag, m.min, *m.value)
+		}
+	}
+	if usesTransparentTCP(req.NetworkPolicy) {
+		if err := checkTransparentTCPRules(req.NetworkPolicy); err != nil {
+			return err
+		}
+		if req.Reservation != nil && *req.Reservation == "new" {
+			return cerr.Usage("--%s (transparent_tcp) requires an existing reservation; omit --reservation new or pass a reservation ID", transparentTCPFlag)
+		}
+		if req.Volumes != nil && len(*req.Volumes) > 0 {
+			return cerr.Usage("--%s (transparent_tcp) cannot be combined with --volume (volumes)", transparentTCPFlag)
 		}
 	}
 	if req.AutoRenew != nil && (req.Reservation == nil || *req.Reservation != "new") {
@@ -200,6 +214,7 @@ func macosCreateLifecycleFlags(f *pflag.FlagSet, flags *sandboxCreateFlags) {
 }
 
 func macosCreateFlags(f *pflag.FlagSet, flags *sandboxCreateFlags) {
+	addTransparentTCPFlag(f)
 	f.Int32Var(&flags.cores, "cores", 0, "CPU cores, minimum 4; a Mac core is one CPU of the Mac (default: the Mac model's default size)")
 	f.Int32Var(&flags.memory, "memory", 0, "memory in MiB, minimum 4096 (default: the Mac model's default size)")
 	f.Int32Var(&flags.disk, "disk", 0, "whole sandbox disk in MiB, macOS included, minimum 81920 (default: the Mac model's default size, or the image's disk size for a captured image)")

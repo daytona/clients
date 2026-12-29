@@ -85,7 +85,7 @@ MACOS_RESOURCES_GIB_DEPRECATION: Final[str] = (
 )
 IMAGE_REGION_DEPRECATION: Final[str] = (
     "The region option of images.build(), images.build_from_context() and images.pull() is deprecated; "
-    "use builder_sandbox=BuilderSandbox(region=...)."
+    'use builder_sandbox={"region": "<region>"}.'
 )
 
 
@@ -595,7 +595,7 @@ class VolumeMount:
 
 
 class OutboundProxyInput(TypedDict):
-    """The HTTP or HTTPS forward proxy a network policy sends web egress through.
+    """The HTTP or HTTPS forward proxy for web traffic or, on macOS, all TCP connections.
 
     ``url`` is ``http://`` or ``https://``, a host and an optional port.
     ``credentials_secret`` names a project secret whose value is
@@ -603,10 +603,16 @@ class OutboundProxyInput(TypedDict):
     needs an ``https`` URL, and the secret's ``allowed_domains`` must include
     the proxy host (``["*"]`` for an IP address host). Omitting it, or passing
     ``None`` or ``""``, uses the proxy without credentials.
+
+    ``transparent_tcp=True`` sends all outbound TCP through the proxy and
+    blocks other traffic, including UDP. It requires a supported reserved Mac
+    and no volumes. Omit the allow lists and ``passthrough_domains``; omit
+    ``block_all`` or set it to ``True``. Enabling it ends open connections.
     """
 
     url: str
     credentials_secret: NotRequired[Optional[str]]
+    transparent_tcp: NotRequired[bool]
 
 
 class NetworkPolicyInput(TypedDict, total=False):
@@ -627,11 +633,13 @@ class OutboundProxy:
     """The forward proxy a policy sends egress through, as the API reports it.
 
     ``url`` is normalized (``<scheme>://<host>:<port>``); ``credentials_secret``
-    is ``None`` when the proxy is used without credentials.
+    is ``None`` when the proxy is used without credentials. ``transparent_tcp``
+    is ``False`` when only web traffic goes through the proxy.
     """
 
     url: str
     credentials_secret: Optional[str] = None
+    transparent_tcp: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1301,18 +1309,20 @@ ImageSource = Union[
 ]
 
 
-@dataclass(frozen=True, kw_only=True)
-class BuilderSandbox:
+class BuilderSandboxOptions(TypedDict, total=False):
     """The builder that makes an image: ``builder_sandbox`` on
-    ``images.build()``, ``images.build_from_context()`` and ``images.pull()``.
+    ``images.build()``, ``images.build_from_context()`` and ``images.pull()``::
 
-    ``region`` is the region the build or import runs in; it follows
-    :meth:`AsyncDaytona.create`'s rule, so omitted, blank or ``local`` uses the
-    project's default region. To choose where a sandbox runs, set the region
-    when you create it.
+        images.pull("python:3.12", name="py312", builder_sandbox={"region": "<region>"})
+
+    ``region`` is the region the build or import runs in: an ID that
+    ``daytona region list`` shows, but not a group of regions such as
+    ``earth``. It follows :meth:`AsyncDaytona.create`'s rule, so omitted,
+    ``None``, blank or ``local`` uses the project's default region. To choose
+    where a sandbox runs, set the region when you create it.
     """
 
-    region: Optional[str] = None
+    region: Optional[str]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

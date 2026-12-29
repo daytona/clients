@@ -32,7 +32,6 @@ from _repo import _repo_file
 from daytona.v2 import (
     AuditActionGroup,
     AuditActionList,
-    BuilderSandbox,
     ClientClosedError,
     DockerfileImageSource,
     FilesystemEvent,
@@ -14299,7 +14298,7 @@ async def test_image_build_and_pull_submissions_are_ordinary_requests_with_one_o
         "python:3.12",
         idle_expiry_seconds=60,
         cpu_arch="amd64",
-        builder_sandbox=BuilderSandbox(region="eu"),
+        builder_sandbox={"region": "eu"},
         timeout=3600,
     )
     await images.pull("python:3.12", timeout=0)

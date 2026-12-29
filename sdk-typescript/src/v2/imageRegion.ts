@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { assertKnownOptions, badRequest, optionKeys } from './options.js'
+import { assertKnownKeys, assertOptionsObject, badRequest, enumerableKeys, optionKeys } from './options.js'
 import { selectRegion } from './region.js'
 import type { BuilderSandboxOptions } from './types.js'
 
@@ -24,7 +24,7 @@ export function warnImageRegionDeprecated(region: unknown): void {
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Node's warning API is optional in supported browser runtimes.
   if (typeof runtime.process?.emitWarning === 'function') {
     runtime.process.emitWarning(
-      'The region option of images.build(), images.buildFromContext() and images.pull() is deprecated; use builderSandbox: { region }.',
+      'The region option of images.build(), images.buildFromContext() and images.pull() is deprecated; use builderSandbox: { region: \'<region>\' }.',
       { type: 'DeprecationWarning', code: 'DAYTONA_IMAGE_REGION' },
     )
   }
@@ -39,7 +39,14 @@ export function warnImageRegionDeprecated(region: unknown): void {
 export function builderRegion(options: { readonly region?: unknown; readonly builderSandbox?: unknown }): string | undefined {
   const { region, builderSandbox } = options
   if (builderSandbox === undefined || builderSandbox === null) return selectRegion(region)
-  assertKnownOptions('BuilderSandboxOptions', builderSandbox, BUILDER_SANDBOX_KEYS)
+  assertOptionsObject('BuilderSandboxOptions', builderSandbox)
+  const keys = enumerableKeys('BuilderSandboxOptions', builderSandbox)
+  // The names an image's `regionId` and the API's `region_id` suggest.
+  const misnamed = keys.find((key) => key === 'regionId' || key === 'region_id')
+  if (misnamed !== undefined) {
+    throw badRequest(`BuilderSandboxOptions has no option \`${misnamed}\` (did you mean \`region\`?); pass builderSandbox: { region: '<region>' }`)
+  }
+  assertKnownKeys('BuilderSandboxOptions', keys, BUILDER_SANDBOX_KEYS)
   const given: unknown = (builderSandbox as BuilderSandboxOptions).region
   const selected = selectRegion(given, 'builderSandbox.region')
   if (region === undefined || region === null) return selected

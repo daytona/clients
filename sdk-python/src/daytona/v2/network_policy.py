@@ -15,7 +15,7 @@ from .types import JsonObject, JsonValue, NetworkPolicy, NetworkPolicyInfo, Netw
 _INPUT_FIELDS: Final[frozenset[str]] = frozenset(
     {"block_all", "allow_cidrs", "allow_domains", "outbound_proxy", "passthrough_domains"}
 )
-_OUTBOUND_PROXY_FIELDS: Final[frozenset[str]] = frozenset({"url", "credentials_secret"})
+_OUTBOUND_PROXY_FIELDS: Final[frozenset[str]] = frozenset({"url", "credentials_secret", "transparent_tcp"})
 
 
 def serialize_network_policy_input(value: NetworkPolicyInput) -> JsonObject:
@@ -127,6 +127,10 @@ def _serialize_outbound_proxy(value: object) -> JsonObject:
                     "SDK",
                 )
             body["credentials_secret"] = secret
+    if _required_bool(
+        value.get("transparent_tcp", False), field_name="network_policy.outbound_proxy.transparent_tcp"
+    ):
+        body["transparent_tcp"] = True
     return body
 
 
@@ -194,7 +198,13 @@ def _optional_outbound_proxy(value: JsonValue, *, field_name: str) -> OutboundPr
     secret = payload.get("credentials_secret")
     if secret is not None and not isinstance(secret, str):
         raise create_error(f"{field_name}.credentials_secret must be a string", 400, "BAD_REQUEST", "SDK")
-    return OutboundProxy(url=url, credentials_secret=secret)
+    transparent_tcp = payload.get("transparent_tcp")
+    return OutboundProxy(
+        url=url,
+        credentials_secret=secret,
+        transparent_tcp=transparent_tcp is not None
+        and _required_bool(transparent_tcp, field_name=f"{field_name}.transparent_tcp"),
+    )
 
 
 def _tuple_or_none(values: list[str] | None) -> tuple[str, ...] | None:
