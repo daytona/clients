@@ -524,7 +524,15 @@ if err != nil {
 
 All create options are checked before the billed build. The shared `CPUArch` type
 provides `CPUArchAMD64` and `CPUArchARM64` for both sandbox and image options.
-`Region` and `CPUArch` apply to both stages. `BuildTimeout` bounds readiness
+`Region` and `CPUArch` apply to both stages. To choose the region a build or
+import runs in elsewhere, set `BuildImageOptions.BuilderSandbox`
+(`BuilderSandbox{Region: "<region>"}`); `BuildImageOptions.Region` is
+deprecated and works as before, and naming two different regions returns
+`ErrBadRequest`. The `Region` and `AvailableIn` of an `Image` or a `Snapshot`
+are deprecated too, because the Daytona API will stop returning them; they are
+`""` and nil when it does not. To choose where a sandbox runs, set the region
+when you create it. If you chose a region when you made the image or snapshot,
+keep that value and use it. `BuildTimeout` bounds readiness
 separately (zero or `WaitForever` means no SDK deadline); the sandbox then
 receives its full `Wait`.
 Build failures return `*ImageBuildFailedError` without creating a sandbox.

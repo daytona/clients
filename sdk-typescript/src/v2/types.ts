@@ -909,6 +909,18 @@ export interface CreateGpuSandboxOptions extends CreateRequestBaseOptions {
   readonly networkPolicy?: NetworkPolicyInput | null
 }
 
+/** The builder that makes an image: `builderSandbox` on `images.build()`, `buildFromContext()` and `pull()`. */
+export interface BuilderSandboxOptions {
+  /**
+   * The region the build or import runs in, by create's rule: omitted, blank
+   * or `local` (any case, any surrounding whitespace) uses the project's
+   * default region; any other value must be printable ASCII with no leading or
+   * trailing whitespace. To choose where a sandbox runs, set the region when
+   * you create it.
+   */
+  readonly region?: string
+}
+
 export interface BuildImageOptions {
   /**
    * Makes the image named and permanent. It may not start with a resource id
@@ -926,12 +938,14 @@ export interface BuildImageOptions {
    */
   readonly idleExpirySeconds?: number
   /**
-   * The region, by create's rule: omitted, blank or `local` (any case, any
-   * surrounding whitespace) uses the project's default region and sends no
-   * `region_id`; any other value is sent as given and must be printable ASCII
-   * with no leading or trailing whitespace.
+   * The region the build or import runs in, under the option's older name.
+   * Naming a region other than `builderSandbox.region` throws a
+   * `BadRequestError` before any request.
+   * @deprecated Use `builderSandbox: { region }`.
    */
   readonly region?: string
+  /** The builder that makes the image. */
+  readonly builderSandbox?: BuilderSandboxOptions
   readonly cpuArch?: CpuArch
   /**
    * How long, in seconds, a build may wait for a builder before the server

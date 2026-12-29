@@ -1,0 +1,148 @@
+/*
+ * Copyright Daytona Platforms Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import axios, { AxiosHeaders } from 'axios'
+import type { AxiosInstance } from 'axios'
+import { createRegion } from '../src/v2/clientCreateOptions.js'
+import { BadRequestError } from '../src/v2/errors/DaytonaError.js'
+import { ImageBuilder } from '../src/v2/Image.js'
+import type { Image } from '../src/v2/Image.js'
+import { resetImageRegionDeprecationWarningForTests } from '../src/v2/imageRegion.js'
+import { ImagesService } from '../src/v2/Images.js'
+import { INTERNAL } from '../src/v2/internal'
+import { SnapshotsService } from '../src/v2/Snapshots.js'
+import type { BuildImageOptions } from '../src/v2/types.js'
+import { buildSandboxImage } from '../src/v2/clientCreate.js'
+import { artifactApi, imageWire, snapshotWire } from './artifactFixtures.js'
+
+const ABSENT = { region_id: undefined, region_ids: undefined }
+// A null reads as an absent field, as in Python and Go.
+const NULL = { region_id: null, region_ids: null } as unknown as typeof ABSENT
+
+interface Sent { readonly path?: string; readonly body: Record<string, unknown> }
+
+/** An API that reuses every build context and records what it is sent. */
+function buildApi(): { readonly http: AxiosInstance; readonly images: ImagesService; readonly sent: Sent[] } {
+  const sent: Sent[] = []
+  const http = axios.create({ adapter: async (config) => {
+    let data: unknown = imageWire({ id: 'img', ...ABSENT })
+    if (config.method === 'post') {
+      const body = JSON.parse(String(config.data)) as Record<string, unknown>
+      sent.push({ path: config.url, body })
+      data = config.url === '/build-contexts'
+        ? { region_id: 'default-region', ...body, id: 'ctx', state: 'ready', parts: [] }
+        : { id: 'img', status: 'pending' }
+    }
+    return { data, status: 200, statusText: 'OK', headers: new AxiosHeaders(), config }
+  } })
+  return { http, images: new ImagesService(INTERNAL, http), sent }
+}
+
+const CALLS: Readonly<Record<string, (images: ImagesService, options: BuildImageOptions) => Promise<Image>>> = {
+  pull: (images, options) => images.pull('alpine', options),
+  build: (images, options) => images.build(ImageBuilder.fromRegistry('alpine').runCommands('true'), options),
+  'build with local files': (images, options) => images.build(ImageBuilder.fromRegistry('alpine').addLocalFile(__filename, '/test.ts'), options),
+  buildFromContext: (images, options) => images.buildFromContext(new TextEncoder().encode('archive bytes'), options),
+}
+
+let emit: jest.SpyInstance
+beforeEach(() => {
+  resetImageRegionDeprecationWarningForTests()
+  emit = jest.spyOn(process, 'emitWarning').mockImplementation(() => undefined)
+})
+afterEach(() => jest.restoreAllMocks())
+
+describe('image and snapshot regions', () => {
+  it.each([['absent', ABSENT], ['null', NULL]])('reads details and lists whose regions are %s', async (_label, regions) => {
+    // Given an API that no longer returns the region fields.
+    const image = imageWire(regions), snapshot = snapshotWire(regions)
+    // When reading details and lists.
+    const found = [
+      await new ImagesService(INTERNAL, artifactApi(image).http).get('img-one'),
+      await new SnapshotsService(INTERNAL, artifactApi(snapshot).http).get('snap-one'),
+      ...(await new ImagesService(INTERNAL, artifactApi({ images: [image], next_cursor: null }).http).list()).items,
+      ...(await new SnapshotsService(INTERNAL, artifactApi({ snapshots: [snapshot], next_cursor: null } as never).http).list()).items,
+    ]
+    // Then each keeps its properties, empty and frozen.
+    expect(found.map((item) => item.id)).toEqual(['img-one', 'snap-one', 'img-one', 'snap-one'])
+    for (const item of found) {
+      expect(item.region).toBe('')
+      expect(item.availableIn).toEqual([])
+      expect(Object.isFrozen(item.availableIn)).toBe(true)
+      // A create or a restore given the empty region sends none.
+      expect(createRegion({ region: item.region })).toBeUndefined()
+    }
+  })
+})
+
+describe.each(Object.entries(CALLS))('the builder region of %s', (_name, call) => {
+  function expectRegion(sent: readonly Sent[]): void {
+    expect(sent[sent.length - 1]?.path).toBe('/images')
+    // Today's wire: one top-level field, on the declaration and the submission.
+    for (const { body } of sent) {
+      expect(body.region_id).toBe('eu')
+      expect(body).not.toHaveProperty('builder_sandbox')
+    }
+  }
+
+  it('is selected by builderSandbox without a warning', async () => {
+    const { images, sent } = buildApi()
+    await call(images, { builderSandbox: { region: 'eu' } })
+    expectRegion(sent)
+    expect(emit).not.toHaveBeenCalled()
+  })
+
+  it.each([[{ region: 'eu' }], [{ region: 'eu', builderSandbox: { region: 'eu' } }]])('is selected by the deprecated %j, which warns once per process', async (options) => {
+    const { images, sent } = buildApi()
+    await call(images, options)
+    await call(images, options)
+    expectRegion(sent)
+    expect(emit).toHaveBeenCalledTimes(1)
+    expect(emit).toHaveBeenCalledWith(
+      'The region option of images.build(), images.buildFromContext() and images.pull() is deprecated; use builderSandbox: { region }.',
+      { type: 'DeprecationWarning', code: 'DAYTONA_IMAGE_REGION' },
+    )
+  })
+
+  it.each<[unknown, RegExp]>([
+    [{ region: 'us', builderSandbox: { region: 'eu' } }, /name different regions/],
+    [{ region: 'local', builderSandbox: { region: 'eu' } }, /name different regions/],
+    [{ region: 'us', builderSandbox: { region: '' } }, /name different regions/],
+    [{ builderSandbox: { region: ' eu' } }, /^builderSandbox\.region must have no leading/],
+    [{ builderSandbox: { region: 5 } }, /^builderSandbox\.region must be a string/],
+    [{ builderSandbox: { regionId: 'eu' } }, /regionId/],
+    [{ builderSandbox: 'eu' }, /BuilderSandboxOptions/],
+  ])('refuses %j before any request', async (options, message) => {
+    const { images, sent } = buildApi()
+    const error: unknown = await call(images, options as BuildImageOptions).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error).toMatchObject({ code: 'BAD_REQUEST', source: 'SDK', message: expect.stringMatching(message) })
+    expect(sent).toEqual([])
+    expect(emit).not.toHaveBeenCalled()
+  })
+
+  it.each<BuildImageOptions>([{}, { builderSandbox: {} }, { builderSandbox: { region: ' LOCAL ' } }, { builderSandbox: null as never }])('is not sent for %j', async (options) => {
+    const { images, sent } = buildApi()
+    await call(images, options)
+    const submission = sent.pop()
+    // An uploaded build names the region its context was uploaded in.
+    if (sent.length === 0) expect(submission?.body).not.toHaveProperty('region_id')
+    else {
+      expect(sent[0]?.body).not.toHaveProperty('region_id')
+      expect(submission?.body.region_id).toBe('default-region')
+    }
+  })
+})
+
+it.each([
+  ['a registry builder', ImageBuilder.fromRegistry('alpine')],
+  ['a Dockerfile builder', ImageBuilder.fromDockerfile('FROM alpine')],
+])('createFromBuild passes its region to %s without a warning', async (_label, builder) => {
+  const { images, sent } = buildApi()
+  const { image } = await buildSandboxImage(images, builder, { region: 'eu' })
+  expect(image.id).toBe('img')
+  expect(sent.map(({ body }) => body.region_id)).toEqual(['eu'])
+  expect(emit).not.toHaveBeenCalled()
+})

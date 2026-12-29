@@ -83,6 +83,10 @@ MACOS_RESOURCES_GIB_DEPRECATION: Final[str] = (
     "MacosResources memory and disk are GiB and deprecated; "
     "use memory_mib and disk_mib (MiB). The GiB fields are removed in 3.0."
 )
+IMAGE_REGION_DEPRECATION: Final[str] = (
+    "The region option of images.build(), images.build_from_context() and images.pull() is deprecated; "
+    "use builder_sandbox=BuilderSandbox(region=...)."
+)
 
 
 class TransferCancelSignal(Protocol):
@@ -1276,6 +1280,20 @@ ImageSource = Union[
 ]
 
 
+@dataclass(frozen=True, kw_only=True)
+class BuilderSandbox:
+    """The builder that makes an image: ``builder_sandbox`` on
+    ``images.build()``, ``images.build_from_context()`` and ``images.pull()``.
+
+    ``region`` is the region the build or import runs in; it follows
+    :meth:`AsyncDaytona.create`'s rule, so omitted, blank or ``local`` uses the
+    project's default region. To choose where a sandbox runs, set the region
+    when you create it.
+    """
+
+    region: Optional[str] = None
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ImageBuild:
     """One build of an image: one run of its Dockerfile on a dedicated builder.
@@ -1319,13 +1337,21 @@ class Image:
     # of the artifact at its current `format_version`. `queued` waits for a
     # builder slot, `pending` was handed to a builder queue.
     status: ImageStatus
-    region: str
+    #: Deprecated: the Daytona API will stop returning image and snapshot
+    #: regions. To choose where a sandbox runs, set the region when you create
+    #: it. If you chose a region when you made the image or snapshot, keep that
+    #: value and use it. Empty when the API does not return it.
+    region: str = ""
     anonymous: bool
     retention: ArtifactRetention
     raw_retention: str
     #: The sandbox class the image boots (open vocabulary).
     sandbox_class: str
-    available_in: tuple[str, ...]
+    #: Deprecated: the Daytona API will stop returning image and snapshot
+    #: regions. To choose where a sandbox runs, set the region when you create
+    #: it. If you chose a region when you made the image or snapshot, keep that
+    #: value and use it. Empty when the API does not return it.
+    available_in: tuple[str, ...] = ()
     #: How the image was created (open vocabulary: registry, dockerfile, capture, ...).
     origin: str
     created_at: datetime
@@ -1370,12 +1396,20 @@ class Snapshot:
     id: str
     name: str
     status: str
-    region: str
+    #: Deprecated: the Daytona API will stop returning image and snapshot
+    #: regions. To choose where a sandbox runs, set the region when you create
+    #: it. If you chose a region when you made the image or snapshot, keep that
+    #: value and use it. Empty when the API does not return it.
+    region: str = ""
     kind: SnapshotKind
     raw_kind: str
     sandbox_class: SnapshotClass
     raw_sandbox_class: str
-    available_in: tuple[str, ...]
+    #: Deprecated: the Daytona API will stop returning image and snapshot
+    #: regions. To choose where a sandbox runs, set the region when you create
+    #: it. If you chose a region when you made the image or snapshot, keep that
+    #: value and use it. Empty when the API does not return it.
+    available_in: tuple[str, ...] = ()
     created_at: datetime
     updated_at: datetime
     error: Optional[str] = None

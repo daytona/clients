@@ -14,7 +14,7 @@ func parseSnapshot(raw JSONValue) (*Snapshot, error) {
 		"region_id": &result.Region, "status": &result.RawStatus,
 		"error": &result.Error, "sandbox_id": &result.SandboxID,
 	} {
-		value, parseErr := field[string](object, name, name != "error" && name != "sandbox_id")
+		value, parseErr := field[string](object, name, name != "error" && name != "sandbox_id" && name != "region_id")
 		if parseErr != nil {
 			return nil, parseErr
 		}

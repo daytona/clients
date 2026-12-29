@@ -32,6 +32,7 @@ import { retrySandboxTransition } from './sandboxTransitionRetry.js'
 import type { GetArtifactOptions } from './artifactOptions.js'
 import { INTERNAL, assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
+import { builderRegion, builderRegionBody, warnImageRegionDeprecated } from './imageRegion.js'
 import { iterPages } from './pages.js'
 
 export type { GetArtifactOptions } from './artifactOptions.js'
@@ -58,7 +59,7 @@ export interface ImagePullOptions extends BuildImageOptions {
   readonly timeoutSeconds?: number
 }
 
-const BUILD_IMAGE_OPTION_KEYS = optionKeys<BuildImageOptions>()({ name: true, idleExpirySeconds: true, region: true, cpuArch: true, createTimeoutSeconds: true })
+const BUILD_IMAGE_OPTION_KEYS = optionKeys<BuildImageOptions>()({ name: true, idleExpirySeconds: true, region: true, builderSandbox: true, cpuArch: true, createTimeoutSeconds: true })
 
 /** The `error` of an image build the server failed because no builder took it in time. */
 const BUILD_QUEUE_TIMED_OUT = 'queue_timed_out'
@@ -167,6 +168,7 @@ export class ImagesService {
     assertKnownOptions('BuildImageOptions', options, BUILD_IMAGE_OPTION_KEYS)
     // Validate every image option before inspecting or reading any local file.
     const request = buildImageRequest(builder, options)
+    warnImageRegionDeprecated(options.region)
     if (localSourcesOf(builder).length !== 0) {
       if (request.name !== undefined && request.idle_expiry_seconds !== undefined) {
         throw badRequest('idleExpirySeconds applies only to an anonymous image; omit name or idleExpirySeconds')
@@ -199,6 +201,7 @@ export class ImagesService {
     assertKnownOptions('BuildFromContextOptions', options, BUILD_FROM_CONTEXT_OPTION_KEYS)
     // Checked before filesystem access or upload, as build() checks before its request.
     const imageOptions = imageOptionsBody(options)
+    warnImageRegionDeprecated(options.region)
     // Checked before the upload: the API refuses the pair only at the build.
     if (imageOptions.name !== undefined && imageOptions.idle_expiry_seconds !== undefined) {
       throw badRequest('idleExpirySeconds applies only to an anonymous image; omit name or idleExpirySeconds')
@@ -217,12 +220,12 @@ export class ImagesService {
       const archive = await archiveDirectory(expanded, dockerfile)
       try { return await this.buildFromContext(archive.path, options) } finally { await archive.cleanup() }
     }
-    const upload = await uploadBuildContext(this.http, expanded, { dockerfile, region: imageOptions.region_id })
+    const upload = await uploadBuildContext(this.http, expanded, { dockerfile, region: builderRegion(options) })
     const request: api.CreateImageRequest = {
       ...imageOptions,
       // The build must name the region the upload was verified in.
       context_upload_id: upload.id,
-      region_id: upload.regionId,
+      ...builderRegionBody(upload.regionId),
     }
     const { data } = await this.http.post<api.CreateImageResponse>('/images', request, timeoutSeconds === undefined ? undefined : { timeout: axiosTimeoutMs(timeoutSeconds) })
     // Checked before the read: no request ever goes to /images/undefined.
@@ -337,7 +340,9 @@ export class ImagesService {
     }
     armDeadline()
     try {
-      const { data: response } = await this.http.post<api.CreateImageResponse>('/images', buildImageRequest(ImageBuilder.fromRegistry(ref), options), requestOptions())
+      const request = buildImageRequest(ImageBuilder.fromRegistry(ref), options)
+      warnImageRegionDeprecated(options.region)
+      const { data: response } = await this.http.post<api.CreateImageResponse>('/images', request, requestOptions())
       const submittedId = acknowledgedId(response, 'image create')
       const path = `/images/${pathSegment(submittedId, 'image id')}`
       // The lookup after the submission (a read, never the submission itself).
@@ -417,9 +422,9 @@ export class ImagesService {
    * `sbx_`, `vol_`, `fn_`) throws `ImageNameReservedError`.
    *
    * The image is then read again by the id the promotion answered with, so
-   * the result reports the image's current state (its regions included), as
-   * `get()` does. The name is applied once the promotion succeeds; a failed
-   * read afterwards throws its error.
+   * the result reports the image's current state, as `get()` does. The name
+   * is applied once the promotion succeeds; a failed read afterwards throws
+   * its error.
    */
   public async promote(imageId: string, name: string): Promise<Image> {
     const path = `/images/${pathSegment(imageId, 'imageId')}`

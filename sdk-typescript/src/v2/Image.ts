@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { selectRegion } from './region.js'
+import { builderRegion, builderRegionBody } from './imageRegion.js'
 import { deepFrozen } from './frozen.js'
 import type * as api from './gen/api-types.js'
 import {
@@ -19,7 +19,7 @@ import { badRequest, serverQueueSeconds } from './options.js'
 import { isBlank } from './pyText.js'
 import type { ImageBuilder } from './ImageBuilder.js'
 export { ImageBuilder, isImageBuilder } from './ImageBuilder.js'
-import type { ArtifactRetention, CpuArch, ImageBuild, ImageOrigin, ImageSource, ImageStatus, SnapshotClass, SnapshotKind } from './types.js'
+import type { ArtifactRetention, BuilderSandboxOptions, CpuArch, ImageBuild, ImageOrigin, ImageSource, ImageStatus, SnapshotClass, SnapshotKind } from './types.js'
 import type { ImageModel } from './imageModel.js'
 import { assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
@@ -35,14 +35,14 @@ const IMAGE_BUILD: ResponseFields = {
 }
 const IMAGE: ResponseFields = {
   id: 'string', anonymous: 'boolean', class: 'string', created_at: 'timestamp', updated_at: 'timestamp', origin: 'string',
-  region_id: 'string', retention: 'string', status: 'string', format_version: 'integer', format_outdated: 'boolean',
-  region_ids: arrayOf('string'), platform: 'boolean', default: 'boolean', deprecated: 'boolean', name: 'string?',
+  region_id: 'string?', retention: 'string', status: 'string', format_version: 'integer', format_outdated: 'boolean',
+  region_ids: arrayOf('string', true), platform: 'boolean', default: 'boolean', deprecated: 'boolean', name: 'string?',
   bytes: 'integer?', disk_mib: 'integer?', error: 'string?', expires_at: 'timestamp?', layer_count: 'integer?', source: 'object?',
   last_build: nested(IMAGE_BUILD, true), build_started_at: 'timestamp?', queue_wait_seconds: 'integer?',
 }
 const SNAPSHOT: ResponseFields = {
-  id: 'string', name: 'string', class: 'string', kind: 'string', status: 'string', region_id: 'string',
-  region_ids: arrayOf('string'), created_at: 'timestamp', updated_at: 'timestamp', bytes: 'integer?', memory_bytes: 'integer?',
+  id: 'string', name: 'string', class: 'string', kind: 'string', status: 'string', region_id: 'string?',
+  region_ids: arrayOf('string', true), created_at: 'timestamp', updated_at: 'timestamp', bytes: 'integer?', memory_bytes: 'integer?',
   error: 'string?', sandbox_id: 'string?',
 }
 
@@ -50,6 +50,13 @@ export class Image implements ImageModel {
   public readonly id: string
   public readonly name?: string
   public readonly anonymous: boolean
+  /**
+   * The regions it is available in; empty when the API does not return them.
+   * @deprecated The Daytona API will stop returning image and snapshot
+   * regions. To choose where a sandbox runs, set the region when you create
+   * it. If you chose a region when you made the image or snapshot, keep that
+   * value and use it.
+   */
   public readonly availableIn: readonly string[]
   public readonly bytes?: number
   public readonly sandboxClass: string
@@ -59,6 +66,13 @@ export class Image implements ImageModel {
   public readonly expiresAt?: string
   public readonly layerCount?: number
   public readonly origin: ImageOrigin
+  /**
+   * The home region; `''` when the API does not return it.
+   * @deprecated The Daytona API will stop returning image and snapshot
+   * regions. To choose where a sandbox runs, set the region when you create
+   * it. If you chose a region when you made the image or snapshot, keep that
+   * value and use it.
+   */
   public readonly region: string
   public readonly retention: ArtifactRetention
   public readonly rawRetention: string
@@ -100,7 +114,7 @@ export class Image implements ImageModel {
     this.id = image.id
     this.name = image.name ?? undefined
     this.anonymous = image.anonymous
-    this.availableIn = Object.freeze([...image.region_ids])
+    this.availableIn = Object.freeze([...(image.region_ids ?? [])])
     this.bytes = image.bytes ?? undefined
     this.sandboxClass = image.class
     this.createdAt = image.created_at
@@ -109,7 +123,7 @@ export class Image implements ImageModel {
     this.expiresAt = image.expires_at ?? undefined
     this.layerCount = image.layer_count ?? undefined
     this.origin = image.origin
-    this.region = image.region_id
+    this.region = image.region_id ?? ''
     this.rawRetention = image.retention
     this.retention = knownOrUnknown(image.retention, IMAGE_RETENTIONS)
     this.source = image.source === undefined || image.source === null ? undefined : deepFrozen(imageSource(image.source))
@@ -164,7 +178,21 @@ export class Snapshot {
   public readonly rawSandboxClass: string
   public readonly kind: SnapshotKind
   public readonly rawKind: string
+  /**
+   * The regions it is available in; empty when the API does not return them.
+   * @deprecated The Daytona API will stop returning image and snapshot
+   * regions. To choose where a sandbox runs, set the region when you create
+   * it. If you chose a region when you made the image or snapshot, keep that
+   * value and use it.
+   */
   public readonly availableIn: readonly string[]
+  /**
+   * The home region; `''` when the API does not return it.
+   * @deprecated The Daytona API will stop returning image and snapshot
+   * regions. To choose where a sandbox runs, set the region when you create
+   * it. If you chose a region when you made the image or snapshot, keep that
+   * value and use it.
+   */
   public readonly region: string
   public readonly status: string
   public readonly error?: string
@@ -187,8 +215,8 @@ export class Snapshot {
     this.sandboxClass = knownOrUnknown(snapshot.class, SNAPSHOT_CLASSES)
     this.rawKind = snapshot.kind
     this.kind = knownOrUnknown(snapshot.kind, SNAPSHOT_KINDS)
-    this.availableIn = Object.freeze([...snapshot.region_ids])
-    this.region = snapshot.region_id
+    this.availableIn = Object.freeze([...(snapshot.region_ids ?? [])])
+    this.region = snapshot.region_id ?? ''
     this.status = snapshot.status
     this.error = snapshot.error ?? undefined
     this.createdAt = snapshot.created_at
@@ -237,15 +265,12 @@ export function artifactRefOf(ref: api.ImageReference | api.SnapshotReference | 
  * request, as in Python; `null` / `undefined` are omitted.
  * @internal
  */
-export function imageOptionsBody(options: { readonly name?: unknown; readonly idleExpirySeconds?: unknown; readonly region?: unknown; readonly cpuArch?: unknown; readonly createTimeoutSeconds?: unknown }): { name?: string; idle_expiry_seconds?: number; region_id?: string; cpu_arch?: string; create_timeout_seconds?: number } {
+export function imageOptionsBody(options: { readonly name?: unknown; readonly idleExpirySeconds?: unknown; readonly region?: unknown; readonly builderSandbox?: unknown; readonly cpuArch?: unknown; readonly createTimeoutSeconds?: unknown }): { name?: string; idle_expiry_seconds?: number; region_id?: string; cpu_arch?: string; create_timeout_seconds?: number } {
   const body: { name?: string; idle_expiry_seconds?: number; region_id?: string; cpu_arch?: string; create_timeout_seconds?: number } = {}
-  for (const [key, wire] of [['name', 'name'], ['region', 'region_id'], ['cpuArch', 'cpu_arch']] as const) {
+  for (const [key, wire] of [['name', 'name'], ['region', undefined], ['cpuArch', 'cpu_arch']] as const) {
     const value: unknown = options[key]
     if (key === 'region') {
-      // The region rule of create: blank or local selects the default region
-      // (no region_id); any other value follows the header rule and is sent as given.
-      const selected = selectRegion(value)
-      if (selected !== undefined) body.region_id = selected
+      Object.assign(body, builderRegionBody(builderRegion(options)))
       continue
     }
     if (value === undefined || value === null) continue
@@ -278,6 +303,7 @@ export function buildImageRequest(builder: ImageBuilder, options: {
   readonly name?: string
   readonly idleExpirySeconds?: number
   readonly region?: string
+  readonly builderSandbox?: BuilderSandboxOptions
   readonly cpuArch?: CpuArch
   readonly createTimeoutSeconds?: number
 } = {}): api.CreateImageRequest {

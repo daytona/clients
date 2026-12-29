@@ -19,9 +19,20 @@ type Snapshot struct {
 	Kind SnapshotKind
 	// RawKind preserves the server kind.
 	RawKind string
-	// AvailableIn lists regions where the snapshot is available.
+	// AvailableIn lists regions where the snapshot is available; nil when the API
+	// does not return them.
+	//
+	// Deprecated: the Daytona API will stop returning image and snapshot
+	// regions. To choose where a sandbox runs, set the region when you create
+	// it. If you chose a region when you made the image or snapshot, keep that
+	// value and use it.
 	AvailableIn []string
-	// Region is the snapshot's home region.
+	// Region is the snapshot's home region; empty when the API does not return it.
+	//
+	// Deprecated: the Daytona API will stop returning image and snapshot
+	// regions. To choose where a sandbox runs, set the region when you create
+	// it. If you chose a region when you made the image or snapshot, keep that
+	// value and use it.
 	Region string
 	// Status is its normalized readiness status.
 	Status SnapshotStatus

@@ -24,7 +24,7 @@ import anyio
 import httpx
 from typing_extensions import Buffer
 
-from ._core import RequestSpec, api_supplied_url_allowed, path_segment
+from ._core import RequestSpec, api_supplied_url_allowed, path_segment, set_builder_region
 from ._shutdown import refusing_stopped_pools
 from ._transport import AsyncTransport, _per_call_seconds
 from .errors import (
@@ -389,8 +389,7 @@ async def _upload_build_context(
     source = _Source(context)
     sha256 = await anyio.to_thread.run_sync(source.sha256)
     body: JsonObject = {"dockerfile": dockerfile, "bytes": source.size, "sha256": sha256}
-    if region is not None:
-        body["region_id"] = region
+    set_builder_region(body, region)
     created = await transport.send(RequestSpec("POST", "/build-contexts", json_body=body))
     if not isinstance(created, Mapping):
         raise _malformed("build context upload response is not an object")

@@ -19,6 +19,14 @@ const (
 	CPUArchARM64 CPUArch = "arm64"
 )
 
+// BuilderSandbox describes the builder that makes an image.
+type BuilderSandbox struct {
+	// Region is the region the build or import runs in. Empty, blank or
+	// "local" uses the default. To choose where a sandbox runs, set the region
+	// when you create it.
+	Region string
+}
+
 // BuildImageOptions controls image naming, retention and placement.
 type BuildImageOptions struct {
 	// Name makes an image permanent; empty creates an anonymous image.
@@ -27,8 +35,13 @@ type BuildImageOptions struct {
 	// WaitForever requests the server maximum; otherwise use positive whole seconds.
 	// Named images cannot combine Name and IdleExpiry.
 	IdleExpiry time.Duration
-	// Region selects placement. Empty, blank or "local" uses the default.
+	// Region is the region the build or import runs in. Naming a region other
+	// than BuilderSandbox.Region returns ErrBadRequest before any request.
+	//
+	// Deprecated: use BuilderSandbox.
 	Region string
+	// BuilderSandbox describes the builder that makes the image.
+	BuilderSandbox BuilderSandbox
 	// CPUArch selects amd64 or arm64; empty uses the server default.
 	CPUArch CPUArch
 	// CreateTimeout is how long a Dockerfile build may wait for a builder
@@ -90,14 +103,12 @@ type imageBuildRequest struct {
 }
 
 func imageOptions(options BuildImageOptions) (imageBuildRequest, error) {
-	result := imageBuildRequest{Name: options.Name, Region: options.Region, CPUArch: options.CPUArch}
+	result := imageBuildRequest{Name: options.Name, CPUArch: options.CPUArch}
 	if options.Name != "" && (createTrim(options.Name) == "" || !utf8.ValidString(options.Name)) {
 		return result, badRequest("Name must be a non-empty UTF-8 string")
 	}
-	region := createTrim(options.Region)
-	if region == "" || strings.EqualFold(region, "local") {
-		result.Region = ""
-	} else if err := headerText(options.Region, "Region"); err != nil {
+	var err error
+	if result.Region, err = builderRegion(options); err != nil {
 		return result, err
 	}
 	switch options.CPUArch {
@@ -116,7 +127,6 @@ func imageOptions(options BuildImageOptions) (imageBuildRequest, error) {
 		seconds := wireSeconds(options.IdleExpiry)
 		result.IdleExpiry = &seconds
 	}
-	var err error
 	if result.CreateTimeout, err = imageCreateTimeout(options.CreateTimeout); err != nil {
 		return result, err
 	}
@@ -124,6 +134,31 @@ func imageOptions(options BuildImageOptions) (imageBuildRequest, error) {
 		return result, badRequest("IdleExpiry applies only to anonymous images; omit Name or IdleExpiry")
 	}
 	return result, nil
+}
+
+// builderRegion is the region an image is built or imported in, from
+// BuilderSandbox or the deprecated Region; empty is the default region.
+func builderRegion(options BuildImageOptions) (string, error) {
+	selected, err := selectImageRegion(options.BuilderSandbox.Region, "BuilderSandbox.Region")
+	if err != nil || options.Region == "" {
+		return selected, err
+	}
+	deprecated, err := selectImageRegion(options.Region, "Region")
+	if err != nil {
+		return "", err
+	}
+	if options.BuilderSandbox.Region != "" && selected != deprecated {
+		return "", badRequest("Region and BuilderSandbox.Region name different regions; set only BuilderSandbox")
+	}
+	return deprecated, nil
+}
+
+func selectImageRegion(region, name string) (string, error) {
+	trimmed := createTrim(region)
+	if trimmed == "" || strings.EqualFold(trimmed, "local") {
+		return "", nil
+	}
+	return region, headerText(region, name)
 }
 
 // imageCreateTimeout is the wire CreateTimeout of a build. Zero is refused

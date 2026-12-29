@@ -33,7 +33,7 @@ it('uploads the current local file contents when images.build receives a local b
   const builder = ImageBuilder.fromRegistry('alpine:3').addLocalFile(path, '/app/')
   await writeFile(path, 'contents at build time')
   // When the builder is submitted through the public image service.
-  const image = await api.images.build(builder, { name: 'local-image', region: 'region-a', cpuArch: 'arm64' })
+  const image = await api.images.build(builder, { name: 'local-image', builderSandbox: { region: 'region-a' }, cpuArch: 'arm64' })
   // Then the tar carries that file and its rendered Dockerfile, not the host path.
   const uploads = api.uploads()
   expect(uploads).toHaveLength(1)
