@@ -383,10 +383,20 @@ next to `items`.
 search and catalog commands. On a sandbox create, omitting it falls back to the
 project's default, then the organization's, then `earth`; `earth` means
 anywhere and may land in any geography. A known unavailable region returns
-`REGION_UNAVAILABLE` (409). Image creates have no `earth` fallback: omitting
-`--region` uses the project's default region, then the organization's, then the
-platform's default region. They also require a narrower region than `earth` or
-a broad area and return 400 when the selected region is too broad.
+`REGION_UNAVAILABLE` (409). `image create` and `image build` take the region
+the import or build runs in as `--builder-region`, or as
+`{"builder_sandbox": {"region_id": "<region>"}}` in `--file`. They have no
+`earth` fallback: omitting it uses the project's default region, then the
+organization's, then the platform's default region. They also require a
+narrower region than `earth` or a broad area and return 400 when the selected
+region is too broad. Their `--region`, and a top-level `region_id` in `--file`,
+are deprecated: they work as before and print a warning. Flags override
+`--file`, and two different regions in the flags, or in the file, are refused.
+`image list --region` is deprecated too, because the Daytona API will stop
+returning image and snapshot regions; once it does, the filter ends with an
+error. To choose where a sandbox runs, set the region when you create it. If
+you chose a region when you made the image or snapshot, keep that value and
+use it.
 
 `daytona version` always prints the CLI's own version. It also reads
 `GET /config` from the API the CLI is pointed at (the default API unless
@@ -985,7 +995,8 @@ Flags every command takes: `--api-url`, `--api-key`, `--profile`, `--org`,
 commands that use them; any other command rejects them as unknown flags
 (exit 2). `--region` is on `sandbox create*`, `sandbox list`, `sandbox
 search`, `image list`, `image create`, `image build`, `reservation create`,
-`cpu-type list` and `mac-model list`. A renamed flag's old spelling is
+`cpu-type list` and `mac-model list`; on the three `image` commands it is
+deprecated. A renamed flag's old spelling is
 refused with a hint that names the new one.
 
 `daytona upgrade [path] [options...]` runs the SDK migration tool for the

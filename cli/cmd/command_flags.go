@@ -286,9 +286,12 @@ func validateFlagRules(cmd *cobra.Command) error {
 	if err := cmd.ValidateFlagGroups(); err != nil {
 		return cerr.Usage("%s", err.Error())
 	}
-	if f := cmd.Flags().Lookup("region"); f != nil && f.Changed && strings.TrimSpace(f.Value.String()) == "" {
-		return cerr.Usage("--region is empty").WithHint("pass a region id (`daytona region list` shows them), or omit --region")
+	for _, name := range []string{"region", "builder-region"} {
+		if f := cmd.Flags().Lookup(name); f != nil && f.Changed && strings.TrimSpace(f.Value.String()) == "" {
+			return cerr.Usage("--%s is empty", name).WithHint("pass a region id (`daytona region list` shows them), or omit --%s", name)
+		}
 	}
+
 	return nil
 }
 

@@ -28,7 +28,7 @@ func newImageImportCommand() *cobra.Command {
 		Short: "Import an image from a registry ref",
 		Long: "Import an image from a registry ref.\n" +
 			imageNameRulesHelp +
-			"A name that already exists for different content or import options (ref, region, CPU architecture) answers\n" +
+			"A name that already exists for different content or import options (ref, builder region, CPU architecture) answers\n" +
 			"409 IMAGE_NAME_TAKEN and changes nothing; repeating an identical import returns the existing image.\n" +
 			"Without a name (here or in --file) the image is anonymous: it is kept for --idle-expiry after its last use\n" +
 			"(omitted, the longest the platform allows: 7 days by default);\n" +
@@ -54,8 +54,12 @@ func newImageImportCommand() *cobra.Command {
 			if err := setImageIdleExpiry(cmd, body, idle); err != nil {
 				return err
 			}
-			if a.Globals.Region != "" {
-				body.Set("region_id", a.Globals.Region)
+			region, err := takeImageRegion(cmd, a, body)
+			if err != nil {
+				return err
+			}
+			if region != "" {
+				body.Set("region_id", region)
 			}
 			workload.SetIfChanged(body, cmd.Flags(), "ref", "source", map[string]any{"type": string(gen.PublicImageSource0TypeRegistry), "ref": ref})
 			workload.SetIfChanged(body, cmd.Flags(), "create-timeout", "create_timeout_seconds", createTimeout.seconds)
@@ -85,7 +89,7 @@ func newImageImportCommand() *cobra.Command {
 	addImageCreateTimeoutFlag(cmd, createTimeout)
 	// Not MarkFlagRequired: `source` may come from --file (the RunE checks
 	// the merged body).
-	addRegionFlag(cmd, "region to create the image in (default: the project's, then the organization's, then the platform's)")
+	addImageRegionFlags(cmd, "create")
 	addFileFlag(cmd, "")
 	addWaitFlags(cmd)
 	return cmd
@@ -133,8 +137,8 @@ func newImageBuildCommand() *cobra.Command {
 	addImageCreateTimeoutFlag(cmd, createTimeout)
 	// Not MarkFlagRequired: both may come from --file
 	// (buildImageMultipartMeta checks the merged values).
-	addFileFlag(cmd, `JSON object {"name", "region_id", "cpu_arch", "dockerfile", "context"} (strings) from a file (or - for stdin); explicit flags override its fields`)
-	addRegionFlag(cmd, "region to build the image in (default: the project's, then the organization's, then the platform's)")
+	addFileFlag(cmd, `JSON object {"name", "builder_sandbox": {"region_id"}, "cpu_arch", "dockerfile", "context"} (string values) from a file (or - for stdin); explicit flags override its fields`)
+	addImageRegionFlags(cmd, "build")
 	addWaitFlags(cmd)
 	return cmd
 }
@@ -158,16 +162,18 @@ func buildImageMultipartMeta(cmd *cobra.Command, a *app.App, name, dockerfilePat
 			if _, ok := value.(string); !ok {
 				return nil, "", "", cerr.Usage("image build field %q must be a string", field)
 			}
+		case "builder_sandbox":
 		default:
-			return nil, "", "", cerr.Usage("--file: unknown field %q (image build takes name, context, dockerfile, region_id, cpu_arch)", field)
+			return nil, "", "", cerr.Usage("--file: unknown field %q (image build takes name, context, dockerfile, builder_sandbox, cpu_arch)", field)
 		}
 	}
 	meta := map[string]string{"name": name}
-	if value, ok := body["region_id"].(string); ok && value != "" {
-		meta["region_id"] = value
+	region, err := takeImageRegion(cmd, a, body)
+	if err != nil {
+		return nil, "", "", err
 	}
-	if a.Globals.Region != "" {
-		meta["region_id"] = a.Globals.Region
+	if region != "" {
+		meta["region_id"] = region
 	}
 	if value, ok := body["cpu_arch"].(string); ok && value != "" {
 		meta["cpu_arch"] = value

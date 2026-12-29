@@ -6,6 +6,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -49,6 +50,48 @@ func TestCreateUsesImportedImageRegion(t *testing.T) {
 	result := callProject(t, client, definitions["sandbox_create"], map[string]any{"image": "python:3.12"})
 	// Then.
 	require.False(t, result.IsError)
+}
+
+func TestCreateKeepsTheCallersRegionWhenTheImportHasNone(t *testing.T) {
+	for _, image := range []string{
+		`{"id":"img_import","status":"ready"}`,
+		`{"id":"img_import","status":"ready","region_id":null}`,
+		`{"id":"img_import","status":"ready","region_id":" "}`,
+	} {
+		for _, args := range []map[string]any{{"image": "python:3.12"}, {"image": "python:3.12", "region": "eu"}} {
+			t.Run(fmt.Sprintf("%s %v", image, args["region"]), func(t *testing.T) {
+				// Given: an API that returns no region for the imported image.
+				var created map[string]any
+				runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+					switch req.URL.Path {
+					case "/orgs/org/limits":
+						_, _ = io.WriteString(w, `{"sandbox_timeout":{"max_seconds":86400}}`)
+					case "/regions":
+						_, _ = io.WriteString(w, `{"regions":[{"id":"eu","name":"EU","available":true,"parent_region_ids":[]}],"default_region_id":null,"default_region_pinned":false}`)
+					case "/images":
+						_, _ = io.WriteString(w, `{"id":"img_import","status":"building"}`)
+					case "/images/img_import":
+						_, _ = io.WriteString(w, image)
+					case "/sandboxes":
+						assert.NoError(t, json.NewDecoder(req.Body).Decode(&created))
+						_, _ = io.WriteString(w, `{"id":"s1","status":"running"}`)
+					case "/sandboxes/s1":
+						_, _ = io.WriteString(w, `{"id":"s1","class":"linux","status":"running"}`)
+					default:
+						t.Errorf("unexpected %s", req.URL.Path)
+						w.WriteHeader(http.StatusInternalServerError)
+					}
+				})
+				client, definitions := projectClient(t, runtime)
+				// When.
+				result := callProject(t, client, definitions["sandbox_create"], args)
+				// Then: the sandbox gets the caller's region, or none.
+				require.False(t, result.IsError)
+				require.Equal(t, "img_import", created["image"])
+				require.Equal(t, args["region"], created["region_id"])
+			})
+		}
+	}
 }
 
 func TestCreateImportsImageWithBlankRegionWithoutCatalogLookup(t *testing.T) {
