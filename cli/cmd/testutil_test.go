@@ -70,8 +70,9 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		}
 		f.mu.Lock()
 		f.requests = append(f.requests, rec)
+		h, ok := f.routes[r.Method+" "+r.URL.Path]
 		f.mu.Unlock()
-		if h, ok := f.routes[r.Method+" "+r.URL.Path]; ok {
+		if ok {
 			validateRequestAgainstContract(t, r, rawBody)
 			r.Body = io.NopCloser(bytes.NewReader(rawBody))
 			rw := &recordingWriter{ResponseWriter: w}
@@ -144,8 +145,7 @@ func (w *recordingWriter) Write(p []byte) (int, error) {
 }
 
 func (f *fakeAPI) on(method, path string, status int, body any) {
-	f.routes[method+" "+path] = func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+	f.handle(method, path, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(status)
 		switch b := body.(type) {
 		case string:
@@ -153,12 +153,14 @@ func (f *fakeAPI) on(method, path string, status int, body any) {
 		default:
 			_ = json.NewEncoder(w).Encode(b)
 		}
-	}
+	})
 }
 
 // handle registers a raw handler; JSON bodies it writes are contract-checked
 // like .on() fixtures (set another Content-Type to opt a binary body out).
 func (f *fakeAPI) handle(method, path string, h func(w http.ResponseWriter, r *http.Request)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.routes[method+" "+path] = func(w http.ResponseWriter, r *http.Request) {
 		if w.Header().Get("Content-Type") == "" {
 			w.Header().Set("Content-Type", "application/json")
