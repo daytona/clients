@@ -22,6 +22,8 @@ const (
 	GPUTypeH100 GPUType = "h100"
 	// GPUTypeRTXPro6000 is an NVIDIA RTX PRO 6000.
 	GPUTypeRTXPro6000 GPUType = "rtx-pro-6000"
+	// GPUTypeT4 is an NVIDIA T4.
+	GPUTypeT4 GPUType = "t4"
 )
 
 // CreateGPUOptions configures a GPU sandbox. Zero fields use platform

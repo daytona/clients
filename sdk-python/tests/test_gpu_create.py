@@ -132,7 +132,8 @@ def test_gpu_type_is_an_open_str_enum() -> None:
     assert str(GpuType.GB10) == "gb10"
     assert GpuType.H100 == "h100"
     assert GpuType.RTX_PRO_6000 == "rtx-pro-6000"
-    assert {member.value for member in GpuType} == {"gb10", "h100", "rtx-pro-6000"}
+    assert GpuType.T4 == "t4"
+    assert {member.value for member in GpuType} == {"gb10", "h100", "rtx-pro-6000", "t4"}
     assert GpuTypeV2 is GpuType
 
 

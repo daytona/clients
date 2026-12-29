@@ -8,6 +8,12 @@
       "expect": [{ "create": "gpu", "type": "h100", "count": "2", "notes": [] }]
     },
     {
+      "name": "an uppercase type name present only in v2",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=\"T4\")))",
+      "ts": "await client.create({ image: 'img', resources: { gpuType: 'T4' } });",
+      "expect": [{ "create": "gpu", "type": "t4", "notes": [] }]
+    },
+    {
       "name": "the RTX PRO 6000, which v2 names, as a member and as written",
       "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=1, gpu_type=[GpuType.RTX_PRO_6000, \"RTX-PRO-6000\"])))",
       "ts": "await client.create({ image: 'img', resources: { gpu: 1, gpuType: [GpuType.RTX_PRO_6000, 'RTX-PRO-6000'] } });",

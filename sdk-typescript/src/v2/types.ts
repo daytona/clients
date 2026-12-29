@@ -323,12 +323,12 @@ export type SandboxClass = 'linux' | 'macos' | 'gpu'
 /**
  * GPU types the platform offers, for `createGpu()` and a sandbox's
  * `gpuType`: `'gb10'` (a whole NVIDIA DGX Spark, one GPU), `'h100'`
- * (NVIDIA H100) and `'rtx-pro-6000'` (NVIDIA RTX PRO 6000). Open: `createGpu`
+ * (NVIDIA H100), `'rtx-pro-6000'` (NVIDIA RTX PRO 6000) and `'t4'` (NVIDIA T4). Open: `createGpu`
  * also takes any other type name, sent unchanged, so a type the platform adds
  * later works before this SDK lists it, and a sandbox reports such a type as
  * the string it is.
  */
-export type GpuType = 'gb10' | 'h100' | 'rtx-pro-6000'
+export type GpuType = 'gb10' | 'h100' | 'rtx-pro-6000' | 't4'
 
 export interface ImageRef {
   readonly id: string

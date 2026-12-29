@@ -1170,7 +1170,7 @@ source, use `fork.wait({ until: 'stopped' })`.
 `daytona.v2.createGpu(image, options)` (`POST /sandboxes/gpu`) creates a
 sandbox with GPUs passed through, from a registered image name or `img_…` id.
 `gpuType` picks the type: a `GpuType` (`import type { GpuType } from
-'@daytona/sdk/v2'`; `'gb10'`, `'h100'`, `'rtx-pro-6000'`), any other type name
+'@daytona/sdk/v2'`; `'gb10'`, `'h100'`, `'rtx-pro-6000'`, `'t4'`), any other type name
 as a string (sent unchanged), or a list of them in order of preference; omitted, the platform's
 default type is used. `gpuCount` is the number of GPUs (default 1). The API
 checks types and counts and answers `BadRequestError` naming the valid
