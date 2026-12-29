@@ -70,7 +70,9 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 			return failure[SandboxSummary](err)
 		}
 		in.Image = &image.Id
-		in.Region = &image.RegionId
+		if strings.TrimSpace(image.RegionId) != "" {
+			in.Region = &image.RegionId
+		}
 	}
 	wait := int64(30)
 	if deadline, ok := ctx.Deadline(); ok {

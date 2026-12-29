@@ -44,6 +44,17 @@ it('returns pending when wait is disabled', async () => {
   expect(waits).toHaveLength(2)
 })
 
+it('keeps waiting when the caller changes wait after the call', async () => {
+  const { http } = importApi(['building', 'ready'])
+  // Given a pull started with one options object.
+  const options = { wait: true }
+  const pulling = new ImagesService(INTERNAL, http).pull('python:3.12', options)
+  // When the caller reuses that object.
+  options.wait = false
+  // Then the pull still resolves once the image is ready.
+  expect((await pulling).status).toBe('ready')
+})
+
 it('waits without a deadline when timeout is zero', async () => {
   // Given an import with multiple nonterminal observations.
   const { http } = importApi(['pending', 'building', 'ready'])

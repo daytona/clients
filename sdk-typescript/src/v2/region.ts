@@ -19,9 +19,9 @@ import { isBlank, strip } from './pyText.js'
  * `BadRequestError`.
  * @internal
  */
-export function selectRegion(region: unknown): string | undefined {
+export function selectRegion(region: unknown, name = 'region'): string | undefined {
   if (region === undefined || region === null) return undefined
-  if (typeof region !== 'string') throw badRequest('region must be a string')
+  if (typeof region !== 'string') throw badRequest(`${name} must be a string`)
   if (isBlank(region) || strip(region).toLowerCase() === 'local') return undefined
-  return headerText(region, 'region')
+  return headerText(region, name)
 }

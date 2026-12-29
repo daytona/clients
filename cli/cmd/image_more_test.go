@@ -29,47 +29,51 @@ import (
 )
 
 func TestImageList_fansOutAcrossRegionsAndMergesCursors(t *testing.T) {
-	homeURL, cleanup := startImageListRegionServers(t, map[string]int{"region-a": 1, "region-b": 1})
-	defer cleanup()
+	forEachRegionShape(t, func(t *testing.T, items func(string) string) {
+		homeURL, cleanup := startImageListRegionServers(t, items, map[string]int{"region-a": 1, "region-b": 1})
+		defer cleanup()
 
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	root := NewRoot(stdout, stderr)
-	root.SetArgs([]string{"--api-url", homeURL, "--api-key", "k", "-o", "json", "image", "list", "--limit", "2"})
-	require.NoError(t, root.ExecuteContext(context.Background()))
+		stdout := &bytes.Buffer{}
+		stderr := &bytes.Buffer{}
+		root := NewRoot(stdout, stderr)
+		root.SetArgs([]string{"--api-url", homeURL, "--api-key", "k", "-o", "json", "image", "list", "--limit", "2"})
+		require.NoError(t, root.ExecuteContext(context.Background()))
 
-	out := requireJSONStdout(t, stdout.String())
-	items := out["items"].([]any)
-	require.Len(t, items, 2)
-	require.Equal(t, "region-a-first", items[0].(map[string]any)["name"])
-	require.Equal(t, "region-b-first", items[1].(map[string]any)["name"])
-	require.Equal(t, "region-a:c-region-a-1,region-b:c-region-b-1", out["next_cursor"])
+		out := requireJSONStdout(t, stdout.String())
+		listed := out["items"].([]any)
+		require.Len(t, listed, 2)
+		require.Equal(t, "region-a-first", listed[0].(map[string]any)["name"])
+		require.Equal(t, "region-b-first", listed[1].(map[string]any)["name"])
+		require.Equal(t, "region-a:c-region-a-1,region-b:c-region-b-1", out["next_cursor"])
+	})
 }
 
 func TestImageList_allTraversesRegionalPagesExactlyOnce(t *testing.T) {
-	homeURL, cleanup := startImageListRegionServers(t, map[string]int{"region-a": 2, "region-b": 2})
-	defer cleanup()
+	forEachRegionShape(t, func(t *testing.T, items func(string) string) {
+		homeURL, cleanup := startImageListRegionServers(t, items, map[string]int{"region-a": 2, "region-b": 2})
+		defer cleanup()
 
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	root := NewRoot(stdout, stderr)
-	root.SetArgs([]string{"--api-url", homeURL, "--api-key", "k", "-o", "json", "image", "list", "--limit", "2", "--all"})
-	require.NoError(t, root.ExecuteContext(context.Background()))
+		stdout := &bytes.Buffer{}
+		stderr := &bytes.Buffer{}
+		root := NewRoot(stdout, stderr)
+		root.SetArgs([]string{"--api-url", homeURL, "--api-key", "k", "-o", "json", "image", "list", "--limit", "2", "--all"})
+		require.NoError(t, root.ExecuteContext(context.Background()))
 
-	out := requireJSONStdout(t, stdout.String())
-	items := out["items"].([]any)
-	require.Len(t, items, 4)
-	names := []string{}
-	ids := map[string]struct{}{}
-	for _, item := range items {
-		resource := item.(map[string]any)
-		names = append(names, resource["name"].(string))
-		ids[resource["id"].(string)] = struct{}{}
-	}
-	require.Equal(t, []string{"region-a-first", "region-b-first", "region-a-second", "region-b-second"}, names)
-	require.Len(t, ids, 4)
-	_, hasNext := out["next_cursor"]
-	require.False(t, hasNext)
+		out := requireJSONStdout(t, stdout.String())
+		listed := out["items"].([]any)
+		require.Len(t, listed, 4)
+		names := []string{}
+		ids := map[string]struct{}{}
+		for _, item := range listed {
+			resource := item.(map[string]any)
+			names = append(names, resource["name"].(string))
+			ids[resource["id"].(string)] = struct{}{}
+		}
+		require.Equal(t, []string{"region-a-first", "region-b-first", "region-a-second", "region-b-second"}, names)
+		require.Len(t, ids, 4)
+		_, hasNext := out["next_cursor"]
+		require.False(t, hasNext)
+	})
 }
 
 // The image list shares the sandbox list's fan-out trimming, so it shares the
@@ -77,65 +81,67 @@ func TestImageList_allTraversesRegionalPagesExactlyOnce(t *testing.T) {
 // and an item trimmed off a merged page must return through its request's cursor,
 // not through a key named after the item's own region.
 func TestImageListAll_oneAPIServingSeveralRegionsLosesNoTrimmedItem(t *testing.T) {
-	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if writeSearchNotConfigured(w, r) {
-			return
-		}
-		assert.Equal(t, "/images", r.URL.Path)
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Query().Get("cursor") {
-		case "":
-			_, _ = io.WriteString(w, imageRegionPageFixture(`{"id":"33333333-3333-3333-3333-333333333333","name":"remote-one","region_id":"region-0","created_at":"2026-09-14T00:00:04Z","cursor":"r1"}`, "r1"))
-		case "r1":
-			_, _ = io.WriteString(w, imageRegionPageFixture(`{"id":"44444444-4444-4444-4444-444444444444","name":"remote-two","region_id":"region-0","created_at":"2026-09-14T00:00:02Z","cursor":"r2"}`, ""))
-		default:
-			assert.Fail(t, "unexpected remote cursor "+r.URL.Query().Get("cursor"))
-		}
-	}))
-	defer remote.Close()
-
-	regionB := imageRegionItemFixture(`{"id":"22222222-2222-2222-2222-222222222222","name":"home-two","region_id":"region-b","created_at":"2026-09-14T00:00:03Z","cursor":"h2"}`)
-	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if writeSearchNotConfigured(w, r) {
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/regions":
-			_, _ = io.WriteString(w, `{"regions":[
-			{"id":"earth","name":"Earth","available":true,"parent_region_ids":[]},
-			{"id":"region-0","name":"Region 0","available":true,"parent_region_ids":["earth"],"api_base_url":"`+remote.URL+`"},
-			{"id":"region-a","name":"Region A","available":true,"parent_region_ids":["earth"]},
-			{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"]}
-		]}`)
-		case "/images":
+	forEachRegionShape(t, func(t *testing.T, items func(string) string) {
+		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if writeSearchNotConfigured(w, r) {
+				return
+			}
+			assert.Equal(t, "/images", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Query().Get("cursor") {
 			case "":
-				_, _ = io.WriteString(w, `{"images":[`+imageRegionItemFixture(`{"id":"11111111-1111-1111-1111-111111111111","name":"home-one","region_id":"region-a","created_at":"2026-09-14T00:00:05Z","cursor":"h1"}`)+`,`+regionB+`]}`)
-			case "h1":
-				_, _ = io.WriteString(w, `{"images":[`+regionB+`]}`)
+				_, _ = io.WriteString(w, items(imageRegionPageFixture(`{"id":"33333333-3333-3333-3333-333333333333","name":"remote-one","region_id":"region-0","created_at":"2026-09-14T00:00:04Z","cursor":"r1"}`, "r1")))
+			case "r1":
+				_, _ = io.WriteString(w, items(imageRegionPageFixture(`{"id":"44444444-4444-4444-4444-444444444444","name":"remote-two","region_id":"region-0","created_at":"2026-09-14T00:00:02Z","cursor":"r2"}`, "")))
 			default:
-				assert.Fail(t, "unexpected home cursor "+r.URL.Query().Get("cursor"))
+				assert.Fail(t, "unexpected remote cursor "+r.URL.Query().Get("cursor"))
 			}
-		default:
-			assert.Fail(t, "unexpected home path "+r.URL.Path)
+		}))
+		defer remote.Close()
+
+		regionB := imageRegionItemFixture(`{"id":"22222222-2222-2222-2222-222222222222","name":"home-two","region_id":"region-b","created_at":"2026-09-14T00:00:03Z","cursor":"h2"}`)
+		home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if writeSearchNotConfigured(w, r) {
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/regions":
+				_, _ = io.WriteString(w, `{"regions":[
+				{"id":"earth","name":"Earth","available":true,"parent_region_ids":[]},
+				{"id":"region-0","name":"Region 0","available":true,"parent_region_ids":["earth"],"api_base_url":"`+remote.URL+`"},
+				{"id":"region-a","name":"Region A","available":true,"parent_region_ids":["earth"]},
+				{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"]}
+			]}`)
+			case "/images":
+				switch r.URL.Query().Get("cursor") {
+				case "":
+					_, _ = io.WriteString(w, items(`{"images":[`+imageRegionItemFixture(`{"id":"11111111-1111-1111-1111-111111111111","name":"home-one","region_id":"region-a","created_at":"2026-09-14T00:00:05Z","cursor":"h1"}`)+`,`+regionB+`]}`))
+				case "h1":
+					_, _ = io.WriteString(w, items(`{"images":[`+regionB+`]}`))
+				default:
+					assert.Fail(t, "unexpected home cursor "+r.URL.Query().Get("cursor"))
+				}
+			default:
+				assert.Fail(t, "unexpected home path "+r.URL.Path)
+			}
+		}))
+		defer home.Close()
+
+		stdout := &bytes.Buffer{}
+		root := NewRoot(stdout, &bytes.Buffer{})
+		root.SetArgs([]string{"--api-url", home.URL, "--api-key", "k", "-o", "json", "image", "list", "--limit", "2", "--all"})
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		require.NoError(t, root.ExecuteContext(ctx))
+
+		names := []string{}
+		for _, item := range requireJSONStdout(t, stdout.String())["items"].([]any) {
+			names = append(names, item.(map[string]any)["name"].(string))
 		}
-	}))
-	defer home.Close()
-
-	stdout := &bytes.Buffer{}
-	root := NewRoot(stdout, &bytes.Buffer{})
-	root.SetArgs([]string{"--api-url", home.URL, "--api-key", "k", "-o", "json", "image", "list", "--limit", "2", "--all"})
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	require.NoError(t, root.ExecuteContext(ctx))
-
-	names := []string{}
-	for _, item := range requireJSONStdout(t, stdout.String())["items"].([]any) {
-		names = append(names, item.(map[string]any)["name"].(string))
-	}
-	require.Equal(t, []string{"home-one", "remote-one", "home-two", "remote-two"}, names,
-		"every item once: the trimmed region-b item returns through its request's cursor")
+		require.Equal(t, []string{"home-one", "remote-one", "home-two", "remote-two"}, names,
+			"every item once: the trimmed region-b item returns through its request's cursor")
+	})
 }
 
 func TestImageImport_missingRef(t *testing.T) {
@@ -608,7 +614,7 @@ func readMultipartParts(t *testing.T, contentType string, body []byte) map[strin
 	}
 }
 
-func startImageListRegionServers(t *testing.T, expectedCounts map[string]int) (string, func()) {
+func startImageListRegionServers(t *testing.T, items func(string) string, expectedCounts map[string]int) (string, func()) {
 	t.Helper()
 	var regionRequestsMu sync.Mutex
 	regionRequests := map[string]int{}
@@ -633,7 +639,7 @@ func startImageListRegionServers(t *testing.T, expectedCounts map[string]int) (s
 			response, ok := pages[key]
 			assert.True(t, ok, "unexpected cursor %q for region %s", cursor, region)
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, response)
+			_, _ = io.WriteString(w, items(response))
 		}))
 	}
 

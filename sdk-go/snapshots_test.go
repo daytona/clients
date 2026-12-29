@@ -73,6 +73,9 @@ func TestSnapshotsGet_whenOptionalFieldsAreNull(t *testing.T) {
 
 func TestSnapshotsGet_whenRequiredFieldIsMissing(t *testing.T) {
 	for field := range snapshotFixture("snap", "ready") {
+		if field == "region_id" || field == "region_ids" {
+			continue // Read as optional: TestSnapshotsGet_whenRegionsAreNotReturned.
+		}
 		t.Run(field, func(t *testing.T) {
 			// Given one absent required field.
 			wire := snapshotFixture("snap", "ready")
@@ -102,7 +105,7 @@ func TestSnapshotsGet_whenFieldTypesAreMalformed(t *testing.T) {
 		{"kind", []any{}},
 		{"status", nil},
 		{"region_id", 1},
-		{"region_ids", nil},
+		{"region_ids", "us"},
 		{"region_ids", []any{nil}},
 		{"region_ids", []any{false}},
 		{"created_at", false},

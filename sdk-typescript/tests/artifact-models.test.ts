@@ -126,7 +126,7 @@ it.each([
   // Given an already-created artifact model.
   const { wire, artifact } = create()
   // When the transport's response array is subsequently changed.
-  wire.region_ids.push('region-c')
+  wire.region_ids?.push('region-c')
   // Then observed metadata remains the response-time snapshot.
   expect(artifact.availableIn).toEqual(['region-a', 'region-b'])
 })

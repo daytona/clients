@@ -363,6 +363,7 @@ ROOT_EXPORTS = [
     "RegistryKind",
     "SetRegistryKind",
     "BucketOptions",
+    "BuilderSandbox",
     "ServiceUnavailableError",
     "SessionEndedError",
     "SessionNotFoundError",
