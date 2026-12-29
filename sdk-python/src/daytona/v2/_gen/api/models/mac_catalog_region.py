@@ -38,7 +38,7 @@ class MacCatalogRegion(BaseModel):
     """ # noqa: E501
     default_model: StrictStr = Field(description="The model a purchase that names none reserves.")
     id: StrictStr = Field(description="The region ID.")
-    included: Optional[StrictBool] = Field(default=None, description="True when this project includes Macs without a reservation. False means select a non-default project in this organization. Omitted for rentals.")
+    included: Optional[StrictBool] = Field(default=None, description="True when this project includes Macs without a reservation. Omitted for rentals.")
     max_reservation_periods: Optional[Annotated[int, Field(le=30, strict=True, ge=1)]] = Field(default=None, description="The most periods a reservation can buy or add in one request in this region.")
     models: List[MacCatalogModel] = Field(description="One entry per Mac model, in `GET /mac-models` order.")
     additional_properties: Dict[str, Any] = {}

@@ -5260,8 +5260,7 @@ type MacCatalogRegion struct {
 	// Id The region ID.
 	Id string `json:"id"`
 
-	// Included True when this project includes Macs without a reservation. False means
-	// select a non-default project in this organization. Omitted for rentals.
+	// Included True when this project includes Macs without a reservation. Omitted for rentals.
 	Included *bool `json:"included,omitempty"`
 
 	// MaxReservationPeriods The most periods a reservation can buy or add in one request in this region.
@@ -5620,7 +5619,7 @@ type MacosSettings struct {
 	// MacosAutoReserve Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not. On unless an admin turns it off or Macs are included.
 	MacosAutoReserve bool `json:"macos_auto_reserve"`
 
-	// MacosAutoReserveDisabledAt When an admin last turned auto-reserve off; null while it is on.
+	// MacosAutoReserveDisabledAt When auto-reserve was turned off; null while it is on.
 	MacosAutoReserveDisabledAt *time.Time `json:"macos_auto_reserve_disabled_at,omitempty"`
 
 	// MacosAutoReserveDisabledBy The admin who last turned auto-reserve off; null while it is on, or when no admin was recorded.

@@ -6631,10 +6631,7 @@ export interface components {
              * @example region-a
              */
             id: string;
-            /**
-             * @description True when this project includes Macs without a reservation. False means
-             *     select a non-default project in this organization. Omitted for rentals.
-             */
+            /** @description True when this project includes Macs without a reservation. Omitted for rentals. */
             included?: boolean;
             /**
              * Format: int32
@@ -6962,7 +6959,7 @@ export interface components {
             macos_auto_reserve: boolean;
             /**
              * Format: date-time
-             * @description When an admin last turned auto-reserve off; null while it is on.
+             * @description When auto-reserve was turned off; null while it is on.
              */
             macos_auto_reserve_disabled_at?: string | null;
             /**

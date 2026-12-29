@@ -3318,7 +3318,7 @@
         }
       ],
       "responses": {
-        "200": "ed12bd415fcdae6b",
+        "200": "a4bfea718a0013f7",
         "400": "fee60531d02df848",
         "401": "fee60531d02df848",
         "403": "fee60531d02df848",
@@ -11267,6 +11267,222 @@
         "regions"
       ]
     },
+    "a4bfea718a0013f7": {
+      "type": "object",
+      "description": "Free Macs and prices per Mac model, per region.",
+      "properties": {
+        "regions": {
+          "type": "array",
+          "description": "Every region the answer covers, in catalog order.",
+          "items": {
+            "type": "object",
+            "description": "One covered region.",
+            "properties": {
+              "default_model": {
+                "type": "string",
+                "description": "The model a purchase that names none reserves."
+              },
+              "id": {
+                "type": "string",
+                "description": "The region ID."
+              },
+              "included": {
+                "type": "boolean",
+                "description": "True when this project includes Macs without a reservation. Omitted for rentals."
+              },
+              "max_reservation_periods": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The most periods a reservation can buy or add in one request in this region.",
+                "minimum": 1,
+                "maximum": 30
+              },
+              "models": {
+                "type": "array",
+                "description": "One entry per Mac model, in `GET /mac-models` order.",
+                "items": {
+                  "type": "object",
+                  "description": "One Mac model in one region.",
+                  "properties": {
+                    "available": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "Macs of this model that a purchase in this region can reserve now. Another purchase can take a Mac first. 0 when the model has no price."
+                    },
+                    "model": {
+                      "type": "object",
+                      "description": "The Mac model, as `GET /mac-models` lists it.",
+                      "properties": {
+                        "cores": {
+                          "type": "integer",
+                          "format": "int32",
+                          "description": "CPU cores in the Mac. A Mac core is one CPU (Apple Silicon has no SMT)."
+                        },
+                        "default_size": {
+                          "description": "The default size: the cores, memory and disk that a create gives each size field it omits. A create from a captured image gets the image's disk size instead. Null when this Mac model takes no sandbox.",
+                          "one_of": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "object",
+                              "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
+                              "properties": {
+                                "cores": {
+                                  "type": "integer",
+                                  "format": "int32",
+                                  "description": "CPU cores."
+                                },
+                                "disk_mib": {
+                                  "type": "integer",
+                                  "format": "int32",
+                                  "description": "Sandbox disk in MiB."
+                                },
+                                "memory_mib": {
+                                  "type": "integer",
+                                  "format": "int32",
+                                  "description": "Memory in MiB."
+                                }
+                              },
+                              "required": [
+                                "cores",
+                                "memory_mib",
+                                "disk_mib"
+                              ]
+                            }
+                          ]
+                        },
+                        "disk_mib": {
+                          "type": "integer",
+                          "format": "int32",
+                          "description": "Size of the Mac's SSD in MiB. Sandboxes use the disk space in `sandbox_disk_mib`."
+                        },
+                        "id": {
+                          "type": "string",
+                          "description": "Mac model slug accepted by POST /reservations."
+                        },
+                        "max_sandboxes": {
+                          "type": "integer",
+                          "format": "int32",
+                          "description": "Most sandboxes on one Mac of this model at once. Stopped sandboxes do not count. The sizes of the sandboxes on one Mac must fit that Mac. 0 when this Mac model takes no sandbox."
+                        },
+                        "memory_mib": {
+                          "type": "integer",
+                          "format": "int32",
+                          "description": "Physical memory in MiB."
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "Display name of the Mac model."
+                        },
+                        "sandbox_disk_mib": {
+                          "type": "integer",
+                          "format": "int32",
+                          "description": "Disk space for sandboxes on one Mac of this model, in MiB. The disks and disk volumes of the sandboxes on one Mac must fit in it. 0 until this Mac model's disk space is known."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "cores",
+                        "memory_mib",
+                        "disk_mib",
+                        "sandbox_disk_mib",
+                        "max_sandboxes",
+                        "default_size"
+                      ]
+                    },
+                    "price": {
+                      "description": "What one period for this model costs. Null for included Macs or where billing is not enabled.",
+                      "one_of": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "description": "One reservation's price.",
+                          "properties": {
+                            "cents_per_hour": {
+                              "type": "number",
+                              "format": "double",
+                              "description": "The hourly rate of one Mac in cents, which can be fractional. Multiply by total Mac-hours and round up to a whole cent to find the balance required."
+                            },
+                            "currency": {
+                              "type": "string",
+                              "description": "The lowercase ISO 4217 currency code."
+                            },
+                            "period_cents": {
+                              "type": "integer",
+                              "format": "int64",
+                              "description": "Price of one reservation period in cents, rounded up to a whole cent.\nA purchase or renewal charges for all the periods it buys."
+                            },
+                            "period_seconds": {
+                              "type": "integer",
+                              "format": "int64",
+                              "description": "The reservation period in seconds."
+                            },
+                            "term_prices": {
+                              "type": "array",
+                              "description": "The price of each reservation term on sale for this model. Not set when no term is on sale.",
+                              "items": {
+                                "type": "object",
+                                "description": "The price of one reservation term, in the price's currency.",
+                                "properties": {
+                                  "cents_per_hour": {
+                                    "type": "number",
+                                    "format": "double",
+                                    "description": "The hourly rate of one Mac in cents for this term, which can be fractional. A term bills 24 hours per day. Multiply the rate by the hours of all the terms you buy and round up once to a whole cent to find the balance required."
+                                  },
+                                  "days": {
+                                    "type": "integer",
+                                    "format": "int32",
+                                    "description": "The term length in days: 1 or 30."
+                                  },
+                                  "term_cents": {
+                                    "type": "integer",
+                                    "format": "int64",
+                                    "description": "Price of one term for one Mac in cents, rounded up to a whole cent."
+                                  }
+                                },
+                                "required": [
+                                  "days",
+                                  "cents_per_hour",
+                                  "term_cents"
+                                ]
+                              },
+                              "nullable": true
+                            }
+                          },
+                          "required": [
+                            "cents_per_hour",
+                            "period_cents",
+                            "currency",
+                            "period_seconds"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "model",
+                    "available",
+                    "price"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "default_model",
+              "models"
+            ]
+          }
+        }
+      },
+      "required": [
+        "regions"
+      ]
+    },
     "af7aa559adf59ad8": {
       "type": "object",
       "description": "A page of snapshots.",
@@ -13056,222 +13272,6 @@
         "regions",
         "arches",
         "cpu_types"
-      ]
-    },
-    "ed12bd415fcdae6b": {
-      "type": "object",
-      "description": "Free Macs and prices per Mac model, per region.",
-      "properties": {
-        "regions": {
-          "type": "array",
-          "description": "Every region the answer covers, in catalog order.",
-          "items": {
-            "type": "object",
-            "description": "One covered region.",
-            "properties": {
-              "default_model": {
-                "type": "string",
-                "description": "The model a purchase that names none reserves."
-              },
-              "id": {
-                "type": "string",
-                "description": "The region ID."
-              },
-              "included": {
-                "type": "boolean",
-                "description": "True when this project includes Macs without a reservation. False means\nselect a non-default project in this organization. Omitted for rentals."
-              },
-              "max_reservation_periods": {
-                "type": "integer",
-                "format": "int32",
-                "description": "The most periods a reservation can buy or add in one request in this region.",
-                "minimum": 1,
-                "maximum": 30
-              },
-              "models": {
-                "type": "array",
-                "description": "One entry per Mac model, in `GET /mac-models` order.",
-                "items": {
-                  "type": "object",
-                  "description": "One Mac model in one region.",
-                  "properties": {
-                    "available": {
-                      "type": "integer",
-                      "format": "int64",
-                      "description": "Macs of this model that a purchase in this region can reserve now. Another purchase can take a Mac first. 0 when the model has no price."
-                    },
-                    "model": {
-                      "type": "object",
-                      "description": "The Mac model, as `GET /mac-models` lists it.",
-                      "properties": {
-                        "cores": {
-                          "type": "integer",
-                          "format": "int32",
-                          "description": "CPU cores in the Mac. A Mac core is one CPU (Apple Silicon has no SMT)."
-                        },
-                        "default_size": {
-                          "description": "The default size: the cores, memory and disk that a create gives each size field it omits. A create from a captured image gets the image's disk size instead. Null when this Mac model takes no sandbox.",
-                          "one_of": [
-                            {
-                              "type": "null"
-                            },
-                            {
-                              "type": "object",
-                              "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
-                              "properties": {
-                                "cores": {
-                                  "type": "integer",
-                                  "format": "int32",
-                                  "description": "CPU cores."
-                                },
-                                "disk_mib": {
-                                  "type": "integer",
-                                  "format": "int32",
-                                  "description": "Sandbox disk in MiB."
-                                },
-                                "memory_mib": {
-                                  "type": "integer",
-                                  "format": "int32",
-                                  "description": "Memory in MiB."
-                                }
-                              },
-                              "required": [
-                                "cores",
-                                "memory_mib",
-                                "disk_mib"
-                              ]
-                            }
-                          ]
-                        },
-                        "disk_mib": {
-                          "type": "integer",
-                          "format": "int32",
-                          "description": "Size of the Mac's SSD in MiB. Sandboxes use the disk space in `sandbox_disk_mib`."
-                        },
-                        "id": {
-                          "type": "string",
-                          "description": "Mac model slug accepted by POST /reservations."
-                        },
-                        "max_sandboxes": {
-                          "type": "integer",
-                          "format": "int32",
-                          "description": "Most sandboxes on one Mac of this model at once. Stopped sandboxes do not count. The sizes of the sandboxes on one Mac must fit that Mac. 0 when this Mac model takes no sandbox."
-                        },
-                        "memory_mib": {
-                          "type": "integer",
-                          "format": "int32",
-                          "description": "Physical memory in MiB."
-                        },
-                        "name": {
-                          "type": "string",
-                          "description": "Display name of the Mac model."
-                        },
-                        "sandbox_disk_mib": {
-                          "type": "integer",
-                          "format": "int32",
-                          "description": "Disk space for sandboxes on one Mac of this model, in MiB. The disks and disk volumes of the sandboxes on one Mac must fit in it. 0 until this Mac model's disk space is known."
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "name",
-                        "cores",
-                        "memory_mib",
-                        "disk_mib",
-                        "sandbox_disk_mib",
-                        "max_sandboxes",
-                        "default_size"
-                      ]
-                    },
-                    "price": {
-                      "description": "What one period for this model costs. Null for included Macs or where billing is not enabled.",
-                      "one_of": [
-                        {
-                          "type": "null"
-                        },
-                        {
-                          "type": "object",
-                          "description": "One reservation's price.",
-                          "properties": {
-                            "cents_per_hour": {
-                              "type": "number",
-                              "format": "double",
-                              "description": "The hourly rate of one Mac in cents, which can be fractional. Multiply by total Mac-hours and round up to a whole cent to find the balance required."
-                            },
-                            "currency": {
-                              "type": "string",
-                              "description": "The lowercase ISO 4217 currency code."
-                            },
-                            "period_cents": {
-                              "type": "integer",
-                              "format": "int64",
-                              "description": "Price of one reservation period in cents, rounded up to a whole cent.\nA purchase or renewal charges for all the periods it buys."
-                            },
-                            "period_seconds": {
-                              "type": "integer",
-                              "format": "int64",
-                              "description": "The reservation period in seconds."
-                            },
-                            "term_prices": {
-                              "type": "array",
-                              "description": "The price of each reservation term on sale for this model. Not set when no term is on sale.",
-                              "items": {
-                                "type": "object",
-                                "description": "The price of one reservation term, in the price's currency.",
-                                "properties": {
-                                  "cents_per_hour": {
-                                    "type": "number",
-                                    "format": "double",
-                                    "description": "The hourly rate of one Mac in cents for this term, which can be fractional. A term bills 24 hours per day. Multiply the rate by the hours of all the terms you buy and round up once to a whole cent to find the balance required."
-                                  },
-                                  "days": {
-                                    "type": "integer",
-                                    "format": "int32",
-                                    "description": "The term length in days: 1 or 30."
-                                  },
-                                  "term_cents": {
-                                    "type": "integer",
-                                    "format": "int64",
-                                    "description": "Price of one term for one Mac in cents, rounded up to a whole cent."
-                                  }
-                                },
-                                "required": [
-                                  "days",
-                                  "cents_per_hour",
-                                  "term_cents"
-                                ]
-                              },
-                              "nullable": true
-                            }
-                          },
-                          "required": [
-                            "cents_per_hour",
-                            "period_cents",
-                            "currency",
-                            "period_seconds"
-                          ]
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "model",
-                    "available",
-                    "price"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "id",
-              "default_model",
-              "models"
-            ]
-          }
-        }
-      },
-      "required": [
-        "regions"
       ]
     },
     "f13ba42ba906bfeb": {
