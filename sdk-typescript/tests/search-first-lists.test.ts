@@ -121,6 +121,59 @@ describe.each(CASES)('$name list', ({ searchPath, listPath, field, item, call, q
   })
 })
 
+it.each([200, 404, 501])('preserves snapshot sizes on detail and list (search: %i)', async (status) => {
+  const sizes = [
+    { bytes: null, memory_bytes: 1024, disk_bytes: 4096 },
+    { bytes: 2048, memory_bytes: 1024, disk_bytes: 4096 },
+    { bytes: 2048, memory_bytes: 1024 },
+    { bytes: 2048, memory_bytes: 1024, disk_bytes: null },
+    { bytes: 2048, memory_bytes: null, disk_bytes: 0 },
+    { bytes: null, memory_bytes: null, disk_bytes: 4294967297 },
+  ]
+  const snapshots = sizes.map((size, i) => ({
+    ...snapshotWire({ ...size, id: `snap_${i + 1}`, sandbox_id: 'sbx' }), cursor: `c${i + 1}`,
+  }))
+  const responses: PlannedResponse[] = [{ status: 200, body: snapshotWire({ ...sizes[0], id: 'snap_1' }) }]
+  const query = '?cursor=start&limit=6&sandbox_id=sbx'
+  const paths = ['/snapshots/snap_1', `/snapshots/search${query}`]
+  if (status !== 200) {
+    responses.push({ status, body: errorBody(status === 404 ? 'NOT_FOUND' : 'SEARCH_NOT_CONFIGURED') })
+    paths.push(`/snapshots${query}`)
+  }
+  const totals = status === 200 ? { total: 8, total_relation: 'eq' } : {}
+  responses.push({ status: 200, body: { snapshots, next_cursor: 'c6', ...totals } })
+
+  const api = await startFakeApi(responses)
+  const client = clientAt(api.url)
+  try {
+    const detail = await client.v2.snapshots.get('snap_1')
+    const page = await client.v2.snapshots.list({ cursor: 'start', limit: 6, sandboxId: 'sbx' })
+    expect(api.requests.map(({ method, path }) => [method, path])).toEqual(paths.map((path) => ['GET', path]))
+    expect(detail).toMatchObject({ bytes: undefined, memoryBytes: 1024, diskBytes: 4096 })
+    expect(Object.isFrozen(detail)).toBe(true)
+    expect(page.nextCursor).toBe('c6')
+    expect(page.items.map((s) => [s.bytes, s.memoryBytes, s.diskBytes])).toStrictEqual(
+      sizes.map((size) => [size.bytes ?? undefined, size.memory_bytes ?? undefined, size.disk_bytes ?? undefined]),
+    )
+    expect(page.items.every(Object.isFrozen)).toBe(true)
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+describe.each(['memory_bytes', 'disk_bytes'])('snapshot %s', (field) => {
+  it.each(['4096', 1.25])('rejects a non-integer size (%j)', async (value) => {
+    const result = await run([{ status: 200, body: { ...snapshotWire(), [field]: value } }],
+      async (client) => ({ items: [await client.v2.snapshots.get('snap-one')] }))
+    expect(result.paths).toEqual(['/snapshots/snap-one'])
+    expect(result.error).toBeInstanceOf(BadRequestError)
+    expect(result.error).toMatchObject({
+      statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining(field),
+    })
+  })
+})
+
 describe('secret and volume search', () => {
   it('sends every secret filter and returns search totals', async () => {
     const result = await run([{ status: 200, body: { secrets: [secretItem], next_cursor: 'next', total: 1, total_relation: 'eq' } }], (client) => client.v2.secrets.search({

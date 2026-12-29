@@ -778,8 +778,9 @@ reconnect with `d.v2.get(...)` using the sandbox id it carries.
 
 Resource models are frozen, keyword-only dataclasses: for example, images
 expose `sandbox_class`, `layer_count` and `bytes`; snapshots expose
-`sandbox_class` / `raw_sandbox_class` and `memory_bytes`; volumes expose
-`size_gib`, `used_bytes` and read-only `options`. An image's `source` is a
+`sandbox_class` / `raw_sandbox_class`, `memory_bytes` and `disk_bytes`
+(the measured disk size, `None` when not reported);
+volumes expose `size_gib`, `used_bytes` and read-only `options`. An image's `source` is a
 frozen `RegistryImageSource`, `DockerfileImageSource`, `NamedImageSource` or
 `ManifestImageSource`, told apart by `source.type`; a source kind a later API
 adds reads as `UnknownImageSource` (`type == "unknown"`, the wire type in

@@ -3052,6 +3052,7 @@ def parse_snapshot(value: object) -> Snapshot:
         error=_optional_str(data.get("error")),
         bytes=_optional_int(data.get("bytes")),
         memory_bytes=_optional_int(data.get("memory_bytes")),
+        disk_bytes=_optional_int(data.get("disk_bytes")),
         sandbox_id=_optional_str(data.get("sandbox_id")),
     )
 

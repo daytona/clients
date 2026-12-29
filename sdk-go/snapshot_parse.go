@@ -27,7 +27,9 @@ func parseSnapshot(raw JSONValue) (*Snapshot, error) {
 	if err = artifactTimes(object, &result.CreatedAt, &result.UpdatedAt); err != nil {
 		return nil, err
 	}
-	for name, target := range map[string]**int64{"bytes": &result.Bytes, "memory_bytes": &result.MemoryBytes} {
+	for name, target := range map[string]**int64{
+		"bytes": &result.Bytes, "memory_bytes": &result.MemoryBytes, "disk_bytes": &result.DiskBytes,
+	} {
 		value, parseErr := artifactOptionalInteger(object, name)
 		if parseErr != nil {
 			return nil, parseErr
