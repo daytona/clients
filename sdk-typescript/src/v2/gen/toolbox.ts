@@ -861,7 +861,7 @@ export interface paths {
         };
         /**
          * Download one file
-         * @description Stream one regular file at an absolute path as `application/octet-stream`, using the sandbox user's permissions. Directories, FIFOs, sockets and devices are refused without reading them. `Content-Length` is the file's length if it ends within the first 256 KiB read, else the larger of its reported size and 256 KiB, where the body stops (a file that grew past that is cut). A file whose reported size is 0 but that holds 256 KiB or more (some `/proc` files) is sent with chunked transfer encoding instead.
+         * @description Stream one regular file at an absolute path as `application/octet-stream`, using the sandbox user's permissions. Directories, FIFOs, sockets and devices are refused without reading them.
          */
         get: operations["download_file"];
         put?: never;
@@ -1465,7 +1465,7 @@ export interface paths {
         };
         /**
          * Attach a websocket to a process
-         * @description Open a WebSocket for live output and stdin. Clients that cannot send an Authorization header may send the sandbox access token in the `daytona_token` query parameter. With `cursor`, available logs through the connection time are replayed before live output. Invalid cursors, and cursors whose logs retention evicted, cause WebSocket policy close `1008`, not an HTTP error. Logs lost from the sandbox's disk, rather than evicted, are skipped: the replay continues with the output after them.
+         * @description Open a WebSocket for live output and stdin. Clients that cannot send an Authorization header may send the sandbox access token in the `daytona_token` query parameter. With `cursor`, available logs through the connection time are replayed before live output. Invalid or expired cursors cause WebSocket policy close `1008`, not an HTTP error.
          */
         get: operations["attach_process"];
         put?: never;
@@ -1527,7 +1527,7 @@ export interface paths {
         put?: never;
         /**
          * Signal a process
-         * @description Send a signal, optionally with escalation, or interrupt a code execution. `SIGINT` (or an empty signal) is the only signal a code execution takes: it interrupts the kernel like ^C. A code execution that has not reached its kernel yet (the kernel is still starting, or the execution is queued behind another one in its session) ends at once with `reason: signaled` and `signal: SIGINT`, without running. A TypeScript or JavaScript kernel that has not stopped the interrupted execution 10 seconds after the interrupt is killed: the execution ends the same way, the session's state is lost, and the session follows the rule for a kernel that exited (see `sessionId` on `POST /processes`). On a Linux sandbox with process containment, `SIGTERM` and `SIGKILL` reach every process the target started, also after the target itself exited: such a request answers `PROCESS_TERMINAL` only once nothing it started is running.
+         * @description Send a signal, optionally with escalation, or interrupt a running code execution. On a Linux sandbox with process containment, `SIGTERM` and `SIGKILL` reach every process the target started, also after the target itself exited: such a request answers `PROCESS_TERMINAL` only once nothing it started is running.
          */
         post: operations["process_signals"];
         delete?: never;
@@ -1586,8 +1586,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Kill every process with a tag, or every process
-         * @description With `tag`: kill every process created with the tag, and everything those processes started, including descendants that detached and the survivors of tagged processes that already exited. The tag can be used again right after the call. With `all: true`: kill every process in the sandbox except the image entrypoint and everything it started outside containers, the Docker Engine (`dockerd` itself, which keeps accepting containers), and the daemon's own helpers. That includes untagged processes, PTYs, shell sessions (they end; a later command answers `SESSION_ENDED`), language kernels (the next code execution starts a fresh kernel; executions in progress or queued end), the commands of SSH sessions, and every container of the local Docker Engine, whoever started it (killed through the Engine API, so a restart policy does not bring it back while the engine runs, though a Docker swarm service starts new tasks afterwards, as after a sandbox restart; a container the engine is starting, including a stopped one under `docker start` or `docker restart`, is waited for and killed once it runs; once a container was seen running, the call waits a further second with none running). New processes wait while the call runs. Not reached: a process guest root moved to a cgroup of its own, and containers of another container engine (rootless Docker, Podman, an engine on another socket) that run outside the processes the daemon started. Either way a `200` means none of the killed processes is running any more; a `408 PROCESS_KILL_INCOMPLETE` means some may still be, and the call can be repeated. Records and logs are kept.
+         * Kill every process with a tag
+         * @description Kill every process created with `tag`, and everything those processes started, including descendants that detached and the survivors of tagged processes that already exited. Returns only when none of them is running. Records and logs are kept. The tag can be used again right after the call.
          */
         post: operations["kill_processes"];
         delete?: never;
@@ -2388,9 +2388,9 @@ export interface components {
             argv?: string[] | null;
             /** @description Code to execute in an interpreter session. */
             code?: string | null;
-            /** @description Optional working directory. For `exec` and `pty`, defaults to the configured user’s home when available. Code execution, an explicit `user`, or an unavailable home uses the sandbox’s default working directory. For `kind=code`, the working directory is fixed when the kernel session is created: a code execution that creates the implicit kernel session starts it in this directory; against an existing kernel session (implicit or `sessionId`), a different directory answers 400 `UNSUPPORTED_OPERATION`, and the record reports the kernel's directory. Directories are compared as written, path component by path component (case-insensitively on Windows), without resolving `..` or symbolic links. */
+            /** @description Optional working directory. For `exec` and `pty`, defaults to the configured user’s home when available. Code execution, an explicit `user`, or an unavailable home uses the sandbox’s default working directory. */
             cwd?: string | null;
-            /** @description Environment overrides applied at spawn time. PTY processes default to `TERM=xterm-256color`; an explicit TERM overrides the default. For `kind=code` without `sessionId`, `env` applies only when the run creates the implicit interpreter context for its language; later runs in that context must send the same `env` or none, and a different `env` answers 400 `UNSUPPORTED_OPERATION`: create an explicit context (`POST /sessions`) for a different environment. With `sessionId`, `kind=code` refuses `env`; set it on the context instead. */
+            /** @description Environment overrides applied at spawn time. PTY processes default to `TERM=xterm-256color`; an explicit TERM overrides the default. */
             env?: {
                 [key: string]: string;
             };
@@ -2400,9 +2400,9 @@ export interface components {
             language?: string | null;
             /** @description Whether to request a login shell. */
             login?: boolean;
-            /** @description Optional live-only alias. Must be a safe identifier. Names exactly matching `mcp-` followed by 32 lowercase hexadecimal characters (`[0-9a-f]`) are reserved for MCP tools, which may clean up finished processes with those names. */
+            /** @description Optional live-only alias. Must be a safe identifier. */
             name?: string | null;
-            /** @description The session to run in. For `kind=exec`: the id or live name of a `kind=session` process; the `shellCommand` runs inside its shell, one command at a time, in order, and the request refuses `argv`, `cwd`, `env`, `shell`, `login: true`, `user` and `tag` (the session's settings apply; the command takes the session's tag). Unknown ids answer `SESSION_NOT_FOUND` (sessions are never created on first use) and an ended or deleted session answers `SESSION_ENDED`. For `kind=code`: the interpreter context to execute in; a context created with `POST /sessions` whose kernel exited has ended and answers `SESSION_ENDED` until it is deleted and created again (its state is lost). A `kind=code` execution without `sessionId` runs in the per-language implicit context `code-<language>` (also when a caller created that id with `POST /sessions`), whose kernel is restarted by the next execution after it exited, with the state loss reported on the `setup` log channel. */
+            /** @description The session to run in. For `kind=exec`: the id or live name of a `kind=session` process; the `shellCommand` runs inside its shell, one command at a time, in order, and the request refuses `argv`, `cwd`, `env`, `shell`, `login: true`, `user` and `tag` (the session's settings apply; the command takes the session's tag). Unknown ids answer `SESSION_NOT_FOUND` (sessions are never created on first use) and an ended or deleted session answers `SESSION_ENDED`. For `kind=code`: the interpreter context to execute in. */
             sessionId?: string | null;
             /** @description Requested shell path or shell name. For `kind=session` on Linux and macOS it must be a POSIX shell (bash, sh, dash, zsh, ksh): the session answers 400 `PROCESS_START_FAILED` when the shell does not run POSIX commands within 5 s of starting. */
             shell?: string | null;
@@ -2629,21 +2629,17 @@ export interface components {
         KernelKind: ("shell" | "python" | "typescript" | "javascript") | (string & {});
         /** @description `POST /processes:kill` request body. */
         KillProcessesRequest: {
-            /** @description Linux only (macOS and Windows answer `400 UNSUPPORTED_OPERATION`): `true` kills every process in the sandbox except the ones the platform keeps it running with: the image entrypoint and everything it started outside containers, the Docker Engine the daemon started (`dockerd` itself), and the daemon's own helpers. Tagged and untagged processes, PTYs, shell sessions, language kernels, the commands of SSH sessions and every container of the local Docker Engine (`/var/run/docker.sock`) are killed. Not reached: a process guest root moved to a cgroup of its own, and containers of another container engine (rootless Docker, Podman, an engine on another socket) that run outside the processes the daemon started. Exactly one of `tag` and `all: true` is required. */
-            all?: boolean;
-            /** @description The tag whose processes to kill: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`). Exactly one of `tag` and `all: true` is required. */
-            tag?: string;
+            /** @description The tag whose processes to kill: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`). */
+            tag: string;
             /**
              * Format: int64
-             * @description How long to wait for every killed process to exit, in milliseconds. 1-60000; default 10000. With `all: true` and a Docker container to kill, the call waits one more second after the last container it saw running, so a value under 1000 then ends in `PROCESS_KILL_INCOMPLETE`.
+             * @description How long to wait for every killed process to exit, in milliseconds. 1-60000; default 10000.
              */
             timeoutMs?: number | null;
         };
         /** @description `POST /processes:kill` response body. */
         KillProcessesResponse: {
-            /** @description With `all: true`: the ids of the Docker containers the call killed (running, paused or restarting ones, and ones whose start was in progress), sorted; empty when none ran. Omitted for a kill by tag. */
-            containerIds?: string[] | null;
-            /** @description The processes the call stopped: those still running when it started (with `all: true`, also code executions, which end with their kernel), and exited processes that still had descendants running. Every one of them, and everything it started, has exited. Processes without a record are killed too but not listed: those whose records were deleted or expired, and, with `all: true`, the commands of SSH sessions. An empty list does not mean nothing was stopped. */
+            /** @description The tagged processes that were still running when the call started, and exited tagged processes that still had descendants running. Every one of them, and everything it started, has exited. Processes whose records were deleted or expired are killed too but not listed, so an empty list does not mean nothing was stopped. */
             processIds: string[];
         };
         /** @description What kind of process the API should run. */
@@ -2651,7 +2647,7 @@ export interface components {
         /** @description `GET /processes` filters. */
         ListQuery: {
             kind?: null | components["schemas"]["Kind"];
-            /** @description Filter by the record's exact name, including exited records. Unlike lookup by live name alias in `GET /processes/{id}`, this filter continues to match after the process exits. */
+            /** @description Filter by live name alias. */
             name?: string | null;
             /**
              * Format: int32
@@ -2686,13 +2682,13 @@ export interface components {
         };
         /** @description `GET /processes/{id}/logs` query parameters. */
         LogsQuery: {
-            /** @description Resume after this cursor. Empty, omitted, `start`, or the `nextCursor` of an empty page returned before the process wrote anything starts from the beginning. A JSON read from the beginning starts at the oldest frame retention kept, with `truncatedHead` set when earlier frames were evicted; while retention evicts faster than the read, that page can be empty and not `eof`, and the read continues from its `nextCursor`. A JSON read after a cursor that retention evicted answers `CURSOR_EXPIRED`. An SSE follow from an evicted position, the beginning included, emits a `warning` event and resumes from the oldest kept frame. Logs that were lost from the sandbox's disk, rather than evicted, are handled the same way, except that the resume point is the frame after the loss: a JSON read from the beginning skips lost logs at the start and sets `truncatedHead`; a page that reaches lost logs later ends before them, and a read after its `nextCursor` answers `CURSOR_EXPIRED`; an SSE follow emits one `warning` event per loss. */
+            /** @description Resume after this cursor. Empty or omitted starts from the beginning. */
             cursor?: string | null;
             /** @description Payload encoding: `text` (default) or `base64`. `text` decodes each channel as UTF-8 across frames: a character split between frames appears whole in the frame that holds its last byte, so concatenating a channel's frames reproduces its output. Bytes that are not valid UTF-8 become U+FFFD, and an incomplete character at the very end of a channel's output is omitted. `base64` returns each frame's exact bytes, using the standard RFC 4648 section 4 alphabet (`+/`) with `=` padding, including SSE follow frames. */
             encoding?: string | null;
             /** @description When true, answer an SSE follow stream instead of a JSON page. */
             follow?: boolean | null;
-            /** @description Page size for JSON reads: at least 1, and 1000 when omitted. A page holds at most 5000 frames, so a larger value reads 5000, up to 18446744073709551615 (a value that does not fit a 64-bit unsigned integer answers `BAD_REQUEST`). `0` answers `BAD_REQUEST`. Ignored with `follow=true`. */
+            /** @description Page size for JSON reads; clamped by the API. */
             limit?: number | null;
         };
         /** @description One literal line match from `GET /files/find`. */
@@ -2774,12 +2770,12 @@ export interface components {
         };
         /** @description Process information returned by create, get, and list operations. */
         ProcessDto: components["schemas"]["ProcessRecord"] & {
-            /** @description The cursor to resume from after retention evicted older frames: reading after it returns the first frame retention kept. On a create response with inline `logs`, it describes that page instead, and is also set, to the cursor before the first frame after them, when the page skipped logs that were lost from the sandbox's disk. Omitted when nothing was evicted or lost. */
+            /** @description Cursor of the first surviving log frame, omitted when nothing was evicted. */
             firstAvailableCursor?: string | null;
             /** @description Cursor of the last known log frame, omitted until at least one frame exists. */
             lastCursor?: string | null;
             logs?: null | components["schemas"]["ProcessLogsResponse"];
-            /** @description Whether retention removed earlier output logs. On a create response with inline `logs`, it describes that page instead, and is also true when the page skipped logs that were lost from the sandbox's disk. */
+            /** @description Whether retention removed earlier output logs. */
             truncatedHead: boolean;
         };
         /** @description SSE `eof` event payload on `GET /processes/{id}/logs?follow=true`. */
@@ -2801,15 +2797,15 @@ export interface components {
         };
         /** @description JSON page body from `GET /processes/{id}/logs`. */
         ProcessLogsResponse: {
-            /** @description Whether the process is terminal and there are no more frames after this page. A page whose read began before the process ended, or that ends before lost logs, is not `eof`; a later read is. */
+            /** @description Whether the process is terminal and there are no more frames after this page. */
             eof: boolean;
-            /** @description The cursor to resume from after retention evicted older frames: reading after it returns the first frame retention kept. A page read from the beginning that skipped logs lost from the sandbox's disk sets it to the cursor before the first frame after them. Omitted when nothing was evicted or lost. */
+            /** @description Cursor of the first surviving frame, omitted when nothing was evicted. */
             firstAvailableCursor?: string | null;
             /** @description Frames in this page. */
             frames: components["schemas"]["LogFrameDto"][];
             /** @description Cursor the client should pass to continue from the end of this page. */
             nextCursor: string;
-            /** @description Whether retention evicted older frames before this page. A page read from the beginning is also `true` when it skipped logs that were lost from the sandbox's disk; later pages and the process record report eviction only. */
+            /** @description Whether retention evicted older frames before this page. */
             truncatedHead: boolean;
         };
         /** @description Process information. */
@@ -2820,7 +2816,7 @@ export interface components {
             code?: string | null;
             /** @description RFC 3339 creation timestamp. */
             createdAt: string;
-            /** @description Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started; for a code execution, its kernel session's directory. */
+            /** @description Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started. */
             cwd: string;
             /**
              * Format: int32
@@ -2861,7 +2857,7 @@ export interface components {
             startedAt?: string | null;
             /** @description Lifecycle state. */
             state: components["schemas"]["State"];
-            /** @description Whether stdin is open. A PTY created without `stdin`, and every shell session, reports `open`. */
+            /** @description Whether stdin is open. */
             stdin: components["schemas"]["StdinMode"];
             /** @description Whether this is a protected system process. */
             system?: boolean;
@@ -2885,7 +2881,7 @@ export interface components {
         ProcessWarningEventDto: {
             /** @description Cursor whose requested position expired. */
             cursor: string;
-            /** @description The cursor to resume from: reading after it returns the first frame retention kept, or the first frame after logs that were lost from the sandbox's disk. */
+            /** @description Cursor of the first surviving frame the client should resume from. */
             firstAvailableCursor: string;
             /** @description Human-readable warning message. */
             message: string;
@@ -3011,7 +3007,7 @@ export interface components {
         };
         /** @description Session information returned by create, list, and get operations. */
         SessionDto: {
-            /** @description Whether the interpreter session is active. `false` once its kernel exited: the session then answers code executions with `SESSION_ENDED` until it is deleted and created again. The implicit per-language session (`code-<language>`) is the exception: its next code execution starts a new kernel. */
+            /** @description Whether the interpreter session is active. */
             active: boolean;
             /** @description RFC 3339 creation timestamp. */
             createdAt: string;
@@ -5560,7 +5556,7 @@ export interface operations {
                     "application/octet-stream": unknown;
                 };
             };
-            /** @description `BAD_REQUEST` — missing path, or reading the file failed before any byte was sent (`<path>: <error>`); `INVALID_FILE_PATH` — path is not absolute or not a regular file */
+            /** @description `BAD_REQUEST` — missing path; `INVALID_FILE_PATH` — path is not absolute or not a regular file */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5569,7 +5565,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `FILE_ACCESS_DENIED` — the sandbox user may not open or read the file */
+            /** @description `FILE_ACCESS_DENIED` — the API cannot open the file */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7389,7 +7385,7 @@ export interface operations {
                 kind?: components["schemas"]["Kind"];
                 /** @description Filter by the session a process ran in (`kind=session` process id or interpreter context id). */
                 sessionId?: string;
-                /** @description Filter by the record's exact name, including exited records. Unlike lookup by live name alias in `GET /processes/{id}`, this filter continues to match after the process exits. */
+                /** @description Filter by live name alias. */
                 name?: string;
                 /** @description Filter by OS process id. */
                 pid?: number;
@@ -7475,7 +7471,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `SESSION_ENDED` — the requested session existed but has ended: a shell session that was deleted or whose shell exited, or an explicit interpreter context (created with `POST /sessions`) whose kernel exited. The implicit per-language context restarts its kernel instead. */
+            /** @description `SESSION_ENDED` — the requested session existed but has ended. */
             410: {
                 headers: {
                     [name: string]: unknown;
@@ -7619,9 +7615,9 @@ export interface operations {
     process_logs: {
         parameters: {
             query?: {
-                /** @description Resume after this cursor. Empty, omitted, `start`, or the `nextCursor` of an empty page returned before the process wrote anything starts from the beginning. A JSON read from the beginning starts at the oldest frame retention kept, with `truncatedHead` set when earlier frames were evicted; while retention evicts faster than the read, that page can be empty and not `eof`, and the read continues from its `nextCursor`. A JSON read after a cursor that retention evicted answers `CURSOR_EXPIRED`. An SSE follow from an evicted position, the beginning included, emits a `warning` event and resumes from the oldest kept frame. Logs that were lost from the sandbox's disk, rather than evicted, are handled the same way, except that the resume point is the frame after the loss: a JSON read from the beginning skips lost logs at the start and sets `truncatedHead`; a page that reaches lost logs later ends before them, and a read after its `nextCursor` answers `CURSOR_EXPIRED`; an SSE follow emits one `warning` event per loss. */
+                /** @description Resume after this cursor. Empty or omitted starts from the beginning. */
                 cursor?: string;
-                /** @description Page size for JSON reads: at least 1, and 1000 when omitted. A page holds at most 5000 frames, so a larger value reads 5000, up to 18446744073709551615 (a value that does not fit a 64-bit unsigned integer answers `BAD_REQUEST`). `0` answers `BAD_REQUEST`. Ignored with `follow=true`. */
+                /** @description Page size for JSON reads; clamped by the API. */
                 limit?: number;
                 /** @description Payload encoding: `text` (default) or `base64`. `text` decodes each channel as UTF-8 across frames: a character split between frames appears whole in the frame that holds its last byte, so concatenating a channel's frames reproduces its output. Bytes that are not valid UTF-8 become U+FFFD, and an incomplete character at the very end of a channel's output is omitted. `base64` returns each frame's exact bytes, using the standard RFC 4648 section 4 alphabet (`+/`) with `=` padding, including SSE follow frames. */
                 encoding?: string;
@@ -7650,7 +7646,7 @@ export interface operations {
                     "text/event-stream": unknown;
                 };
             };
-            /** @description `BAD_REQUEST` or `INVALID_CURSOR` — an invalid query parameter (`limit=0`, an unknown `encoding`) or an invalid resume cursor. */
+            /** @description `BAD_REQUEST` or `INVALID_CURSOR` — invalid encoding or invalid resume cursor. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7668,7 +7664,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `CURSOR_EXPIRED` — a JSON read (`follow` absent or false) after a cursor that retention evicted, or whose logs were lost from the sandbox's disk; `firstAvailableCursor` names the resume point. A JSON read from the beginning (no cursor, `cursor=start`, or the `nextCursor` of an empty page returned before the process wrote anything) never answers it: it starts at the oldest frame retention kept, and while retention evicts faster than the read it can be an empty page that is not `eof`, from whose `nextCursor` the read continues. With `follow=true` an evicted position is not an error: the stream emits a `warning` event and resumes from the oldest kept frame. */
+            /** @description `CURSOR_EXPIRED` — the requested cursor was evicted by retention and `firstAvailableCursor` names the resume point. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7954,7 +7950,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Every process the call covers that was started before the call, and everything it started, has exited. A start admitted after the call may be running. */
+            /** @description Every process created under the tag before the call, and everything it started, has exited. A start admitted after the call may be running. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7963,7 +7959,7 @@ export interface operations {
                     "application/json": components["schemas"]["KillProcessesResponse"];
                 };
             };
-            /** @description `BAD_REQUEST` — both `tag` and `all: true`, an invalid tag, or an invalid `timeoutMs`; `UNSUPPORTED_OPERATION` — this sandbox cannot contain processes (macOS, or a Linux guest whose kernel or cgroup mount lacks the support), or `all: true` on a Windows sandbox. */
+            /** @description `BAD_REQUEST` — invalid tag or `timeoutMs`; `UNSUPPORTED_OPERATION` — this sandbox cannot contain processes (macOS, or a Linux guest whose kernel or cgroup mount lacks the support). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7972,7 +7968,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `PROCESS_KILL_INCOMPLETE` — some killed processes or containers were still running when `timeoutMs` expired, the Docker Engine did not answer in time, `timeoutMs` expired within the second the call waits after killing a container (so with a container to kill, a `timeoutMs` under 1000 always ends here), or another start or kill that the call waits for was still in progress so the kill could not begin; call again to retry. */
+            /** @description `PROCESS_KILL_INCOMPLETE` — some killed processes were still running when `timeoutMs` expired, or another start or kill under the tag was still in progress so the kill could not begin; call again to retry. */
             408: {
                 headers: {
                     [name: string]: unknown;
@@ -7981,7 +7977,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `UNPROCESSABLE_ENTITY` — the JSON body was well-formed but did not match `KillProcessesRequest`, including a body with neither `tag` nor `all: true`, or with a null `tag`. */
+            /** @description `UNPROCESSABLE_ENTITY` — the JSON body was well-formed but did not match `KillProcessesRequest`. */
             422: {
                 headers: {
                     [name: string]: unknown;

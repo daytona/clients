@@ -35,7 +35,7 @@ class SessionDto(BaseModel):
     """
     Session information returned by create, list, and get operations.
     """ # noqa: E501
-    active: StrictBool = Field(description="Whether the interpreter session is active. `false` once its kernel exited: the session then answers code executions with `SESSION_ENDED` until it is deleted and created again. The implicit per-language session (`code-<language>`) is the exception: its next code execution starts a new kernel.")
+    active: StrictBool = Field(description="Whether the interpreter session is active.")
     created_at: StrictStr = Field(description="RFC 3339 creation timestamp.", alias="createdAt")
     cwd: StrictStr = Field(description="Initial working directory of the interpreter session; changes made by executed code are not reflected here.")
     id: StrictStr = Field(description="Stable session id.")

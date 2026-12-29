@@ -35,11 +35,11 @@ class ProcessLogsResponse(BaseModel):
     """
     JSON page body from `GET /processes/{id}/logs`.
     """ # noqa: E501
-    eof: StrictBool = Field(description="Whether the process is terminal and there are no more frames after this page. A page whose read began before the process ended, or that ends before lost logs, is not `eof`; a later read is.")
-    first_available_cursor: Optional[StrictStr] = Field(default=None, description="The cursor to resume from after retention evicted older frames: reading after it returns the first frame retention kept. A page read from the beginning that skipped logs lost from the sandbox's disk sets it to the cursor before the first frame after them. Omitted when nothing was evicted or lost.", alias="firstAvailableCursor")
+    eof: StrictBool = Field(description="Whether the process is terminal and there are no more frames after this page.")
+    first_available_cursor: Optional[StrictStr] = Field(default=None, description="Cursor of the first surviving frame, omitted when nothing was evicted.", alias="firstAvailableCursor")
     frames: List[LogFrameDto] = Field(description="Frames in this page.")
     next_cursor: StrictStr = Field(description="Cursor the client should pass to continue from the end of this page.", alias="nextCursor")
-    truncated_head: StrictBool = Field(description="Whether retention evicted older frames before this page. A page read from the beginning is also `true` when it skipped logs that were lost from the sandbox's disk; later pages and the process record report eviction only.", alias="truncatedHead")
+    truncated_head: StrictBool = Field(description="Whether retention evicted older frames before this page.", alias="truncatedHead")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["eof", "firstAvailableCursor", "frames", "nextCursor", "truncatedHead"]
 

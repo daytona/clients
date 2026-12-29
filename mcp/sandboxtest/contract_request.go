@@ -70,15 +70,7 @@ func (c *contract) validQuery(key string, query url.Values) bool {
 	}
 	for name, values := range query {
 		rule, exists := rules[name]
-		if !exists || len(values) != 1 {
-			return false
-		}
-		// The page-size minimum applies to JSON reads only. The follow
-		// handler still parses the limit as an unsigned integer.
-		if key == "GET /processes/{id}/logs" && name == "limit" && query.Get("follow") == "true" {
-			continue
-		}
-		if !rule.accepts(values[0]) {
+		if !exists || len(values) != 1 || !rule.accepts(values[0]) {
 			return false
 		}
 	}

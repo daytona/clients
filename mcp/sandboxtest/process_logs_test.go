@@ -149,7 +149,7 @@ func TestLogFollow_whenRunningProcessHasNoOutputOpensTheStream(t *testing.T) {
 	require.NoError(t, response.Body.Close())
 }
 
-func TestLogPages_whenLimitIsZeroReturnBadRequest(t *testing.T) {
+func TestLogPages_whenLimitIsZeroReturnEmptyPage(t *testing.T) {
 	// Given
 	d := sandboxtest.New(t)
 	id := d.PutProcess(sandboxtest.Process{})
@@ -159,10 +159,10 @@ func TestLogPages_whenLimitIsZeroReturnBadRequest(t *testing.T) {
 	response := exchange(t, d, httptest.NewRequestWithContext(t.Context(), "GET",
 		"/processes/"+id+"/logs?limit=0&cursor="+url.QueryEscape(cursor), nil))
 	// Then
-	require.Equal(t, http.StatusBadRequest, response.status)
-	var problem struct {
-		Code string `json:"code"`
-	}
-	require.NoError(t, json.Unmarshal(response.body, &problem))
-	require.Equal(t, "BAD_REQUEST", problem.Code)
+	require.Equal(t, 200, response.status)
+	var page logsPage
+	require.NoError(t, json.Unmarshal(response.body, &page))
+	require.Empty(t, page.Frames)
+	require.Equal(t, cursor, page.NextCursor)
+	require.False(t, page.EOF)
 }
