@@ -2467,7 +2467,7 @@ export interface paths {
         put?: never;
         /**
          * Create a macOS sandbox
-         * @description Creates a macOS sandbox on an included Mac or a Mac reserved by the organization. When GET /mac-catalog reports included: true, omit rental options. If no included Mac is ready, the API returns NO_MAC_AVAILABLE; if none has room, it returns NO_FREE_SLOT. On a rented Mac, an accepted create can wait for space until `create_timeout_seconds`.
+         * @description When `GET /mac-catalog` reports `included: true`, omit rental options to create a macOS sandbox without a purchase. If no included Mac is ready, the API returns `NO_MAC_AVAILABLE`; if none has room, it returns `NO_FREE_SLOT`. On a rented Mac, an accepted create can wait for space until `create_timeout_seconds`.
          */
         post: operations["create_macos_sandbox"];
         delete?: never;
@@ -6665,7 +6665,7 @@ export interface components {
              * @description Seconds a paused sandbox can keep its memory before it stops.
              */
             pause_limit_seconds: number;
-            /** @description The runner build that claimed this attempt. */
+            /** @description Build identifier of the Mac software that took this start request. */
             runner_build?: string;
         };
         /** @description A Mac model. */

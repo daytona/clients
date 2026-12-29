@@ -5289,7 +5289,7 @@ type MacDevelopment struct {
 	// PauseLimitSeconds Seconds a paused sandbox can keep its memory before it stops.
 	PauseLimitSeconds int64 `json:"pause_limit_seconds"`
 
-	// RunnerBuild The runner build that claimed this attempt.
+	// RunnerBuild Build identifier of the Mac software that took this start request.
 	RunnerBuild *string `json:"runner_build,omitempty"`
 }
 

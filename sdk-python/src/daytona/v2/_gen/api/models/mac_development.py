@@ -40,7 +40,7 @@ class MacDevelopment(BaseModel):
     boot_step: Optional[StrictStr] = Field(default=None, description="Last verified boot step, for example `guest_ip`.")
     pause_deadline_at: Optional[datetime] = Field(default=None, description="When the paused sandbox will stop and release its memory. Its disk is kept.")
     pause_limit_seconds: StrictInt = Field(description="Seconds a paused sandbox can keep its memory before it stops.")
-    runner_build: Optional[StrictStr] = Field(default=None, description="The runner build that claimed this attempt.")
+    runner_build: Optional[StrictStr] = Field(default=None, description="Build identifier of the Mac software that took this start request.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["base_digest", "boot_outcome", "boot_step", "pause_deadline_at", "pause_limit_seconds", "runner_build"]
 
