@@ -14,6 +14,7 @@ import (
 
 const (
 	imageRegionDeprecation     = "warning: Image region is deprecated. Use --builder-region or builder_sandbox.region_id."
+	builderSandboxHint         = `use {"builder_sandbox": {"region_id": "<region>"}}`
 	imageListRegionDeprecation = "warning: Filtering images by region is deprecated and will stop working."
 )
 
@@ -25,7 +26,7 @@ var builderSandboxFields = &input.Fields{Object: map[string]*input.Fields{
 // addImageRegionFlags registers --builder-region and the deprecated --region
 // on a command that makes an image.
 func addImageRegionFlags(cmd *cobra.Command, verb string) {
-	cmd.Flags().String("builder-region", "", "region to "+verb+" the image in (default: the project's, then the organization's, then the platform's); overrides --file's builder_sandbox.region_id")
+	cmd.Flags().String("builder-region", "", "region to "+verb+" the image in, from 'daytona region list' but not a group of regions such as earth (default: the project's, then the organization's, then the platform's); overrides --file's builder_sandbox.region_id")
 	flagPlaceholder(cmd.Flags(), "builder-region", "REGION")
 	addRegionFlag(cmd, "deprecated: use --builder-region")
 }
@@ -46,12 +47,15 @@ func takeImageRegion(cmd *cobra.Command, a *app.App, body input.Body) (string, e
 	fileNew, newInFile := "", false
 	if value, ok := body["builder_sandbox"]; ok {
 		delete(body, "builder_sandbox")
-		if err := input.CheckKeys(builderSandboxFields, map[string]any{"builder_sandbox": value}); err != nil {
-			return "", err
-		}
 		object, isObject := value.(map[string]any)
 		if !isObject && value != nil {
-			return "", cerr.Usage("--file: %q must be an object", "builder_sandbox")
+			return "", cerr.Usage("--file: %q must be an object", "builder_sandbox").WithHint(builderSandboxHint)
+		}
+		if _, misnamed := object["region"]; misnamed {
+			return "", cerr.Usage("--file: unknown field %q (in %q)", "region", "builder_sandbox").WithHint(builderSandboxHint)
+		}
+		if err := input.CheckKeys(builderSandboxFields, map[string]any{"builder_sandbox": value}); err != nil {
+			return "", err
 		}
 		var err error
 		if fileNew, newInFile, err = takeRegionID(object, "builder_sandbox.region_id"); err != nil {

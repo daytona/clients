@@ -956,8 +956,8 @@ image = await daytona.v2.images.get(image.id, { wait: 'ready', timeoutSeconds: 6
 A build that uploads a build context (local files, `buildFromContext()`)
 needs a region where the platform accepts build contexts; elsewhere it throws
 `ServiceUnavailableError` (503) naming the region. To build in a region that
-does, pass `region` to `createFromBuild()`, or `builderSandbox: { region }` to
-`images.build()` or `images.buildFromContext()`.
+does, pass `region` to `createFromBuild()`, or `builderSandbox: { region: '<region>' }`
+to `images.build()` or `images.buildFromContext()`.
 
 `waitSeconds` is the create wait budget in whole seconds (default 60).
 `waitSeconds: 0` returns as soon as the create is accepted, unless its response

@@ -395,9 +395,9 @@ hides. Flags override `--file`, and two different regions in the flags, or in
 the file, are refused.
 `image list --region` is deprecated too, because the Daytona API will stop
 returning image and snapshot regions; once it does, the filter ends with an
-error unless there are no images to filter. To choose where a sandbox runs, set the region when you create it. If
-you chose a region when you made the image or snapshot, keep that value and
-use it.
+error unless there are no images to filter. To choose where a sandbox runs, set
+the region when you create it. If you chose a region when you made the image or
+snapshot, keep that value and use it.
 
 `daytona version` always prints the CLI's own version. It also reads
 `GET /config` from the API the CLI is pointed at (the default API unless
