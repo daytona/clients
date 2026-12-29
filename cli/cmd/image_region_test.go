@@ -118,6 +118,7 @@ func TestImageCreateAndBuild_refuseRegionsBeforeAnyRequest(t *testing.T) {
 		{"builder region type", `{"builder_sandbox":{"region_id":5}}`, nil, `"builder_sandbox.region_id" must be a string`},
 		{"builder type", `{"builder_sandbox":"eu"}`, nil, `"builder_sandbox" must be an object`},
 		{"region type", `{"region_id":5}`, nil, `"region_id" must be a string`},
+		{"region type beside a builder region, under a flag", `{"region_id":5,"builder_sandbox":{"region_id":"eu"}}`, []string{"--builder-region", "eu"}, `"region_id" must be a string`},
 	} {
 		for _, build := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/build=%t", tc.name, build), func(t *testing.T) {

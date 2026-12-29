@@ -32,15 +32,16 @@ func addImageRegionFlags(cmd *cobra.Command, verb string) {
 
 // takeImageRegion removes region_id and builder_sandbox from body and returns
 // the region the flags and --file select for the image's builder, "" for the
-// default. Flags override the file, a wrong-typed region_id included; the two
-// names of one level may not disagree. It warns once when a deprecated name is used.
+// default. Flags override the file, a lone wrong-typed region_id included; the
+// two names of one level may not disagree. It warns once when a deprecated name
+// is used.
 func takeImageRegion(cmd *cobra.Command, a *app.App, body input.Body) (string, error) {
 	builderRegion := cmd.Flags().Lookup("builder-region")
 	flagOld, oldFlag := a.Globals.Region, cmd.Flags().Changed("region")
 	flagNew, newFlag := builderRegion.Value.String(), builderRegion.Changed
-	fileOld, oldInFile, err := takeRegionID(body, "region_id")
-	if err != nil && !oldFlag && !newFlag {
-		return "", err
+	fileOld, oldInFile, oldErr := takeRegionID(body, "region_id")
+	if oldErr != nil && !oldFlag && !newFlag {
+		return "", oldErr
 	}
 	fileNew, newInFile := "", false
 	if value, ok := body["builder_sandbox"]; ok {
@@ -52,9 +53,13 @@ func takeImageRegion(cmd *cobra.Command, a *app.App, body input.Body) (string, e
 		if !isObject && value != nil {
 			return "", cerr.Usage("--file: %q must be an object", "builder_sandbox")
 		}
+		var err error
 		if fileNew, newInFile, err = takeRegionID(object, "builder_sandbox.region_id"); err != nil {
 			return "", err
 		}
+	}
+	if oldErr != nil && newInFile {
+		return "", oldErr
 	}
 	if oldInFile && newInFile && !sameRegion(fileOld, fileNew) {
 		return "", cerr.Usage("--file: region_id and builder_sandbox.region_id name different regions").WithHint("set only builder_sandbox.region_id")
