@@ -107,11 +107,12 @@ func TestUnknownWritesAndHeadersAreOmittedAndReported(t *testing.T) {
 	index, report := fixtureIndex(t)
 	// Then
 	for _, op := range index.Operations {
-		require.NotContains(t, []string{"restore_new_sandbox", "get_unknown_header", "list_sandboxes",
+		require.NotContains(t, []string{"restore_new_sandbox", "get_unknown_header", "get_by_key", "list_sandboxes",
 			"get_user_only", "get_public", "get_two_bearers"}, op.ID)
 	}
 	require.Contains(t, report, "operation restore_new_sandbox: unclassified write\n")
 	require.Contains(t, report, "operation get_unknown_header: required header X-New-Required\n")
+	require.Contains(t, report, "operation get_by_key: required header Idempotency-Key\n")
 	require.Len(t, operation(t, index, "set_sandbox_network_policy").Parameters, 2)
 	require.Contains(t, index.Refusals["list_sandboxes"], "sandbox_list")
 }

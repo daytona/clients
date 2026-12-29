@@ -19,12 +19,11 @@
       }
     },
     "/supported-headers": {
+      "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true}],
+      "get": {"operationId": "get_by_key", "responses": {}},
       "put": {
         "operationId": "set_sandbox_network_policy",
-        "parameters": [
-          {"name": "If-Match", "in": "header", "required": true},
-          {"name": "Idempotency-Key", "in": "header", "required": true}
-        ],
+        "parameters": [{"name": "If-Match", "in": "header", "required": true}],
         "responses": {}
       }
     },
