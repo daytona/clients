@@ -1,0 +1,56 @@
+sdk-python/src/daytona/v2/types.py
+  s_97d5e889302da1::t_8b71785c652539 88,1283,1285-1287,1289-1293,1296
+upgrade/typescript/src/mapping.json
+  s_97d5e889302da1::t_8b71785c652539 3930,3935,3989,4235,4242,4245,4263,4270
+sdk-python/tests/test_build_context_upload.py
+  s_97d5e889302da1::t_b83a82fc4c53f5 25,256,617
+upgrade/python/tests/test_dockerfile_image_suggestions.py
+  s_97d5e889302da1::t_8b71785c652539 46,51,56
+AGENTS.md
+  s_97d5e889302da1::t_8b71785c652539 1172
+sdk-python/tests/test_core.py
+  s_97d5e889302da1::t_b83a82fc4c53f5 14296
+changelog.d/image-builder-region.added.md
+  s_97d5e889302da1::t_8b71785c652539 4-7
+sdk-python/src/daytona/v2/daytona.py
+  s_97d5e889302da1::t_8b71785c652539 1052
+sdk-python/src/daytona/v2/services.py
+  s_97d5e889302da1::t_8b71785c652539 90,202,221,269-270,281,315,330-333,352-353,372,397,405-406
+sdk-python/src/daytona/v2/_core.py
+  s_97d5e889302da1::t_8b71785c652539 278,287-305,309
+sdk-python/src/daytona/v2/__init__.py
+  s_97d5e889302da1::t_8b71785c652539 340,789
+sdk-python/tests/test_image_region.py
+  s_97d5e889302da1::t_b90341ba4354b7 25,28,245,247-248
+  s_97d5e889302da1::t_b83a82fc4c53f5 9,13,29,168-170,184,192,204-212,225-226,237-244,246,249-266,282
+upgrade/mapping/mapping.json
+  s_97d5e889302da1::t_8b71785c652539 3930,3935,3989,4235,4242,4245,4263,4270
+sdk-python/README.md
+  s_97d5e889302da1::t_8b71785c652539 317,1193
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_97d5e889302da1::t_8b71785c652539 3930,3935,3989,4235,4242,4245,4263,4270
+sdk-python/src/daytona/v2/_sync/services.py
+  s_97d5e889302da1::t_8b71785c652539 23,77,96,149,164-167,345,353-354
+sdk-python/src/daytona/v2/_exports.py
+  s_97d5e889302da1::t_8b71785c652539 366
+upgrade/MIGRATION.md
+  s_97d5e889302da1::t_8b71785c652539 208-209,242-243
+sdk-python/tests/test_readme_types.py
+  s_97d5e889302da1::t_a874cb4f6409ce 105-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "97147de1c21bf91631c1582cec814548a1dbefd3",
+  "prompts": {},
+  "sessions": {
+    "s_97d5e889302da1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d40f4ab53ffeq6645L7iUf5zeM",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+sdk-go/image_options.go
+  s_97d5e889302da1::t_8e1ce21edabee4 26-28
+sdk-go/snapshots_test.go
+  s_97d5e889302da1::t_8e1ce21edabee4 105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b59d7d46965ec833d4d33c50ef2ecfbdaacd51e7",
+  "prompts": {},
+  "sessions": {
+    "s_97d5e889302da1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d40f4ab53ffeq6645L7iUf5zeM",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

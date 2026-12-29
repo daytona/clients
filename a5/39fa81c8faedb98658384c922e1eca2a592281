@@ -1,0 +1,18 @@
+sdk-go/snapshots_test.go
+  h_944a555f9bb6e7 128-133
+sdk-python/tests/test_search_first_lists.py
+  h_944a555f9bb6e7 279-280
+sdk-typescript/tests/search-first-lists.test.ts
+  h_944a555f9bb6e7 171-173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a539fa81c8faedb98658384c922e1eca2a592281",
+  "prompts": {},
+  "humans": {
+    "h_944a555f9bb6e7": {
+      "author": "Dalin Stone <dalinkstone@gmail.com>"
+    }
+  }
+}
