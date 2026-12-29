@@ -7788,7 +7788,9 @@ type Sandbox struct {
 	// RequestedRegionId The region the sandbox was requested in: the `region_id` its create
 	// named or, when the create named none, the default it resolved to (the
 	// project's, then the organization's, then `earth`). A restore that names
-	// no region requests its snapshot's region. A fork names no region and
+	// no region requests its snapshot's region or, when that region cannot be
+	// named in a request, the region the snapshot's source sandbox was
+	// requested in (`earth` when that is not known). A fork names no region and
 	// reports the region its usage is priced at. When this is a broader
 	// region such as `earth`, `region_id` names the narrower region inside it
 	// that the sandbox runs in. Equal to `region_id` for a sandbox created
@@ -8340,7 +8342,9 @@ type SandboxListItem struct {
 	// RequestedRegionId The region the sandbox was requested in: the `region_id` its create
 	// named or, when the create named none, the default it resolved to (the
 	// project's, then the organization's, then `earth`). A restore that names
-	// no region requests its snapshot's region. A fork names no region and
+	// no region requests its snapshot's region or, when that region cannot be
+	// named in a request, the region the snapshot's source sandbox was
+	// requested in (`earth` when that is not known). A fork names no region and
 	// reports the region its usage is priced at. When this is a broader
 	// region such as `earth`, `region_id` names the narrower region inside it
 	// that the sandbox runs in. Equal to `region_id` for a sandbox created
