@@ -10,6 +10,7 @@
 // value's cause.
 
 import type { AxiosInstance } from 'axios'
+import { builderRegionBody } from './imageRegion.js'
 import { pathSegment } from './pathSegment.js'
 import { REFUSED_PART_URL_MESSAGE, apiSuppliedUrlAllowed } from './apiSuppliedUrl.js'
 import { badRequest, boundedTimerDelay } from './options.js'
@@ -359,7 +360,7 @@ export async function uploadBuildContext(
       dockerfile: options.dockerfile,
       bytes: source.size,
       sha256: await sha256Hex(source),
-      ...(options.region === undefined ? {} : { region_id: options.region }),
+      ...builderRegionBody(options.region),
     }
     const { data } = await http.post<unknown>('/build-contexts', request)
     const upload = checkedUpload(data)

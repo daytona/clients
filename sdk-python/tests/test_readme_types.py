@@ -102,6 +102,27 @@ def test_volume_surfaces_type_check_for_users(tmp_path: Path, monkeypatch: pytes
     assert status == 0, output
 
 
+def test_the_builder_sandbox_option_type_checks_for_users(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = (
+        "from daytona import AsyncDaytona, Daytona\n"
+        "from daytona.v2 import BuilderSandboxOptions\n"
+        "async def build(d: AsyncDaytona, region: str | None) -> None:\n"
+        "    options: BuilderSandboxOptions = {'region': 'eu'}\n"
+        "    await d.v2.images.build_from_context('.', builder_sandbox=options)\n"
+        "    await d.v2.images.pull('a', builder_sandbox={'region': region})\n"
+        "def pull(d: Daytona) -> None:\n"
+        "    d.v2.images.pull('a', builder_sandbox={})\n"
+    )
+    output, status = _mypy(tmp_path, monkeypatch, source)
+    assert status == 0, output
+    for refused in ("{'region_id': 'eu'}", "{'region': 5}", "'eu'"):
+        call = f"    d.v2.images.pull('a', builder_sandbox={refused})\n"
+        output, status = _mypy(tmp_path, monkeypatch, source + call)
+        assert status == 1 and 'expected "BuilderSandboxOptions | None"' in output, output
+
+
 def test_sync_calls_keep_their_types_under_strict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The generated sync twins name the async modules' types; under
     no_implicit_reexport they must import each from where it is defined, or

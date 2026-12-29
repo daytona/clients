@@ -19,9 +19,20 @@ type Snapshot struct {
 	Kind SnapshotKind
 	// RawKind preserves the server kind.
 	RawKind string
-	// AvailableIn lists regions where the snapshot is available.
+	// AvailableIn lists regions where the snapshot is available; nil when the API
+	// does not return them.
+	//
+	// Deprecated: the Daytona API will stop returning image and snapshot
+	// regions. To choose where a sandbox runs, set the region when you create
+	// it. If you chose a region when you made the image or snapshot, keep that
+	// value and use it.
 	AvailableIn []string
-	// Region is the snapshot's home region.
+	// Region is the snapshot's home region; empty when the API does not return it.
+	//
+	// Deprecated: the Daytona API will stop returning image and snapshot
+	// regions. To choose where a sandbox runs, set the region when you create
+	// it. If you chose a region when you made the image or snapshot, keep that
+	// value and use it.
 	Region string
 	// Status is its normalized readiness status.
 	Status SnapshotStatus
@@ -33,10 +44,12 @@ type Snapshot struct {
 	CreatedAt time.Time
 	// UpdatedAt is the last update time.
 	UpdatedAt time.Time
-	// Bytes is the disk size, or nil when unreported.
+	// Bytes mirrors the API's bytes field. For measured disk data, use DiskBytes.
 	Bytes *int64
 	// MemoryBytes is the saved memory size, or nil when unreported.
 	MemoryBytes *int64
+	// DiskBytes is the measured disk data of the snapshot in bytes, or nil when unreported.
+	DiskBytes *int64
 	// SandboxID identifies the captured sandbox, when reported.
 	SandboxID string
 }

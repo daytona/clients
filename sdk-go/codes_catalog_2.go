@@ -22,12 +22,6 @@ const CodePaymentMethodRequired = "PAYMENT_METHOD_REQUIRED"
 // ErrPaymentMethodRequired matches code PAYMENT_METHOD_REQUIRED, independently of its source.
 var ErrPaymentMethodRequired = codeSentinel{"PAYMENT_METHOD_REQUIRED", 409}
 
-// CodeUnpaidInvoices is UNPAID_INVOICES (API).
-const CodeUnpaidInvoices = "UNPAID_INVOICES"
-
-// ErrUnpaidInvoices matches code UNPAID_INVOICES, independently of its source.
-var ErrUnpaidInvoices = codeSentinel{"UNPAID_INVOICES", 409}
-
 // CodeBillingAccountConflict is BILLING_ACCOUNT_CONFLICT (API).
 const CodeBillingAccountConflict = "BILLING_ACCOUNT_CONFLICT"
 
@@ -124,6 +118,12 @@ const CodeInvalidToolboxProxyURL = "INVALID_TOOLBOX_PROXY_URL"
 // ErrInvalidToolboxProxyURL matches code INVALID_TOOLBOX_PROXY_URL, independently of its source.
 var ErrInvalidToolboxProxyURL = codeSentinel{"INVALID_TOOLBOX_PROXY_URL", 400}
 
+// CodeRegionLimitReached is REGION_LIMIT_REACHED (API).
+const CodeRegionLimitReached = "REGION_LIMIT_REACHED"
+
+// ErrRegionLimitReached matches code REGION_LIMIT_REACHED, independently of its source.
+var ErrRegionLimitReached = codeSentinel{"REGION_LIMIT_REACHED", 409}
+
 func catalogStatus2(source, code string) int {
 	switch code {
 	case "PLAN_CHANGE_PENDING":
@@ -135,10 +135,6 @@ func catalogStatus2(source, code string) int {
 			return 409
 		}
 	case "PAYMENT_METHOD_REQUIRED":
-		if source == "DAYTONA_API" {
-			return 409
-		}
-	case "UNPAID_INVOICES":
 		if source == "DAYTONA_API" {
 			return 409
 		}
@@ -205,6 +201,10 @@ func catalogStatus2(source, code string) int {
 	case "INVALID_TOOLBOX_PROXY_URL":
 		if source == "DAYTONA_API" {
 			return 400
+		}
+	case "REGION_LIMIT_REACHED":
+		if source == "DAYTONA_API" {
+			return 409
 		}
 	}
 	return 0

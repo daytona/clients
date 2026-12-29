@@ -4,12 +4,6 @@
 
 package daytona
 
-// CodeImageFormatOutdated is IMAGE_FORMAT_OUTDATED (API).
-const CodeImageFormatOutdated = "IMAGE_FORMAT_OUTDATED"
-
-// ErrImageFormatOutdated matches code IMAGE_FORMAT_OUTDATED, independently of its source.
-var ErrImageFormatOutdated = codeSentinel{"IMAGE_FORMAT_OUTDATED", 409}
-
 // CodeImageClassMismatch is IMAGE_CLASS_MISMATCH (API).
 const CodeImageClassMismatch = "IMAGE_CLASS_MISMATCH"
 
@@ -124,12 +118,14 @@ const CodeProjectBudgetExceeded = "PROJECT_BUDGET_EXCEEDED"
 // ErrProjectBudgetExceeded matches code PROJECT_BUDGET_EXCEEDED, independently of its source.
 var ErrProjectBudgetExceeded = codeSentinel{"PROJECT_BUDGET_EXCEEDED", 402}
 
+// CodeRateLimited is RATE_LIMITED (API).
+const CodeRateLimited = "RATE_LIMITED"
+
+// ErrRateLimited matches code RATE_LIMITED, independently of its source.
+var ErrRateLimited = codeSentinel{"RATE_LIMITED", 429}
+
 func catalogStatus5(source, code string) int {
 	switch code {
-	case "IMAGE_FORMAT_OUTDATED":
-		if source == "DAYTONA_API" {
-			return 409
-		}
 	case "IMAGE_CLASS_MISMATCH":
 		if source == "DAYTONA_API" {
 			return 409
@@ -205,6 +201,10 @@ func catalogStatus5(source, code string) int {
 	case "PROJECT_BUDGET_EXCEEDED":
 		if source == "DAYTONA_API" {
 			return 402
+		}
+	case "RATE_LIMITED":
+		if source == "DAYTONA_API" {
+			return 429
 		}
 	}
 	return 0

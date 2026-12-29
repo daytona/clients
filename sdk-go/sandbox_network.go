@@ -14,11 +14,14 @@ func (s *Sandbox) GetNetworkPolicy(ctx context.Context) (*NetworkPolicyInfo, err
 }
 
 // UpdateNetworkPolicy replaces the whole desired policy using the last read's
-// ETag. Fields left unset are not kept from the current policy: a spec with
-// only OutboundProxy drops BlockAll and the allow lists (open egress through
-// the proxy), and one with a nil OutboundProxy removes the proxy.
-// Invalid policy combinations return ErrBadRequest before I/O. A stale ETag
-// returns ErrStaleNetworkPolicyRevision, without retrying the update.
+// ETag. A nil OutboundProxy removes the proxy. Omitting TransparentTCP turns
+// it off; explicitly keep BlockAll set to true to continue blocking direct
+// connections. The API checks whether the sandbox supports TransparentTCP.
+// A stale ETag returns ErrStaleNetworkPolicyRevision without retrying.
+//
+// Updates apply asynchronously. On ErrNetworkPolicyTransitionInProgress,
+// wait for the sandbox transition to finish. Call GetNetworkPolicy to reread
+// the policy and its ETag, then send the complete replacement with that ETag.
 func (s *Sandbox) UpdateNetworkPolicy(
 	ctx context.Context, spec NetworkPolicySpec, opts *IfMatchOptions,
 ) (*NetworkPolicyInfo, error) {

@@ -307,12 +307,12 @@ from .errors import (
     TextDecodeError,
     TransferCancelledError,
     AuthenticationError,
+    UnpaidInvoicesError,
     UnprocessableEntityError,
     UnsupportedMediaTypeError,
     UnsupportedOperationError,
     UnsupportedVolumeTypeError,
     UnknownPlanError,
-    UnpaidInvoicesError,
 )
 from .filesystem import (
     SIGNED_FILE_MAX_TTL_SECONDS,
@@ -338,6 +338,7 @@ from .snapshot import AsyncSnapshotsService
 from .volume import AsyncVolumesService
 from .types import (
     BucketOptions,
+    BuilderSandboxOptions,
     BulkReadError,
     BulkReadResult,
     BulkWriteFile,
@@ -493,7 +494,6 @@ __all__ = [
     "SecretAlreadyExistsError",
     "UnsupportedVolumeTypeError",
     "UnknownPlanError",
-    "UnpaidInvoicesError",
     "codes",
     "ComputerUseA11yFindResponse",
     "ComputerUseA11yNameMatch",
@@ -787,6 +787,7 @@ __all__ = [
     "RegistryKind",
     "SetRegistryKind",
     "BucketOptions",
+    "BuilderSandboxOptions",
     "ServiceUnavailableError",
     "SessionEndedError",
     "SessionNotFoundError",
@@ -809,6 +810,7 @@ __all__ = [
     "TransferCancelSignal",
     "TransferProgressCallback",
     "AuthenticationError",
+    "UnpaidInvoicesError",
     "UnprocessableEntityError",
     "UnsupportedMediaTypeError",
     "UnsupportedOperationError",

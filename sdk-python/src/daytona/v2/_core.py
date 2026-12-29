@@ -275,26 +275,68 @@ def loads_json(text: Union[str, bytes], description: str = "JSON response") -> J
 
 
 _CPU_ARCHITECTURES = ("amd64", "arm64")
+_BUILDER_SANDBOX_USAGE = 'pass builder_sandbox={"region": "<region>"}'
+
+
+def builder_region(region: object, builder_sandbox: object) -> Optional[str]:
+    """The region an image is built or imported in, from ``builder_sandbox`` or
+    the deprecated ``region``. Both follow create's region rule
+    (:func:`region_selector`), and different regions are refused."""
+    if builder_sandbox is None:
+        return region_selector(region)
+    if not isinstance(builder_sandbox, dict):
+        raise create_error(
+            f"builder_sandbox must be a dict; {_BUILDER_SANDBOX_USAGE}", 400, "BAD_REQUEST", "SDK"
+        )
+    unknown = [
+        # The API's name for the field, and the CLI's in --file.
+        f"{name} (did you mean region?)" if name == "region_id" else str(name)
+        for name in builder_sandbox
+        if name != "region"
+    ]
+    if unknown:
+        raise create_error(
+            f"builder_sandbox contains unknown fields: {', '.join(unknown)}; {_BUILDER_SANDBOX_USAGE}",
+            400,
+            "BAD_REQUEST",
+            "SDK",
+        )
+    given = builder_sandbox.get("region")
+    selected = region_selector(given, "builder_sandbox.region")
+    if region is None:
+        return selected
+    deprecated = region_selector(region)
+    if given is not None and selected != deprecated:
+        raise create_error(
+            "region and builder_sandbox.region name different regions; pass only builder_sandbox",
+            400,
+            "BAD_REQUEST",
+            "SDK",
+        )
+    return deprecated
+
+
+def set_builder_region(body: JsonObject, region: Optional[str]) -> None:
+    """Write the builder's region to an image request or its build context
+    declaration; ``None`` is omitted."""
+    if region is not None:
+        body["region_id"] = region
 
 
 def image_options_body(
-    *, name: object = None, idle_expiry_seconds: object = None, region: object = None, cpu_arch: object = None
+    *,
+    name: object = None,
+    idle_expiry_seconds: object = None,
+    region: object = None,
+    builder_sandbox: object = None,
+    cpu_arch: object = None,
 ) -> JsonObject:
     """The image options of a build, pull or capture as wire fields, each
     checked before any request (as in TypeScript); ``None`` is omitted."""
     body: JsonObject = {}
-    for key, wire, value in (
-        ("name", "name", name),
-        ("region", "region_id", region),
-        ("cpu_arch", "cpu_arch", cpu_arch),
-    ):
+    for key, value in (("name", name), ("region", region), ("cpu_arch", cpu_arch)):
         if key == "region":
-            # The region rule of create: blank or local selects the default
-            # region (no region_id); any other value follows the header rule
-            # and is sent as given.
-            selected = region_selector(value)
-            if selected is not None:
-                body[wire] = selected
+            set_builder_region(body, builder_region(value, builder_sandbox))
             continue
         if value is None:
             continue
@@ -306,7 +348,7 @@ def image_options_body(
         # The contract's architectures only: SDK inputs are closed.
         if key == "cpu_arch" and value not in _CPU_ARCHITECTURES:
             raise create_error('cpu_arch must be "amd64" or "arm64"', 400, "BAD_REQUEST", "SDK")
-        body[wire] = value
+        body[key] = value
     if idle_expiry_seconds is not None:
         # The contract: -1 (the maximum) or 1 and up, an int64 both SDKs carry
         # exactly; 0 and anything below -1 are refused, and the server holds
@@ -2628,7 +2670,7 @@ def idempotency_key_text(value: object, name: str = "idempotency_key") -> str:
     return value
 
 
-def region_selector(region: object) -> Optional[str]:
+def region_selector(region: object, name: str = "region") -> Optional[str]:
     """The region ``create*()``, ``create_from_build()``, ``find_by_name()``
     and ``images.build()`` / ``pull()`` select: ``None``, a blank or
     whitespace-only string, or ``local`` in any letter case and with any
@@ -2642,10 +2684,10 @@ def region_selector(region: object) -> Optional[str]:
     if region is None:
         return None
     if not isinstance(region, str):
-        raise create_error("region must be a string", 400, "BAD_REQUEST", "SDK")
+        raise create_error(f"{name} must be a string", 400, "BAD_REQUEST", "SDK")
     if not region.strip() or region.strip().lower() == "local":
         return None
-    return header_text(region, "region")
+    return header_text(region, name)
 
 
 def path_segment(value: object, name: str) -> str:
@@ -2922,7 +2964,7 @@ def parse_image(value: object) -> Image:
         id=str(data["id"]),
         name=_optional_str(data.get("name")),
         status=str(data["status"]),
-        region=str(data["region_id"]),
+        region=_optional_str(data.get("region_id")) or "",
         anonymous=data.get("anonymous") is True,
         retention=_artifact_retention(raw_retention),
         raw_retention=raw_retention,
@@ -3015,7 +3057,7 @@ def parse_snapshot(value: object) -> Snapshot:
         id=str(data["id"]),
         name=str(data["name"]),
         status=str(data["status"]),
-        region=str(data["region_id"]),
+        region=_optional_str(data.get("region_id")) or "",
         kind=_snapshot_kind(raw_kind),
         raw_kind=raw_kind,
         sandbox_class="linux" if raw_class == "linux" else "unknown",
@@ -3026,6 +3068,7 @@ def parse_snapshot(value: object) -> Snapshot:
         error=_optional_str(data.get("error")),
         bytes=_optional_int(data.get("bytes")),
         memory_bytes=_optional_int(data.get("memory_bytes")),
+        disk_bytes=_optional_int(data.get("disk_bytes")),
         sandbox_id=_optional_str(data.get("sandbox_id")),
     )
 

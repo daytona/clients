@@ -63,8 +63,8 @@ class Image(BaseModel):
     origin: StrictStr = Field(description="How the image was created.")
     platform: StrictBool = Field(description="Whether the platform publishes this image for every project. A project's own image with the same name takes precedence for that project, and platform images cannot be renamed, converted, or deleted.")
     queue_wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds the current build attempt waited for a builder; null when `build_started_at` is.")
-    region_id: StrictStr = Field(description="The home region.")
-    region_ids: List[StrictStr] = Field(description="Every region where the image is available.")
+    region_id: Optional[StrictStr] = Field(default=None, description="The home region.")
+    region_ids: Optional[List[StrictStr]] = Field(default=None, description="Every region where the image is available.")
     retention: ImageRetention
     source: Optional[ImageSourceValue] = Field(default=None, description="The image source.")
     status: StrictStr = Field(description="The build status.")
@@ -236,8 +236,8 @@ class Image(BaseModel):
             "origin": obj.get("origin"),
             "platform": obj.get("platform"),
             **({"queue_wait_seconds": obj["queue_wait_seconds"]} if "queue_wait_seconds" in obj else {}),
-            "region_id": obj.get("region_id"),
-            "region_ids": obj.get("region_ids"),
+            **({"region_id": obj["region_id"]} if "region_id" in obj else {}),
+            **({"region_ids": obj["region_ids"]} if "region_ids" in obj else {}),
             "retention": obj.get("retention"),
             **({"source": ImageSourceValue.from_dict(obj["source"]) if obj["source"] is not None else None} if "source" in obj else {}),
             "status": obj.get("status"),

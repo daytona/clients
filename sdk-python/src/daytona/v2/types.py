@@ -83,6 +83,10 @@ MACOS_RESOURCES_GIB_DEPRECATION: Final[str] = (
     "MacosResources memory and disk are GiB and deprecated; "
     "use memory_mib and disk_mib (MiB). The GiB fields are removed in 3.0."
 )
+IMAGE_REGION_DEPRECATION: Final[str] = (
+    "The region option of images.build(), images.build_from_context() and images.pull() is deprecated; "
+    'use builder_sandbox={"region": "<region>"}.'
+)
 
 
 class TransferCancelSignal(Protocol):
@@ -591,7 +595,7 @@ class VolumeMount:
 
 
 class OutboundProxyInput(TypedDict):
-    """The HTTP or HTTPS forward proxy a network policy sends web egress through.
+    """The HTTP or HTTPS forward proxy for web traffic or, on macOS, all TCP connections.
 
     ``url`` is ``http://`` or ``https://``, a host and an optional port.
     ``credentials_secret`` names a project secret whose value is
@@ -599,10 +603,16 @@ class OutboundProxyInput(TypedDict):
     needs an ``https`` URL, and the secret's ``allowed_domains`` must include
     the proxy host (``["*"]`` for an IP address host). Omitting it, or passing
     ``None`` or ``""``, uses the proxy without credentials.
+
+    ``transparent_tcp=True`` sends all outbound TCP through the proxy and
+    blocks other traffic, including UDP. It requires a supported reserved Mac
+    and no volumes. Omit the allow lists and ``passthrough_domains``; omit
+    ``block_all`` or set it to ``True``. Enabling it ends open connections.
     """
 
     url: str
     credentials_secret: NotRequired[Optional[str]]
+    transparent_tcp: NotRequired[bool]
 
 
 class NetworkPolicyInput(TypedDict, total=False):
@@ -623,11 +633,13 @@ class OutboundProxy:
     """The forward proxy a policy sends egress through, as the API reports it.
 
     ``url`` is normalized (``<scheme>://<host>:<port>``); ``credentials_secret``
-    is ``None`` when the proxy is used without credentials.
+    is ``None`` when the proxy is used without credentials. ``transparent_tcp``
+    is ``False`` when only web traffic goes through the proxy.
     """
 
     url: str
     credentials_secret: Optional[str] = None
+    transparent_tcp: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1278,6 +1290,22 @@ ImageSource = Union[
 ]
 
 
+class BuilderSandboxOptions(TypedDict, total=False):
+    """The builder that makes an image: ``builder_sandbox`` on
+    ``images.build()``, ``images.build_from_context()`` and ``images.pull()``::
+
+        images.pull("python:3.12", name="py312", builder_sandbox={"region": "<region>"})
+
+    ``region`` is the region the build or import runs in: an ID that
+    ``daytona region list`` shows, but not a group of regions such as
+    ``earth``. It follows :meth:`AsyncDaytona.create`'s rule, so omitted,
+    ``None``, blank or ``local`` uses the project's default region. To choose
+    where a sandbox runs, set the region when you create it.
+    """
+
+    region: Optional[str]
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ImageBuild:
     """One build of an image: one run of its Dockerfile on a dedicated builder.
@@ -1321,13 +1349,21 @@ class Image:
     # of the artifact at its current `format_version`. `queued` waits for a
     # builder slot, `pending` was handed to a builder queue.
     status: ImageStatus
-    region: str
+    #: Deprecated: the Daytona API will stop returning image and snapshot
+    #: regions. To choose where a sandbox runs, set the region when you create
+    #: it. If you chose a region when you made the image or snapshot, keep that
+    #: value and use it. Empty when the API does not return it.
+    region: str = ""
     anonymous: bool
     retention: ArtifactRetention
     raw_retention: str
     #: The sandbox class the image boots (open vocabulary).
     sandbox_class: str
-    available_in: tuple[str, ...]
+    #: Deprecated: the Daytona API will stop returning image and snapshot
+    #: regions. To choose where a sandbox runs, set the region when you create
+    #: it. If you chose a region when you made the image or snapshot, keep that
+    #: value and use it. Empty when the API does not return it.
+    available_in: tuple[str, ...] = ()
     #: How the image was created (open vocabulary: registry, dockerfile, capture, ...).
     origin: str
     created_at: datetime
@@ -1372,18 +1408,28 @@ class Snapshot:
     id: str
     name: str
     status: str
-    region: str
+    #: Deprecated: the Daytona API will stop returning image and snapshot
+    #: regions. To choose where a sandbox runs, set the region when you create
+    #: it. If you chose a region when you made the image or snapshot, keep that
+    #: value and use it. Empty when the API does not return it.
+    region: str = ""
     kind: SnapshotKind
     raw_kind: str
     sandbox_class: SnapshotClass
     raw_sandbox_class: str
-    available_in: tuple[str, ...]
+    #: Deprecated: the Daytona API will stop returning image and snapshot
+    #: regions. To choose where a sandbox runs, set the region when you create
+    #: it. If you chose a region when you made the image or snapshot, keep that
+    #: value and use it. Empty when the API does not return it.
+    available_in: tuple[str, ...] = ()
     created_at: datetime
     updated_at: datetime
     error: Optional[str] = None
     bytes: Optional[int] = None
     memory_bytes: Optional[int] = None
     sandbox_id: Optional[str] = None
+    #: Measured disk data of the snapshot, in bytes, when reported.
+    disk_bytes: Optional[int] = None
 
 
 @dataclass(frozen=True, kw_only=True)

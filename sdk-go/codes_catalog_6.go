@@ -4,12 +4,6 @@
 
 package daytona
 
-// CodeRateLimited is RATE_LIMITED (API).
-const CodeRateLimited = "RATE_LIMITED"
-
-// ErrRateLimited matches code RATE_LIMITED, independently of its source.
-var ErrRateLimited = codeSentinel{"RATE_LIMITED", 429}
-
 // CodeSearchNotConfigured is SEARCH_NOT_CONFIGURED (API).
 const CodeSearchNotConfigured = "SEARCH_NOT_CONFIGURED"
 
@@ -124,12 +118,14 @@ const CodeInsufficientBalance = "INSUFFICIENT_BALANCE"
 // ErrInsufficientBalance matches code INSUFFICIENT_BALANCE, independently of its source.
 var ErrInsufficientBalance = codeSentinel{"INSUFFICIENT_BALANCE", 402}
 
+// CodeChargeFailed is CHARGE_FAILED (API).
+const CodeChargeFailed = "CHARGE_FAILED"
+
+// ErrChargeFailed matches code CHARGE_FAILED, independently of its source.
+var ErrChargeFailed = codeSentinel{"CHARGE_FAILED", 402}
+
 func catalogStatus6(source, code string) int {
 	switch code {
-	case "RATE_LIMITED":
-		if source == "DAYTONA_API" {
-			return 429
-		}
 	case "SEARCH_NOT_CONFIGURED":
 		if source == "DAYTONA_API" {
 			return 501
@@ -203,6 +199,10 @@ func catalogStatus6(source, code string) int {
 			return 409
 		}
 	case "INSUFFICIENT_BALANCE":
+		if source == "DAYTONA_API" {
+			return 402
+		}
+	case "CHARGE_FAILED":
 		if source == "DAYTONA_API" {
 			return 402
 		}

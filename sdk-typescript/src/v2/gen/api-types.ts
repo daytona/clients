@@ -53,7 +53,11 @@ export type ForkRequest = Schema<"ForkSandboxRequest">
 export type ForkResponse = Schema<"ForkSandboxOperation">
 export type ImageBuild = Schema<"ImageBuild">
 export type ImageBuildPage = Schema<"ImageBuildPage">
-export type ImageListItem = Schema<"ImageListItem">
+// The API will stop returning the regions of images and snapshots, so both
+// fields are read as optional although the contract still requires them.
+type RegionsOptional<T extends { region_id: string; region_ids: string[] }> =
+  Omit<T, 'region_id' | 'region_ids'> & Partial<Pick<T, 'region_id' | 'region_ids'>>
+export type ImageListItem = RegionsOptional<Schema<"ImageListItem">>
 export type ImagePage = Omit<Schema<"ImagePage">, 'images'> & {
   images: ImageListItem[]
 }
@@ -90,7 +94,7 @@ export type Secret = Schema<"Secret">
 export type SignFileUrlRequest = Schema<"SignSandboxFileUrlRequest">
 export type SignedFileUrlResponse = Schema<"SignedFileUrl">
 export type SignedPreviewUrlResponse = Schema<"SignedPreviewUrl">
-export type Snapshot = Schema<"Snapshot">
+export type Snapshot = RegionsOptional<Schema<"Snapshot">>
 export type UpdateReservationRequest = Schema<"UpdateReservationRequest">
 export type CreateReservationRenewalRequest = Schema<"CreateReservationRenewalRequest">
 export type Sandbox = Schema<"Sandbox">

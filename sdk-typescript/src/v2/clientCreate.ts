@@ -184,7 +184,7 @@ export async function buildSandboxImage(images: ImagesService, builder: ImageBui
   await createIdempotencyKey({ name: createOptions.name, idempotency_key: createOptions.idempotencyKey })
   // The options the build takes are checked before the (billed) build too.
   imageOptionsBody({ region, idleExpirySeconds, cpuArch: options.cpuArch })
-  const image = await images.build(builder, { region, idleExpirySeconds, cpuArch: options.cpuArch })
+  const image = await images.build(builder, { builderSandbox: { region }, idleExpirySeconds, cpuArch: options.cpuArch })
   const startedAt = performance.now()
   // Omitted, 0, or above the timer maximum (about 24.8 days): no deadline.
   const deadline = waitDeadline(budget)

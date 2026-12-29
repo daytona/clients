@@ -199,6 +199,9 @@ func TestImageGet_whenSourceVariantChanges(t *testing.T) {
 
 func TestImageGet_whenRequiredFieldIsMissing(t *testing.T) {
 	for field := range imageFixture("img", "ready") {
+		if field == "region_id" || field == "region_ids" {
+			continue // Read as optional: TestImageGet_whenRegionsAreNotReturned.
+		}
 		t.Run(field, func(t *testing.T) {
 			// Given one omitted required field in an otherwise complete response.
 			wire := imageFixture("img", "ready")
@@ -235,7 +238,6 @@ func TestImageGet_whenResponseFieldHasWrongType(t *testing.T) {
 		{"outdated text", "format_outdated", "false"},
 		{"version fraction", "format_version", 1.25},
 		{"version boolean", "format_version", true},
-		{"regions null", "region_ids", nil},
 		{"regions object", "region_ids", map[string]any{}},
 		{"region null element", "region_ids", []any{nil}},
 		{"region number element", "region_ids", []any{1}},

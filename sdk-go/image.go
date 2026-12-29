@@ -13,7 +13,13 @@ type Image struct {
 	Name string
 	// Anonymous reports whether the image has no permanent name.
 	Anonymous bool
-	// AvailableIn lists regions where the image is available.
+	// AvailableIn lists regions where the image is available; nil when the API
+	// does not return them.
+	//
+	// Deprecated: the Daytona API will stop returning image and snapshot
+	// regions. To choose where a sandbox runs, set the region when you create
+	// it. If you chose a region when you made the image or snapshot, keep that
+	// value and use it.
 	AvailableIn []string
 	// Bytes is the stored size, or nil when unreported.
 	Bytes *int64
@@ -42,7 +48,12 @@ type Image struct {
 	Origin ImageOrigin
 	// RawOrigin preserves the server origin.
 	RawOrigin string
-	// Region is the image's home region.
+	// Region is the image's home region; empty when the API does not return it.
+	//
+	// Deprecated: the Daytona API will stop returning image and snapshot
+	// regions. To choose where a sandbox runs, set the region when you create
+	// it. If you chose a region when you made the image or snapshot, keep that
+	// value and use it.
 	Region string
 	// Retention identifies its retention policy.
 	Retention ImageRetention

@@ -4,11 +4,11 @@
 
 package daytona
 
-// CodeChargeFailed is CHARGE_FAILED (API).
-const CodeChargeFailed = "CHARGE_FAILED"
+// CodeUnpaidInvoices is UNPAID_INVOICES (API).
+const CodeUnpaidInvoices = "UNPAID_INVOICES"
 
-// ErrChargeFailed matches code CHARGE_FAILED, independently of its source.
-var ErrChargeFailed = codeSentinel{"CHARGE_FAILED", 402}
+// ErrUnpaidInvoices matches code UNPAID_INVOICES, independently of its source.
+var ErrUnpaidInvoices = codeSentinel{"UNPAID_INVOICES", 409}
 
 // CodeV0BridgeUnavailable is V0_BRIDGE_UNAVAILABLE (API).
 const CodeV0BridgeUnavailable = "V0_BRIDGE_UNAVAILABLE"
@@ -114,9 +114,9 @@ var ErrInternalServerError = codeSentinel{"INTERNAL_SERVER_ERROR", 500}
 
 func catalogStatus7(source, code string) int {
 	switch code {
-	case "CHARGE_FAILED":
+	case "UNPAID_INVOICES":
 		if source == "DAYTONA_API" {
-			return 402
+			return 409
 		}
 	case "V0_BRIDGE_UNAVAILABLE":
 		if source == "DAYTONA_API" {

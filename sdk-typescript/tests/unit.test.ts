@@ -8873,12 +8873,12 @@ describe('toolbox service request shaping', () => {
       .mockResolvedValueOnce({ data: imageResponse({ id: 'img-pull', name: 'pulled', region: 'region-b' }) })
       .mockResolvedValueOnce({ data: { images: [imageResponse({ id: 'img' })], next_cursor: 'next' } })
 
-    await client.images.build(ImageBuilder.fromDockerfile('FROM scratch\n'), { name: 'built', region: 'us' })
+    await client.images.build(ImageBuilder.fromDockerfile('FROM scratch\n'), { name: 'built', builderSandbox: { region: 'us' } })
     expect(post.mock.calls[0]?.[0]).toBe('/images')
     expect(post.mock.calls[0]?.[1]).toEqual({ name: 'built', region_id: 'us', dockerfile: 'FROM scratch\n' })
 
     // A registry image needs no Dockerfile build.
-    await client.images.build(ImageBuilder.fromRegistry('python:3.12'), { name: 'pulled', region: 'eu' })
+    await client.images.build(ImageBuilder.fromRegistry('python:3.12'), { name: 'pulled', builderSandbox: { region: 'eu' } })
     expect(post.mock.calls[1]).toEqual(['/images', { name: 'pulled', region_id: 'eu', source: { type: 'registry', ref: 'python:3.12' } }])
     // With steps on top it becomes a Dockerfile build again; a step that
     // renders to nothing (`env({})`) does not.
@@ -9557,6 +9557,7 @@ describe('typed error mapping', () => {
     expect(overBudget.statusCode).toBe(402)
     expect(overBudget.code).toBe('PROJECT_BUDGET_EXCEEDED')
     expect(createDaytonaError('disabled', 501, 'BILLING_DISABLED', 'DAYTONA_API')).toBeInstanceOf(BillingDisabledError)
+    expect(createDaytonaError('unpaid', 409, 'UNPAID_INVOICES', 'DAYTONA_API')).toBeInstanceOf(publicSdk.UnpaidInvoicesError)
     expect(createDaytonaError('not running', 409, 'SANDBOX_NOT_RUNNING', 'DAYTONA_PROXY')).toBeInstanceOf(SandboxNotRunningError)
     const wrongSource = createDaytonaError('missing', 404, 'PROCESS_NOT_FOUND', 'DAYTONA_API')
     expect(wrongSource).toBeInstanceOf(NotFoundError)

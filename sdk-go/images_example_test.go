@@ -39,7 +39,7 @@ func ExampleImages_BuildAndWait() {
 	// With the sandbox lifecycle API:
 	// sandbox, err := client.Create(ctx, image.ID, nil)
 	// Use the sandbox, then sandbox.Delete(ctx, nil) before deleting the image.
-	// Keep the same Region on build and create when selecting one explicitly.
+	// To choose a region, set BuilderSandbox.Region on the build and Region on the create.
 	if err = client.Images().Delete(ctx, image.ID); err != nil {
 		fmt.Println(err)
 	}
