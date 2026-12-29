@@ -20,8 +20,8 @@ type NetworkPolicySpec struct {
 	// to a nil slice sends null; a pointer to an empty slice sends [].
 	// A non-null domain list cannot be combined with BlockAll=false.
 	AllowDomains *[]string
-	// OutboundProxy sends web egress through an HTTP or HTTPS forward proxy;
-	// nil leaves egress unproxied.
+	// OutboundProxy sends web traffic, or all outbound TCP with TransparentTCP,
+	// through an HTTP or HTTPS forward proxy. Nil leaves egress unproxied.
 	OutboundProxy *OutboundProxySpec
 	// PassthroughDomains lists entries of AllowDomains whose TCP 443
 	// connections are relayed by SNI without TLS termination: HTTP is not
@@ -32,8 +32,7 @@ type NetworkPolicySpec struct {
 	PassthroughDomains []string
 }
 
-// OutboundProxySpec is the forward proxy a network-policy request sends web
-// egress through.
+// OutboundProxySpec configures a forward proxy for outbound traffic.
 type OutboundProxySpec struct {
 	// URL is http:// or https://, a host and an optional port.
 	URL string
@@ -43,6 +42,12 @@ type OutboundProxySpec struct {
 	// proxy host (["*"] for an IP address host). Empty uses the proxy without
 	// credentials and sends no credentials_secret.
 	CredentialsSecret string
+	// TransparentTCP sends all outbound TCP through the proxy instead of just
+	// web traffic. It requires a supported reserved Mac without volumes and
+	// blocks other traffic, including UDP. Omit the allow and passthrough lists.
+	// BlockAll defaults to true in this mode and cannot be false. Enabling it
+	// on a running sandbox closes open connections.
+	TransparentTCP bool
 }
 
 // OutboundProxy is the forward proxy a policy sends egress through, as the API
@@ -52,6 +57,8 @@ type OutboundProxy struct {
 	URL string
 	// CredentialsSecret is empty when the proxy is used without credentials.
 	CredentialsSecret string
+	// TransparentTCP reports whether the proxy handles all outbound TCP.
+	TransparentTCP bool
 }
 
 // NetworkPolicy is a versioned policy reported by the API.
@@ -110,6 +117,7 @@ type networkPolicyWire struct {
 type outboundProxyWire struct {
 	URL               string `json:"url"`
 	CredentialsSecret string `json:"credentials_secret,omitempty"`
+	TransparentTCP    bool   `json:"transparent_tcp,omitempty"`
 }
 
 func networkPolicyBody(spec NetworkPolicySpec) (networkPolicyWire, error) {
@@ -140,7 +148,9 @@ func networkPolicyBody(spec NetworkPolicySpec) (networkPolicyWire, error) {
 			return networkPolicyWire{}, badRequest(
 				"network policy OutboundProxy.URL must use https when CredentialsSecret is set")
 		}
-		body.OutboundProxy = &outboundProxyWire{URL: proxy.URL, CredentialsSecret: proxy.CredentialsSecret}
+		body.OutboundProxy = &outboundProxyWire{
+			URL: proxy.URL, CredentialsSecret: proxy.CredentialsSecret, TransparentTCP: proxy.TransparentTCP,
+		}
 	}
 	return body, nil
 }

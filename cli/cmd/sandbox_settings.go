@@ -420,15 +420,18 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 	var allowDomains, allowCIDRs, passthrough []string
 	var blockAll bool
 	var ifMatch, proxyURL, proxySecret string
+	var transparentTCP *bool
 	cmd := &cobra.Command{
 		Use:   "set <sandbox>",
 		Short: "Replace a sandbox's network policy",
-		Long: "Replace a sandbox's whole network policy, with the same flags as `sandbox create`. A domain list implies\n" +
+		Long: "Replace a sandbox's whole network policy. A domain list implies\n" +
 			"--block-all; --allow-cidr needs --block-all or --allow-domain. --outbound-proxy sends web egress through an\n" +
 			"HTTP or HTTPS forward proxy where support is enabled. Omitting it removes any existing proxy. If the API\n" +
 			"requires a stop before removal on macOS, stop the sandbox, read its policy and ETag, then retry. Because\n" +
-			"set replaces all rules, --outbound-proxy needs --allow-domain, --allow-cidr or --block-all (--block-all=false\n" +
-			"for open egress through the proxy). `reset` returns the sandbox to open network access. Requires write:sandboxes.\n" +
+			"set replaces all rules, a web proxy needs --allow-domain, --allow-cidr or --block-all (--block-all=false\n" +
+			"for open egress). On macOS, --outbound-proxy-transparent-tcp implies --block-all and closes existing\n" +
+			"connections when enabled. Keep --block-all when turning it off to prevent direct connections.\n" +
+			"`reset` returns the sandbox to open network access. Requires write:sandboxes.\n" +
 			"Examples:\n  daytona sandbox network-policy set <sandbox> --allow-domain pypi.org --allow-domain '*.github.com'\n" +
 			"  daytona sandbox network-policy set <sandbox> --block-all --allow-cidr 10.0.0.0/8\n" +
 			"  daytona sandbox network-policy set <sandbox> --allow-domain pypi.org --allow-domain api.example.com --passthrough-domain api.example.com\n" +
@@ -440,13 +443,12 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 			}
 			changed := cmd.Flags().Changed
 			if !changed("allow-domain") && !changed("allow-cidr") && !changed("block-all") &&
-				!changed(outboundProxyFlag) && !changed(outboundProxySecretFlag) {
+				!changed(outboundProxyFlag) && !changed(outboundProxySecretFlag) && !changed(transparentTCPFlag) {
 				return cerr.Usage("network-policy set needs --allow-domain, --allow-cidr, --block-all or --outbound-proxy").
 					WithHint("run `daytona sandbox network-policy reset` for open network access")
 			}
-			// set replaces the whole policy: a proxy alone would also drop the
-			// sandbox's current default deny and allow lists, opening its egress.
-			if (changed(outboundProxyFlag) || changed(outboundProxySecretFlag)) &&
+			// Only transparent TCP implies default deny without a domain list.
+			if !*transparentTCP && (changed(outboundProxyFlag) || changed(outboundProxySecretFlag)) &&
 				!changed("allow-domain") && !changed("allow-cidr") && !changed("block-all") {
 				return cerr.Usage("--outbound-proxy needs --allow-domain, --allow-cidr or --block-all: set replaces the whole policy").
 					WithHint("repeat the rules to keep, or pass --block-all=false for open egress through the proxy")
@@ -454,15 +456,17 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 			if changed("allow-domain") && changed("block-all") && !blockAll {
 				return cerr.Usage("--allow-domain implies --block-all; --block-all=false is rejected (NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL)")
 			}
-			if changed("allow-cidr") && !blockAll && !changed("allow-domain") {
-				return cerr.Usage("--allow-cidr restricts egress only with --block-all or --allow-domain; without them the policy is open")
-			}
-			var allowed any
-			if changed("allow-domain") {
-				allowed = allowDomains
-			}
-			if err := checkPassthroughDomains(passthrough, allowed); err != nil {
-				return err
+			if !*transparentTCP {
+				if changed("allow-cidr") && !blockAll && !changed("allow-domain") {
+					return cerr.Usage("--allow-cidr restricts egress only with --block-all or --allow-domain; without them the policy is open")
+				}
+				var allowed any
+				if changed("allow-domain") {
+					allowed = allowDomains
+				}
+				if err := checkPassthroughDomains(passthrough, allowed); err != nil {
+					return err
+				}
 			}
 			proxy, err := outboundProxySettings(cmd, proxyURL, proxySecret)
 			if err != nil {
@@ -480,6 +484,11 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 			}
 			if changed("block-all") {
 				body.BlockAll = &blockAll
+			}
+			if *transparentTCP {
+				if err := checkTransparentTCPRules(&body); err != nil {
+					return err
+				}
 			}
 			a := FromContext(cmd.Context())
 			resolved, err := resolveSandboxArg(cmd.Context(), a, args[0])
@@ -502,6 +511,7 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 	cmd.Flags().StringArrayVar(&passthrough, passthroughDomainFlag, nil, passthroughDomainUsage(""))
 	cmd.Flags().BoolVar(&blockAll, "block-all", false, "deny all egress not explicitly allowed")
 	addOutboundProxyFlags(cmd.Flags(), &proxyURL, &proxySecret, "")
+	transparentTCP = addTransparentTCPFlag(cmd.Flags())
 	addIfMatchFlag(cmd, &ifMatch, "policy")
 	return cmd
 }

@@ -540,18 +540,32 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   carry data out in the names it looks up. When lookups must be contained, set
   `allowDomains` — `allowDomains: []` resolves no tenant name (a domain list,
   even an empty one, also denies TCP 80/443 to `allowCidrs` unless the name is
-  listed); `blockAll: true` with no allow list refuses every lookup except
-  platform-reserved names. `outboundProxy: { url, credentialsSecret }`
+  listed). Without transparent TCP, `blockAll: true` with no allow list
+  refuses every lookup except platform-reserved names.
+  `outboundProxy: { url, credentialsSecret }`
   (`OutboundProxyInput`) sends the sandbox's web egress through an HTTP or
   HTTPS forward proxy on create and on `updateNetworkPolicy`;
   `credentialsSecret` names a project secret holding `username:password`
   (sent to the proxy, never into the sandbox) and needs an `https` URL, which
   the SDK checks before sending; an empty one means no credentials. The
   secret's `allowedDomains` must include the proxy host (`['*']` for an IP
-  address host), or the API refuses it. An update replaces the whole policy:
-  one with only `outboundProxy` drops `blockAll` and the allow lists, opening
-  egress through the proxy, and one without `outboundProxy` (or with `null`)
-  removes the proxy. The policy reads it back as `outboundProxy`
+  address host), or the API refuses it.
+  On macOS, `outboundProxy: { url, transparentTcp: true }` sends all outbound
+  TCP through the proxy, including SSH and database connections. DNS lookups
+  return stand-in addresses; the proxy resolves the names. Other traffic,
+  including UDP, is blocked. Port 80 accepts only HTTP and port 443 only TLS
+  with a server name, so SSH on port 443 closes. Enabling transparent TCP
+  ends open connections. Omit `blockAll` (it defaults to `true` in this mode)
+  or set it to `true`, and omit `allowDomains`, `allowCidrs` and
+  `passthroughDomains`. Use an existing reservation on a supported Mac, not
+  `'new'` or auto-reserve, and no volumes. These limits also apply to copies
+  of disks that received stand-in addresses, even after opting out.
+  An update replaces the whole policy. Sending only a web proxy drops
+  `blockAll` and any allow lists. Omitting `transparentTcp` turns it off
+  even if you keep the web proxy. **Keep `blockAll: true` when opting
+  out** or traffic such as SSH can go directly to its destination. Omitting
+  `outboundProxy` (or setting it to `null`) removes the proxy.
+  The policy reads it back as `outboundProxy`
   (`OutboundProxy`, with the normalized URL; absent when egress is not
   proxied). The proxy works on Linux and macOS where support is enabled. If
   removal on macOS throws `ConflictError` with code

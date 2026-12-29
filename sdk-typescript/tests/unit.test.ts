@@ -9557,6 +9557,7 @@ describe('typed error mapping', () => {
     expect(overBudget.statusCode).toBe(402)
     expect(overBudget.code).toBe('PROJECT_BUDGET_EXCEEDED')
     expect(createDaytonaError('disabled', 501, 'BILLING_DISABLED', 'DAYTONA_API')).toBeInstanceOf(BillingDisabledError)
+    expect(createDaytonaError('unpaid', 409, 'UNPAID_INVOICES', 'DAYTONA_API')).toBeInstanceOf(publicSdk.UnpaidInvoicesError)
     expect(createDaytonaError('not running', 409, 'SANDBOX_NOT_RUNNING', 'DAYTONA_PROXY')).toBeInstanceOf(SandboxNotRunningError)
     const wrongSource = createDaytonaError('missing', 404, 'PROCESS_NOT_FOUND', 'DAYTONA_API')
     expect(wrongSource).toBeInstanceOf(NotFoundError)

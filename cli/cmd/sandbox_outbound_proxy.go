@@ -17,6 +17,7 @@ import (
 const (
 	outboundProxyFlag       = "outbound-proxy"
 	outboundProxySecretFlag = "outbound-proxy-credentials-secret"
+	transparentTCPFlag      = "outbound-proxy-transparent-tcp"
 )
 
 func addOutboundProxyFlags(f *pflag.FlagSet, proxyURL, secret *string, prefix string) {
@@ -24,12 +25,16 @@ func addOutboundProxyFlags(f *pflag.FlagSet, proxyURL, secret *string, prefix st
 	f.StringVar(secret, outboundProxySecretFlag, "", prefix+"project secret holding the proxy's username:password (needs an https --outbound-proxy)")
 }
 
-// outboundProxySettings checks the outbound-proxy flags: a credentials secret
-// needs --outbound-proxy, and the API sends credentials to the proxy only over
-// https. Everything else about the URL is left to the API.
+func addTransparentTCPFlag(f *pflag.FlagSet) *bool {
+	return f.Bool(transparentTCPFlag, false, "send all TCP through --outbound-proxy and block other traffic, including UDP (macOS only; requires a supported reserved Mac, no volumes or allow lists; implies --block-all)")
+}
+
 func outboundProxySettings(cmd *cobra.Command, proxyURL, secret string) (*gen.OutboundProxySettings, error) {
 	changed := cmd.Flags().Changed
 	if !changed(outboundProxyFlag) {
+		if changed(transparentTCPFlag) {
+			return nil, cerr.Usage("--%s needs --%s", transparentTCPFlag, outboundProxyFlag)
+		}
 		if changed(outboundProxySecretFlag) {
 			return nil, cerr.Usage("--%s needs --%s", outboundProxySecretFlag, outboundProxyFlag)
 		}
@@ -39,6 +44,11 @@ func outboundProxySettings(cmd *cobra.Command, proxyURL, secret string) (*gen.Ou
 		return nil, cerr.Usage("--%s must not be blank", outboundProxyFlag).WithHint("pass the proxy URL, e.g. https://proxy.example.com:8443")
 	}
 	settings := &gen.OutboundProxySettings{Url: proxyURL}
+	if changed(transparentTCPFlag) {
+		if enabled, _ := cmd.Flags().GetBool(transparentTCPFlag); enabled {
+			settings.TransparentTcp = &enabled
+		}
+	}
 	if changed(outboundProxySecretFlag) {
 		if strings.TrimSpace(secret) == "" {
 			return nil, cerr.Usage("--%s must not be blank", outboundProxySecretFlag).WithHint("pass a project secret name")
@@ -62,6 +72,24 @@ func setOutboundProxy(cmd *cobra.Command, policy input.Body, proxyURL, secret st
 	if settings.CredentialsSecret != nil {
 		proxy["credentials_secret"] = *settings.CredentialsSecret
 	}
+	if settings.TransparentTcp != nil {
+		proxy["transparent_tcp"] = *settings.TransparentTcp
+	}
 	policy.Set("outbound_proxy", proxy)
+	return nil
+}
+
+func usesTransparentTCP(policy *gen.SetSandboxNetworkPolicyRequest) bool {
+	return policy != nil && policy.OutboundProxy != nil && policy.OutboundProxy.TransparentTcp != nil && *policy.OutboundProxy.TransparentTcp
+}
+
+func checkTransparentTCPRules(policy *gen.SetSandboxNetworkPolicyRequest) error {
+	if policy.BlockAll != nil && !*policy.BlockAll {
+		return cerr.Usage("--%s (transparent_tcp) implies --block-all; remove --block-all=false", transparentTCPFlag)
+	}
+	if policy.AllowDomains != nil || (policy.AllowCidrs != nil && len(*policy.AllowCidrs) > 0) ||
+		(policy.PassthroughDomains != nil && len(*policy.PassthroughDomains) > 0) {
+		return cerr.Usage("--%s (transparent_tcp) cannot be combined with --allow-domain, --allow-cidr or --passthrough-domain", transparentTCPFlag)
+	}
 	return nil
 }

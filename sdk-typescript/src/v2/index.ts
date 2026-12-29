@@ -115,6 +115,7 @@ export {
   PlanRequiresSalesError,
   PlanUnchangedError,
   UnknownPlanError,
+  UnpaidInvoicesError,
   BucketCreateFailedError,
   BucketDeleteFailedError,
   BucketNotEmptyError,

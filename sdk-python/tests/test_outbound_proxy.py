@@ -10,6 +10,7 @@ from _handles import lazy_sandbox
 from network_policy_test_server import FakeApi, PlannedResponse, json_body
 from test_core import _sandbox_detail_payload
 
+import daytona
 from daytona.v2 import BadRequestError, ConflictError, OutboundProxy, ServiceUnavailableError
 from daytona.v2._sync import Daytona
 from daytona.v2.daytona import AsyncDaytona
@@ -78,6 +79,96 @@ async def test_create_sends_outbound_proxy_and_leaves_the_body_unchanged_without
     assert b"outbound_proxy" not in posts[1].body
     assert json_body(posts[1])["network_policy"] == {"allow_domains": ["pypi.org"]}
     assert json_body(posts[2])["network_policy"] == {"outbound_proxy": {"url": "http://proxy.example.com"}}
+
+
+async def test_macos_transparent_tcp_create_and_update(monkeypatch: pytest.MonkeyPatch) -> None:
+    url = "https://proxy.example.com:443"
+    proxy = {"url": url, "transparent_tcp": True}
+    desired = {"version": 8, "block_all": True, "allow_cidrs": [], "outbound_proxy": proxy}
+    with FakeApi(
+        [
+            PlannedResponse(200, {"id": "sbx", "status": "pending"}),
+            _policy_response(desired),
+            PlannedResponse(
+                200,
+                {
+                    "desired": desired,
+                    "desired_revision": 2,
+                    "applied": {**desired, "version": 3, "outbound_proxy": {"url": url}},
+                    "applied_revision": 1,
+                },
+                headers={"ETag": '"np-2"'},
+            ),
+        ]
+    ) as api:
+        monkeypatch.delenv("DAYTONA_API_URL", raising=False)
+        monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
+        async with daytona.AsyncDaytona(daytona.DaytonaConfig(api_key="key")) as root:
+            sandbox = await root.v2.create_macos(
+                "base-macos",
+                network_policy={"outbound_proxy": {"url": url, "transparent_tcp": True}},
+                wait_seconds=0,
+            )
+            updated = await sandbox.update_network_policy(
+                network_policy={"block_all": True, "outbound_proxy": {"url": url, "transparent_tcp": True}},
+                if_match='"np-1"',
+            )
+
+            current = await sandbox.get_network_policy()
+
+    create, update, _ = api.requests
+    assert json_body(create)["network_policy"] == {"outbound_proxy": proxy}
+    assert json_body(update) == {"block_all": True, "outbound_proxy": proxy}
+    assert updated.desired is not None
+    assert updated.desired.version == 8
+    assert updated.desired.outbound_proxy == OutboundProxy(url=url, transparent_tcp=True)
+    assert current.desired == updated.desired
+    assert current.applied is not None and current.applied.version == 3
+    assert current.applied.outbound_proxy == OutboundProxy(url=url)
+
+
+def test_sync_macos_transparent_tcp_read_and_opt_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    url = "https://proxy.example.com:443"
+    proxy = {"url": url, "transparent_tcp": True}
+    policy = {"version": 8, "block_all": True, "allow_cidrs": [], "outbound_proxy": proxy}
+    with FakeApi(
+        [
+            PlannedResponse(200, {"id": "sbx", "status": "pending"}),
+            PlannedResponse(
+                200,
+                {"desired": policy, "desired_revision": 1, "applied": policy, "applied_revision": 1},
+                headers={"ETag": '"np-1"'},
+            ),
+            _policy_response({**policy, "version": 3, "outbound_proxy": {"url": url}}),
+        ]
+    ) as api:
+        monkeypatch.delenv("DAYTONA_API_URL", raising=False)
+        monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
+        with daytona.Daytona(daytona.DaytonaConfig(api_key="key")) as root:
+            sandbox = root.v2.create_macos(
+                "base-macos",
+                network_policy={"outbound_proxy": {"url": url, "transparent_tcp": True}},
+                wait_seconds=0,
+            )
+            current = sandbox.get_network_policy()
+            assert current.applied is not None and current.applied.outbound_proxy is not None
+            assert current.applied.outbound_proxy.transparent_tcp is True
+            assert current.applied.version == 8
+            assert current.desired is not None
+            updated = sandbox.update_network_policy(
+                network_policy={
+                    "block_all": current.desired.block_all,
+                    "outbound_proxy": {"url": url, "transparent_tcp": False},
+                },
+                if_match=current.etag,
+            )
+
+    create, _, update = api.requests
+    assert json_body(create)["network_policy"] == {"outbound_proxy": proxy}
+    assert json_body(update) == {"block_all": True, "outbound_proxy": {"url": url}}
+    assert updated.desired is not None and updated.desired.outbound_proxy is not None
+    assert updated.desired.outbound_proxy.transparent_tcp is False
+    assert updated.desired.version == 3
 
 
 async def test_update_sends_outbound_proxy_and_an_explicit_null() -> None:
@@ -179,6 +270,17 @@ async def test_a_refused_outbound_proxy_sends_no_request() -> None:
                     },
                     if_match='"np-1"',
                 )
+            for invalid in (0, "true", None):
+                with pytest.raises(BadRequestError, match="outbound_proxy.transparent_tcp must be a boolean"):
+                    await client.create_macos(
+                        "base-macos",
+                        network_policy={
+                            "outbound_proxy": {
+                                "url": "https://p.example",
+                                "transparent_tcp": invalid,  # type: ignore[typeddict-item]
+                            }
+                        },
+                    )
             with pytest.raises(BadRequestError, match="outbound_proxy.url must be a string"):
                 await client.create(
                     "python:3.12",
@@ -219,6 +321,10 @@ def test_outbound_proxy_left_to_the_api(proxy: dict[str, object]) -> None:
             {"url": "http://p.example:80", "credentials_secret": None},
             OutboundProxy(url="http://p.example:80"),
         ),
+        (
+            {"url": "http://p.example:80", "transparent_tcp": None},
+            OutboundProxy(url="http://p.example:80"),
+        ),
     ],
 )
 async def test_a_null_optional_field_reads_as_absent(outbound_proxy: object, expected: object) -> None:
@@ -241,6 +347,14 @@ async def test_a_null_optional_field_reads_as_absent(outbound_proxy: object, exp
         (
             {"url": "http://p.example:80", "credentials_secret": 7},
             "desired.outbound_proxy.credentials_secret",
+        ),
+        (
+            {"url": "http://p.example:80", "transparent_tcp": "false"},
+            "desired.outbound_proxy.transparent_tcp must be a boolean",
+        ),
+        (
+            {"url": "http://p.example:80", "transparent_tcp": 1},
+            "desired.outbound_proxy.transparent_tcp must be a boolean",
         ),
     ],
 )

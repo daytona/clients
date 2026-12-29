@@ -25,6 +25,7 @@ def test_billing_error_names_are_v2_exports() -> None:
         "PlanRequiresSalesError",
         "PlanUnchangedError",
         "UnknownPlanError",
+        "UnpaidInvoicesError",
     }
 
     assert expected <= set(v2.__all__)

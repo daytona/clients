@@ -135,6 +135,7 @@ const (
 	TOOMANYREQUESTS                       ApiErrorCode = "TOO_MANY_REQUESTS"
 	UNAUTHORIZED                          ApiErrorCode = "UNAUTHORIZED"
 	UNKNOWNPLAN                           ApiErrorCode = "UNKNOWN_PLAN"
+	UNPAIDINVOICES                        ApiErrorCode = "UNPAID_INVOICES"
 	UNPROCESSABLEENTITY                   ApiErrorCode = "UNPROCESSABLE_ENTITY"
 	UNSUPPORTEDMEDIATYPE                  ApiErrorCode = "UNSUPPORTED_MEDIA_TYPE"
 	UNSUPPORTEDVOLUMETYPE                 ApiErrorCode = "UNSUPPORTED_VOLUME_TYPE"
@@ -398,6 +399,8 @@ func (e ApiErrorCode) Valid() bool {
 	case UNAUTHORIZED:
 		return true
 	case UNKNOWNPLAN:
+		return true
+	case UNPAIDINVOICES:
 		return true
 	case UNPROCESSABLEENTITY:
 		return true
@@ -3386,7 +3389,9 @@ type CreateGpuSandboxRequest struct {
 	// GpuType The GPU type to run on, or several in order of preference. Absent means
 	// any type the platform offers by default. An unknown type is a 400 that
 	// lists the valid ones. `gb10` takes a whole DGX Spark (one container
-	// with its one GPU) and cannot be listed with other types.
+	// with its one GPU) and cannot be listed with other types. Once it runs,
+	// the sandbox reports the machine's measured cores, memory and disk as its
+	// size; a value not measured stays the size it was created with.
 	GpuType *GpuTypeSelector `json:"gpu_type,omitempty"`
 
 	// IdempotencyKey Key used to replay the same create operation safely.
@@ -3639,7 +3644,7 @@ type CreateMacosSandboxRequest struct {
 	// default region, then the organization's, then `earth`.
 	RegionId *string `json:"region_id,omitempty"`
 
-	// Reservation Pass a reservation ID to use only that Mac. Pass `"new"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. An accepted create can wait for space until `create_timeout_seconds`.
+	// Reservation Pass a reservation ID to use only that Mac. Pass `"new"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. A sandbox with `outbound_proxy.transparent_tcp` or an image that used it requires an existing reservation. It cannot use `"new"` or auto-reserve. An accepted create can wait for space until `create_timeout_seconds`.
 	Reservation *string `json:"reservation,omitempty"`
 
 	// Secrets Project secrets to attach. Each is a secret name, injected under an
@@ -5738,7 +5743,9 @@ type NetworkPolicyRules struct {
 
 	// Version Policy format version: `4` when `outbound_proxy.identity` is true, `3`
 	// when `outbound_proxy` is set otherwise, else `2`; `3` more (`7`, `6`
-	// or `5`) when `passthrough_domains` is not empty.
+	// or `5`) when `passthrough_domains` is not empty. `8` with
+	// `outbound_proxy.transparent_tcp`, `9` with it and
+	// `outbound_proxy.identity`.
 	Version int32 `json:"version"`
 }
 
@@ -6317,6 +6324,10 @@ type OutboundProxy struct {
 	// when it does not.
 	Identity *bool `json:"identity,omitempty"`
 
+	// TransparentTcp Whether every outbound TCP connection goes through the proxy; omitted
+	// when only web traffic does.
+	TransparentTcp *bool `json:"transparent_tcp,omitempty"`
+
 	// Url The proxy URL in normalized form: `<scheme>://<host>:<port>`, with the
 	// host lowercased, an IPv6 address in brackets, and the scheme's default
 	// port filled in.
@@ -6340,6 +6351,28 @@ type OutboundProxySettings struct {
 	// the project's secrets, except when a policy update keeps `identity`
 	// and the `url` the current policy already has. Defaults to `false`.
 	Identity *bool `json:"identity,omitempty"`
+
+	// TransparentTcp Sends every outbound TCP connection of the sandbox through the proxy,
+	// not only HTTP and HTTPS, so SSH, Git over SSH and database clients
+	// work without a proxy setting. macOS sandboxes only. Defaults to
+	// `false`. The proxy receives `CONNECT` with the hostname and port the
+	// client asked for. Everything the proxy can't carry is blocked,
+	// including UDP. DNS lookups in the sandbox return stand-in addresses,
+	// and the proxy resolves the real ones. `block_all` may be omitted;
+	// `false`, `allow_domains` and a non-empty `allow_cidrs` or
+	// `passthrough_domains` are rejected.
+	// Turning it on in a running sandbox ends its open connections.
+	// Ports 80 and 443 carry only HTTP and TLS with a server name, respectively.
+	// SSH on port 443 closes. The sandbox needs a reserved Mac that supports
+	// transparent TCP and cannot have volumes. These limits also apply to
+	// copies of disks that have received stand-in addresses, even after
+	// opting out. To turn the option off and still block direct connections,
+	// keep `block_all: true` in the replacement policy. Omitting both opens
+	// direct access.
+	// With `identity`, every connection closes if only the sandbox's
+	// `ca_certificates` verify the proxy's certificate, because such a proxy
+	// never gets the identity token.
+	TransparentTcp *bool `json:"transparent_tcp,omitempty"`
 
 	// Url The proxy URL: `http://` or `https://`, a host, and an optional port
 	// (default 80 for `http`, 443 for `https`). It must not contain
@@ -8542,14 +8575,17 @@ type SetSandboxNetworkPolicyRequest struct {
 
 	// BlockAll Default-deny toggle. With a non-null `allow_domains`, omitted or null
 	// normalizes to `true`, and an explicit `false` is rejected with
-	// `400 NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`. With `allow_domains`
-	// null, omitted or null normalizes to `false`.
+	// `400 NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`. With
+	// `outbound_proxy.transparent_tcp`, omitted or null normalizes to `true`
+	// too, and an explicit `false` is rejected with `400 BAD_REQUEST`.
+	// Otherwise, omitted or null normalizes to `false`.
 	BlockAll *bool `json:"block_all,omitempty"`
 
 	// OutboundProxy Sends the sandbox's web egress through this HTTP or HTTPS forward
 	// proxy. Omitted or null means egress is not proxied. Combines with every
 	// other rule in the policy; destinations inside `allow_cidrs` are still
-	// reached directly.
+	// reached directly. With `transparent_tcp` it can't be combined with
+	// `allow_domains`, `allow_cidrs` or `passthrough_domains`.
 	OutboundProxy *OutboundProxySettings `json:"outbound_proxy,omitempty"`
 
 	// PassthroughDomains Domain entries from `allow_domains` whose TCP 443 connections are

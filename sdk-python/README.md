@@ -662,10 +662,23 @@ one image's id and another image's name is ambiguous: `list_builds` and
   (sent to the proxy, never into the sandbox) and needs an `https` URL, which
   the SDK checks before sending; an empty one means no credentials. The
   secret's `allowed_domains` must include the proxy host (`["*"]` for an IP
-  address host), or the API refuses it. An update replaces the whole policy:
-  one with only `outbound_proxy` drops `block_all` and the allow lists, opening
-  egress through the proxy, and one without `outbound_proxy` (or with `None`)
-  removes the proxy. The policy reads it back as
+  address host), or the API refuses it.
+
+  On macOS, use `network_policy={"outbound_proxy": {"url": "https://proxy.example.com", "transparent_tcp": True}}`
+  on `create_macos` or `update_network_policy` to send all outbound TCP through
+  the proxy, including SSH and database connections. Other traffic, including
+  UDP, is blocked. DNS returns stand-in addresses; the proxy resolves the real
+  addresses. Port 80 is for HTTP and port 443 requires TLS with a server name,
+  so SSH on 443 closes. Enabling this mode ends open connections. Omit the
+  allow lists and `passthrough_domains`, and omit `block_all` or set it to
+  `True`. You need a reserved Mac that supports transparent TCP and cannot
+  attach volumes. These limits also apply to copies of disks that received
+  stand-in addresses, even after opting out.
+
+  **An update replaces the whole policy.** Omitting `transparent_tcp` turns
+  it off, even if you keep the proxy. Keep `block_all=True` to continue
+  blocking direct connections; omitting both opens direct access. Omitting
+  `outbound_proxy` (or passing `None`) removes the proxy. The policy reads it back as
   `outbound_proxy` (`OutboundProxy`, with the normalized URL; `None` when
   egress is not proxied). The proxy works on Linux and macOS where support is
   enabled. If removal on macOS raises `ConflictError` with code
