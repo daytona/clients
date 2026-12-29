@@ -25,7 +25,7 @@ import type { HttpTransportConfig } from './http.js'
 import type * as api from './gen/api-types.js'
 import type { BuildImageOptions, ImageBuild, ListImageBuildsOptions, ListResult } from './types.js'
 import { ImageBuildFailedError, ImageBuildTimeoutError, RequestTimeoutError } from './errors/DaytonaError.js'
-import { MAX_TIMER_DELAY_MS, assertKnownOptions, badRequest, optionalSeconds, optionKeys, snapshotOptions, waitDeadline } from './options.js'
+import { MAX_TIMER_DELAY_MS, badRequest, optionalSeconds, optionKeys, snapshotOptions, waitDeadline } from './options.js'
 import { getArtifact } from './artifactOptions.js'
 import { ReadRetry } from './readRetry.js'
 import { retrySandboxTransition } from './sandboxTransitionRetry.js'
@@ -310,7 +310,7 @@ export class ImagesService {
 
   /** Import a registry image and wait until ready by default. Omitted or zero timeoutSeconds, or one above about 24.8 days, is unbounded. */
   public async pull(ref: string, options: ImagePullOptions = {}): Promise<Image> {
-    assertKnownOptions('ImagePullOptions', options, IMAGE_PULL_OPTION_KEYS)
+    options = snapshotOptions('ImagePullOptions', options, IMAGE_PULL_OPTION_KEYS) ?? {}
     const wait: unknown = options.wait
     if (wait !== undefined && typeof wait !== 'boolean') throw badRequest('wait must be a boolean')
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds)

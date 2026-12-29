@@ -169,6 +169,18 @@ describe('a build whose options change after the call', () => {
     expect(sent.map(({ body }) => body.region_id)).toEqual(['eu', 'eu'])
     expect(sent[1]?.body.name).toBe('first')
   })
+
+  it.each(Object.keys(builds))('keeps options that are getters of a class for %s', async (context) => {
+    class Options {
+      get name(): string { return 'first' }
+      get cpuArch(): 'arm64' { return 'arm64' }
+      get builderSandbox(): { region: string } { return { region: 'eu' } }
+    }
+    const { images, sent } = buildApi()
+    await builds[context]!(images, new Options())
+    expect(sent.map(({ body }) => body.region_id)).toEqual(['eu', 'eu'])
+    expect(sent[1]?.body).toMatchObject({ name: 'first', cpu_arch: 'arm64' })
+  })
 })
 
 it.each([
