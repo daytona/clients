@@ -87,7 +87,7 @@ from .image import ImageBuilder
 from .types import (
     IMAGE_REGION_DEPRECATION,
     BucketOptions,
-    BuilderSandbox,
+    BuilderSandboxOptions,
     CpuArch,
     CreateReservationRenewalRequest,
     CreateReservationRequest,
@@ -199,7 +199,7 @@ class AsyncImagesService:
         name: Optional[str] = None,
         idle_expiry_seconds: Optional[int] = None,
         region: Optional[str] = None,
-        builder_sandbox: Optional[BuilderSandbox] = None,
+        builder_sandbox: Optional[BuilderSandboxOptions] = None,
         cpu_arch: Optional[CpuArch] = None,
         create_timeout_seconds: Optional[int] = None,
     ) -> Image:
@@ -218,7 +218,7 @@ class AsyncImagesService:
         exists for different content or import options raises
         :class:`ImageNameTakenError` and changes nothing; an identical named
         import returns the existing image (a failed one is imported again).
-        ``builder_sandbox=BuilderSandbox(region=...)`` chooses the region the
+        ``builder_sandbox={"region": "<region>"}`` chooses the region the
         build runs in. It follows create's rule: omitted, blank or ``local``
         (any case, any surrounding whitespace) uses the project's default
         region, and any other value must be printable ASCII with no leading or
@@ -266,6 +266,8 @@ class AsyncImagesService:
             builder_sandbox=builder_sandbox,
             cpu_arch=cpu_arch,
         )
+        # Read once: the caller may change the dict while the files are archived.
+        selected_region = builder_region(region, builder_sandbox)
         _add_create_timeout(body, create_timeout_seconds)
         _warn_image_region(region)
         if resolved_builder._local_sources:
@@ -276,7 +278,7 @@ class AsyncImagesService:
                     context,
                     name=name,
                     idle_expiry_seconds=idle_expiry_seconds,
-                    builder_sandbox=BuilderSandbox(region=builder_region(region, builder_sandbox)),
+                    builder_sandbox={"region": selected_region},
                     cpu_arch=cpu_arch,
                     create_timeout_seconds=create_timeout_seconds,
                 )
@@ -310,7 +312,7 @@ class AsyncImagesService:
         name: Optional[str] = None,
         idle_expiry_seconds: Optional[int] = None,
         region: Optional[str] = None,
-        builder_sandbox: Optional[BuilderSandbox] = None,
+        builder_sandbox: Optional[BuilderSandboxOptions] = None,
         cpu_arch: Optional[CpuArch] = None,
         timeout: Optional[float] = None,
         create_timeout_seconds: Optional[int] = None,
@@ -325,8 +327,10 @@ class AsyncImagesService:
         is uploaded straight to storage in parts and verified by the API
         before the build starts; an identical archive the project already
         uploaded is reused without uploading it again. The other arguments
-        are those of :meth:`build`. ``name`` and ``idle_expiry_seconds``
-        cannot be combined: idle expiry applies only to anonymous images.
+        are those of :meth:`build` (such as
+        ``builder_sandbox={"region": "<region>"}``). ``name`` and
+        ``idle_expiry_seconds`` cannot be combined: idle expiry applies only to
+        anonymous images.
         ``timeout`` bounds the build request that follows the upload, in
         seconds, replacing the client's request timeout for it; ``0``, or a
         value above about 24.8 days, is no limit. The upload keeps its own
@@ -345,6 +349,8 @@ class AsyncImagesService:
             builder_sandbox=builder_sandbox,
             cpu_arch=cpu_arch,
         )
+        # Read once: the caller may change the dict while the context is archived.
+        selected_region = builder_region(region, builder_sandbox)
         _add_create_timeout(body, create_timeout_seconds)
         _warn_image_region(region)
         # The API refuses the pair only at the build.
@@ -363,7 +369,7 @@ class AsyncImagesService:
                 self._transport,
                 archive,
                 dockerfile=dockerfile,
-                region=builder_region(region, builder_sandbox),
+                region=selected_region,
             )
         # The build must name the region the upload was verified in.
         body["context_upload_id"] = upload_id
@@ -388,7 +394,7 @@ class AsyncImagesService:
         name: Optional[str] = None,
         idle_expiry_seconds: Optional[int] = None,
         region: Optional[str] = None,
-        builder_sandbox: Optional[BuilderSandbox] = None,
+        builder_sandbox: Optional[BuilderSandboxOptions] = None,
         cpu_arch: Optional[CpuArch] = None,
         wait: bool = True,
         timeout: Optional[float] = None,
@@ -396,7 +402,8 @@ class AsyncImagesService:
     ) -> Image:
         """Import a registry image, waiting until ready unless ``wait=False``.
 
-        Takes the same image options as :meth:`build`, ``create_timeout_seconds``
+        Takes the same image options as :meth:`build` (such as
+        ``builder_sandbox={"region": "<region>"}``), ``create_timeout_seconds``
         included (the import's wait for a builder, sent only when passed). ``timeout`` is the
         total pull budget in seconds (submission and readiness); omitted,
         zero or a value above about 24.8 days waits without a deadline. The submission is also bounded by the

@@ -43,17 +43,17 @@ def test_a_dockerfile_image_gets_the_build_context_form_as_in_typescript() -> No
     assert [(s["id"], s["v2"], s["category"]) for s in found] == [
         (
             "client.snapshot.create",
-            "client.v2.images.build_from_context(context, dockerfile=dockerfile, name=name, builder_sandbox=BuilderSandbox(region=region))",
+            'client.v2.images.build_from_context(context, dockerfile=dockerfile, name=name, builder_sandbox={"region": region})',
             "differs",
         ),
         (
             "client.create",
-            "client.v2.images.build_from_context(context, dockerfile=dockerfile, builder_sandbox=BuilderSandbox(region=region))",
+            'client.v2.images.build_from_context(context, dockerfile=dockerfile, builder_sandbox={"region": region})',
             "differs",
         ),
         (
             "client.snapshot.create",
-            "client.v2.images.build_from_context(context, dockerfile=dockerfile, name=name, builder_sandbox=BuilderSandbox(region=region))",
+            'client.v2.images.build_from_context(context, dockerfile=dockerfile, name=name, builder_sandbox={"region": region})',
             "differs",
         ),
     ]
