@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from typing import Optional, Set
@@ -35,9 +35,10 @@ class KillProcessesRequest(BaseModel):
     """
     `POST /processes:kill` request body.
     """ # noqa: E501
-    tag: StrictStr = Field(description="The tag whose processes to kill: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`).")
-    timeout_ms: Optional[Annotated[int, Field(le=60000, strict=True, ge=1)]] = Field(default=None, description="How long to wait for every killed process to exit, in milliseconds. 1-60000; default 10000.", alias="timeoutMs")
-    __properties: ClassVar[List[str]] = ["tag", "timeoutMs"]
+    all: Optional[StrictBool] = Field(default=None, description="Linux only (macOS and Windows answer `400 UNSUPPORTED_OPERATION`): `true` kills every process in the sandbox except the ones the platform keeps it running with: the image entrypoint and everything it started outside containers, the Docker Engine the daemon started (`dockerd` itself), and the daemon's own helpers. Tagged and untagged processes, PTYs, shell sessions, language kernels, the commands of SSH sessions and every container of the local Docker Engine (`/var/run/docker.sock`) are killed. Not reached: a process guest root moved to a cgroup of its own, and containers of another container engine (rootless Docker, Podman, an engine on another socket) that run outside the processes the daemon started. Exactly one of `tag` and `all: true` is required.")
+    tag: Optional[StrictStr] = Field(default=None, description="The tag whose processes to kill: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`). Exactly one of `tag` and `all: true` is required.")
+    timeout_ms: Optional[Annotated[int, Field(le=60000, strict=True, ge=1)]] = Field(default=None, description="How long to wait for every killed process to exit, in milliseconds. 1-60000; default 10000. With `all: true` and a Docker container to kill, the call waits one more second after the last container it saw running, so a value under 1000 then ends in `PROCESS_KILL_INCOMPLETE`.", alias="timeoutMs")
+    __properties: ClassVar[List[str]] = ["all", "tag", "timeoutMs"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -97,7 +98,8 @@ class KillProcessesRequest(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
-            "tag": obj.get("tag"),
+            **({"all": obj["all"]} if "all" in obj else {}),
+            **({"tag": obj["tag"]} if "tag" in obj else {}),
             **({"timeoutMs": obj["timeoutMs"]} if "timeoutMs" in obj else {})
         })
         return _obj

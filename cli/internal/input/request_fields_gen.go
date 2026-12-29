@@ -70,6 +70,7 @@ var requestFields = map[string]*Fields{
 			"outbound_proxy": &Fields{Object: map[string]*Fields{
 				"credentials_secret": nil,
 				"identity":           nil,
+				"transparent_tcp":    nil,
 				"url":                nil,
 			}},
 			"passthrough_domains": &Fields{IsList: true, List: nil},
@@ -174,6 +175,7 @@ var requestFields = map[string]*Fields{
 			"outbound_proxy": &Fields{Object: map[string]*Fields{
 				"credentials_secret": nil,
 				"identity":           nil,
+				"transparent_tcp":    nil,
 				"url":                nil,
 			}},
 			"passthrough_domains": &Fields{IsList: true, List: nil},
@@ -312,6 +314,7 @@ var requestFields = map[string]*Fields{
 			"outbound_proxy": &Fields{Object: map[string]*Fields{
 				"credentials_secret": nil,
 				"identity":           nil,
+				"transparent_tcp":    nil,
 				"url":                nil,
 			}},
 			"passthrough_domains": &Fields{IsList: true, List: nil},

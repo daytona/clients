@@ -35,11 +35,11 @@ class MacosSettings(BaseModel):
     """
     An organization's macOS settings.
     """ # noqa: E501
-    macos_auto_reserve: StrictBool = Field(description="Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not. On unless an admin turns it off.")
+    macos_auto_reserve: StrictBool = Field(description="Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not. On unless an admin turns it off or Macs are included.")
     macos_auto_reserve_disabled_at: Optional[datetime] = Field(default=None, description="When an admin last turned auto-reserve off; null while it is on.")
     macos_auto_reserve_disabled_by: Optional[StrictStr] = Field(default=None, description="The admin who last turned auto-reserve off; null while it is on, or when no admin was recorded.")
     macos_auto_reserve_max_reservations: StrictInt = Field(description="The most live auto-created reservations the org may hold at once.")
-    macos_reservation_project_binding: StrictBool = Field(description="Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project. Off by default: sandboxes of every project in the organization can run on every reservation.")
+    macos_reservation_project_binding: StrictBool = Field(description="Whether each Mac reservation runs only sandboxes of its own project. A reservation whose project was deleted runs sandboxes of every project. Off by default: sandboxes of every project in the organization can run on every reservation.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["macos_auto_reserve", "macos_auto_reserve_disabled_at", "macos_auto_reserve_disabled_by", "macos_auto_reserve_max_reservations", "macos_reservation_project_binding"]
 

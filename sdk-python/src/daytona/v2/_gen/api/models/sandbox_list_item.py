@@ -26,6 +26,7 @@ from daytona.v2._gen.api.models.desktop_settings import DesktopSettings
 from daytona.v2._gen.api.models.image_reference import ImageReference
 from daytona.v2._gen.api.models.imported_from import ImportedFrom
 from daytona.v2._gen.api.models.lifecycle_policy import LifecyclePolicy
+from daytona.v2._gen.api.models.mac_development import MacDevelopment
 from daytona.v2._gen.api.models.port_assignment import PortAssignment
 from daytona.v2._gen.api.models.sandbox_class import SandboxClass
 from daytona.v2._gen.api.models.sandbox_last_error import SandboxLastError
@@ -71,13 +72,15 @@ class SandboxListItem(BaseModel):
     last_error: Optional[SandboxLastError] = Field(default=None, description="Why the last start, resume or restart this sandbox accepted ended without running it, or null. `QUEUE_TIMEOUT`: it was not placed before `start_timeout_at`. Cleared when the next start, resume or restart is accepted.")
     lifecycle_policy: Optional[LifecyclePolicy] = Field(default=None, description="Automatic timeout and idle-expiry behavior.")
     mac_boot_mode: Optional[StrictStr] = Field(default=None, description="How a macOS sandbox resumed; absent when it has not resumed.")
+    mac_development: Optional[MacDevelopment] = None
     memory_max_mib: Optional[StrictInt] = Field(default=None, description="Maximum memory in MiB.")
     memory_mib: StrictInt = Field(description="Reserved memory in MiB.")
     name: StrictStr = Field(description="The sandbox name.")
     persistent: Optional[StrictBool] = Field(default=None, description="Whether the sandbox keeps its disk across stop and start.")
     port_map: List[PortAssignment] = Field(description="Port assignments reported for the sandbox.")
     region_id: StrictStr = Field(description="The region the sandbox runs in.")
-    reservation_id: Optional[StrictStr] = Field(default=None, description="The Mac reservation that the macOS sandbox runs on, or ran on last. Null before the sandbox first reaches a Mac; absent for other sandbox classes.")
+    requested_region_id: Optional[StrictStr] = Field(default=None, description="The region the sandbox was requested in: the `region_id` its create named or, when the create named none, the default it resolved to (the project's, then the organization's, then `earth`). A restore that names no region requests its snapshot's region. A fork names no region and reports the region its usage is priced at. When this is a broader region such as `earth`, `region_id` names the narrower region inside it that the sandbox runs in. Equal to `region_id` for a sandbox created before Daytona recorded the request. Absent from a search result indexed before the field existed.")
+    reservation_id: Optional[StrictStr] = Field(default=None, description="The Mac reservation that the macOS sandbox runs on, or ran on last. No reservation is reported before the first claim or for included Macs.")
     snapshot: Optional[SnapshotReference] = Field(default=None, description="The snapshot the sandbox was created from; absent when it was created from an image.")
     spot: Optional[StrictBool] = Field(default=None, description="Whether discounted interruptible capacity was requested.")
     spot_evicted_at: Optional[datetime] = Field(default=None, description="When discounted capacity reclaimed the sandbox; absent when it has not been reclaimed.")
@@ -94,7 +97,7 @@ class SandboxListItem(BaseModel):
     version: Optional[StrictInt] = Field(default=None, description="Counter that increases with every change to this sandbox. Compare it with the `version` of a start, resume or restart response to ignore older reads. `0` on a read whose `status` may predate its version: read again.")
     cursor: StrictStr = Field(description="Opaque token that resumes immediately after this sandbox.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["ca_certificate_fingerprints", "class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "last_error", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "start_pending", "start_timeout_at", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "version", "cursor"]
+    __properties: ClassVar[List[str]] = ["ca_certificate_fingerprints", "class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "last_error", "lifecycle_policy", "mac_boot_mode", "mac_development", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "requested_region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "start_pending", "start_timeout_at", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "version", "cursor"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -151,6 +154,9 @@ class SandboxListItem(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of lifecycle_policy
         if self.lifecycle_policy:
             _dict['lifecycle_policy'] = self.lifecycle_policy.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of mac_development
+        if self.mac_development:
+            _dict['mac_development'] = self.mac_development.to_dict()
         # override the default output from pydantic by calling `to_dict()` of each item in port_map (list)
         _items = []
         if self.port_map:
@@ -349,12 +355,14 @@ class SandboxListItem(BaseModel):
             **({"last_error": obj["last_error"]} if "last_error" in obj else {}),
             **({"lifecycle_policy": LifecyclePolicy.from_dict(obj["lifecycle_policy"]) if obj["lifecycle_policy"] is not None else None} if "lifecycle_policy" in obj else {}),
             **({"mac_boot_mode": obj["mac_boot_mode"]} if "mac_boot_mode" in obj else {}),
+            **({"mac_development": MacDevelopment.from_dict(obj["mac_development"]) if obj["mac_development"] is not None else None} if "mac_development" in obj else {}),
             **({"memory_max_mib": obj["memory_max_mib"]} if "memory_max_mib" in obj else {}),
             "memory_mib": obj.get("memory_mib"),
             "name": obj.get("name"),
             **({"persistent": obj["persistent"]} if "persistent" in obj else {}),
             "port_map": [PortAssignment.from_dict(_item) for _item in obj["port_map"]] if obj.get("port_map") is not None else None,
             "region_id": obj.get("region_id"),
+            **({"requested_region_id": obj["requested_region_id"]} if "requested_region_id" in obj else {}),
             **({"reservation_id": obj["reservation_id"]} if "reservation_id" in obj else {}),
             **({"snapshot": SnapshotReference.from_dict(obj["snapshot"]) if obj["snapshot"] is not None else None} if "snapshot" in obj else {}),
             **({"spot": obj["spot"]} if "spot" in obj else {}),

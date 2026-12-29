@@ -36,7 +36,7 @@ class ListQuery(BaseModel):
     `GET /processes` filters.
     """ # noqa: E501
     kind: Optional[Kind] = Field(default=None, description="Filter by process kind.")
-    name: Optional[StrictStr] = Field(default=None, description="Filter by live name alias.")
+    name: Optional[StrictStr] = Field(default=None, description="Filter by the record's exact name, including exited records. Unlike lookup by live name alias in `GET /processes/{id}`, this filter continues to match after the process exits.")
     pid: Optional[StrictInt] = Field(default=None, description="Filter by OS process id.")
     session_id: Optional[StrictStr] = Field(default=None, description="Filter by the session a process ran in (`kind=session` process id or interpreter context id).", alias="sessionId")
     state: Optional[StrictStr] = Field(default=None, description="`running`, `terminal`, or `all` (the default when omitted).")

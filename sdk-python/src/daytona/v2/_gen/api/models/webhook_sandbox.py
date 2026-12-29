@@ -44,9 +44,10 @@ class WebhookSandbox(BaseModel):
     labels: Dict[str, StrictStr] = Field(description="User-defined sandbox labels.")
     name: StrictStr = Field(description="The sandbox name.")
     region_id: StrictStr = Field(description="The region the sandbox runs in.")
+    requested_region_id: Optional[StrictStr] = Field(default=None, description="The region the sandbox was requested in, such as `earth`: the `requested_region_id` the sandbox's own read reports. Equal to `region_id` when the sandbox was requested in the region it runs in. Absent from a message first sent before the field existed (a retry or replay of one).")
     status: SandboxStatus
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["class", "created_at", "error", "id", "labels", "name", "region_id", "status"]
+    __properties: ClassVar[List[str]] = ["class", "created_at", "error", "id", "labels", "name", "region_id", "requested_region_id", "status"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -120,6 +121,7 @@ class WebhookSandbox(BaseModel):
             "labels": obj.get("labels"),
             "name": obj.get("name"),
             "region_id": obj.get("region_id"),
+            **({"requested_region_id": obj["requested_region_id"]} if "requested_region_id" in obj else {}),
             "status": obj.get("status")
         })
         # store additional fields in additional_properties

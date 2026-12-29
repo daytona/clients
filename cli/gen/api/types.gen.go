@@ -135,6 +135,7 @@ const (
 	TOOMANYREQUESTS                       ApiErrorCode = "TOO_MANY_REQUESTS"
 	UNAUTHORIZED                          ApiErrorCode = "UNAUTHORIZED"
 	UNKNOWNPLAN                           ApiErrorCode = "UNKNOWN_PLAN"
+	UNPAIDINVOICES                        ApiErrorCode = "UNPAID_INVOICES"
 	UNPROCESSABLEENTITY                   ApiErrorCode = "UNPROCESSABLE_ENTITY"
 	UNSUPPORTEDMEDIATYPE                  ApiErrorCode = "UNSUPPORTED_MEDIA_TYPE"
 	UNSUPPORTEDVOLUMETYPE                 ApiErrorCode = "UNSUPPORTED_VOLUME_TYPE"
@@ -398,6 +399,8 @@ func (e ApiErrorCode) Valid() bool {
 	case UNAUTHORIZED:
 		return true
 	case UNKNOWNPLAN:
+		return true
+	case UNPAIDINVOICES:
 		return true
 	case UNPROCESSABLEENTITY:
 		return true
@@ -1042,6 +1045,7 @@ const (
 	Gb10       GpuType = "gb10"
 	H100       GpuType = "h100"
 	RtxPro6000 GpuType = "rtx-pro-6000"
+	T4         GpuType = "t4"
 )
 
 // Valid indicates whether the value is a known member of the GpuType enum.
@@ -1052,6 +1056,8 @@ func (e GpuType) Valid() bool {
 	case H100:
 		return true
 	case RtxPro6000:
+		return true
+	case T4:
 		return true
 	default:
 		return false
@@ -1967,6 +1973,48 @@ func (e RegistryKind) Valid() bool {
 	case RegistryKindGcr:
 		return true
 	case RegistryKindGhcr:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReservationEndOutcome.
+const (
+	ReservationEndOutcomeEnded       ReservationEndOutcome = "ended"
+	ReservationEndOutcomeRefused     ReservationEndOutcome = "refused"
+	ReservationEndOutcomeUnconfirmed ReservationEndOutcome = "unconfirmed"
+)
+
+// Valid indicates whether the value is a known member of the ReservationEndOutcome enum.
+func (e ReservationEndOutcome) Valid() bool {
+	switch e {
+	case ReservationEndOutcomeEnded:
+		return true
+	case ReservationEndOutcomeRefused:
+		return true
+	case ReservationEndOutcomeUnconfirmed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReservationMoveOutcome.
+const (
+	ReservationMoveOutcomeMoved     ReservationMoveOutcome = "moved"
+	ReservationMoveOutcomeRefused   ReservationMoveOutcome = "refused"
+	ReservationMoveOutcomeUnchanged ReservationMoveOutcome = "unchanged"
+)
+
+// Valid indicates whether the value is a known member of the ReservationMoveOutcome enum.
+func (e ReservationMoveOutcome) Valid() bool {
+	switch e {
+	case ReservationMoveOutcomeMoved:
+		return true
+	case ReservationMoveOutcomeRefused:
+		return true
+	case ReservationMoveOutcomeUnchanged:
 		return true
 	default:
 		return false
@@ -3386,7 +3434,9 @@ type CreateGpuSandboxRequest struct {
 	// GpuType The GPU type to run on, or several in order of preference. Absent means
 	// any type the platform offers by default. An unknown type is a 400 that
 	// lists the valid ones. `gb10` takes a whole DGX Spark (one container
-	// with its one GPU) and cannot be listed with other types.
+	// with its one GPU) and cannot be listed with other types. Once it runs,
+	// the sandbox reports the machine's measured cores, memory and disk as its
+	// size; a value not measured stays the size it was created with.
 	GpuType *GpuTypeSelector `json:"gpu_type,omitempty"`
 
 	// IdempotencyKey Key used to replay the same create operation safely.
@@ -3609,7 +3659,7 @@ type CreateMacosSandboxRequest struct {
 	// Labels User-defined labels. Not visible inside the sandbox.
 	Labels *map[string]string `json:"labels,omitempty"`
 
-	// LifecyclePolicy Sandbox lifecycle policy: idle stop and delete timeouts and a wall-clock deadline. Use `POST /sandboxes/{id}/pause` to pause a macOS sandbox. Project lifecycle defaults do not apply to macOS: omitted fields use platform defaults.
+	// LifecyclePolicy Sandbox lifecycle policy: idle stop and delete timeouts and a wall-clock deadline. Use `POST /sandboxes/{id}/pause` to pause a macOS sandbox. Project lifecycle defaults do not apply to macOS. Included Macs default to 30 minutes idle and the organization's maximum wall-clock timeout. Other Macs use platform defaults.
 	LifecyclePolicy *UpdateSandboxLifecyclePolicyRequest `json:"lifecycle_policy,omitempty"`
 
 	// MemoryMib Memory for this sandbox in MiB, at least 4096. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).
@@ -3625,21 +3675,24 @@ type CreateMacosSandboxRequest struct {
 	// first boot. Change it later with `PUT /sandboxes/{id}/network-policy`.
 	NetworkPolicy *SetSandboxNetworkPolicyRequest `json:"network_policy,omitempty"`
 
-	// Persistent Keep the sandbox's disk and machine across stop and start, and its memory across pause and resume. A start can run on any Mac of the organization. After a start on a different Mac, iCloud asks the user to sign in again. A reservation end or a Mac failure stops a sandbox that has started and never deletes it.
+	// Persistent Keep the sandbox's disk and machine across stop and start, and its memory across pause and resume. A start can run on another compatible Mac of the organization. Included Macs must support saving and restarting a sandbox, or the API returns `409 NO_MAC_AVAILABLE`. After a start on a different Mac, iCloud asks the user to sign in again. A reservation end or a Mac failure stops a sandbox that has started and never deletes it.
 	Persistent *bool `json:"persistent,omitempty"`
 
 	// Ports Ports exposed when the sandbox starts.
 	Ports *[]PortMapping `json:"ports,omitempty"`
 
-	// RegionId The region to create the sandbox in. When omitted: the named
-	// reservation's region. Otherwise, when Macs are offered in exactly one
+	// RegionId The region to create the sandbox in. Projects with included Macs use
+	// the included region from `GET /mac-catalog` and cannot select another.
+	// For rentals, an omitted region uses the named reservation's region.
+	// Without a named reservation, when Macs are offered in exactly one
 	// region, that region; when they are offered in several, the project's or
 	// organization's default region if it is one of them, else `region_id` is
 	// required (`400 BAD_REQUEST`). With no Mac region offered, the project's
 	// default region, then the organization's, then `earth`.
 	RegionId *string `json:"region_id,omitempty"`
 
-	// Reservation Pass a reservation ID to use only that Mac. Pass `"new"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. An accepted create can wait for space until `create_timeout_seconds`.
+	// Reservation For a project with included Macs, omit `reservation`, `model` and `auto_renew`. The API never buys a Mac for that project.
+	// For rentals, pass a reservation ID to use only that Mac. Pass `"new"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. A sandbox with `outbound_proxy.transparent_tcp` or an image that used it requires an existing reservation. It cannot use `"new"` or auto-reserve. An accepted create can wait for space until `create_timeout_seconds`.
 	Reservation *string `json:"reservation,omitempty"`
 
 	// Secrets Project secrets to attach. Each is a secret name, injected under an
@@ -3783,6 +3836,21 @@ type CreateRegionRegistrationTokenRequest struct {
 
 	// Name The display name, 1 to 100 characters.
 	Name string `json:"name"`
+}
+
+// CreateReservationMovesRequest defines model for CreateReservationMovesRequest.
+type CreateReservationMovesRequest struct {
+	// DestinationProjectId The project that takes the reservations and pays for their renewals.
+	DestinationProjectId openapi_types.UUID `json:"destination_project_id"`
+
+	// RegionId The region ID of the reservations.
+	RegionId string `json:"region_id"`
+
+	// ReservationIds The IDs of the reservations to move, 1 to 100.
+	ReservationIds []openapi_types.UUID `json:"reservation_ids"`
+
+	// SourceProjectId The project the reservations belong to now.
+	SourceProjectId openapi_types.UUID `json:"source_project_id"`
 }
 
 // CreateReservationRenewalRequest POST /reservations/{id}/renew body.
@@ -4154,8 +4222,8 @@ type EffectiveLifecyclePolicies struct {
 	// Linux Effective Linux sandbox policies.
 	Linux EffectiveLinuxLifecyclePolicies `json:"linux"`
 
-	// Macos A macOS create does not take the project's lifecycle defaults, so this
-	// block always shows the platform defaults.
+	// Macos macOS uses development defaults in projects with included Macs and
+	// platform defaults elsewhere. Neither inherits the stored project policy.
 	Macos EffectiveMacosLifecyclePolicies `json:"macos"`
 }
 
@@ -4403,7 +4471,7 @@ type GpuLimits struct {
 	Concurrent UsageLimit `json:"concurrent"`
 }
 
-// GpuType A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
+// GpuType A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
 type GpuType string
 
 // GpuTypeSelector A GPU type slug, or several slugs in order of preference.
@@ -5180,7 +5248,7 @@ type MacCatalogModel struct {
 	// Model The Mac model, as `GET /mac-models` lists it.
 	Model MacModel `json:"model"`
 
-	// Price What one period for this model costs. Null where billing is not enabled.
+	// Price What one period for this model costs. Null for included Macs or where billing is not enabled.
 	Price *MacPrice `json:"price"`
 }
 
@@ -5192,11 +5260,37 @@ type MacCatalogRegion struct {
 	// Id The region ID.
 	Id string `json:"id"`
 
+	// Included True when this project includes Macs without a reservation. False means
+	// select a non-default project in this organization. Omitted for rentals.
+	Included *bool `json:"included,omitempty"`
+
 	// MaxReservationPeriods The most periods a reservation can buy or add in one request in this region.
 	MaxReservationPeriods *int32 `json:"max_reservation_periods,omitempty"`
 
 	// Models One entry per Mac model, in `GET /mac-models` order.
 	Models []MacCatalogModel `json:"models"`
+}
+
+// MacDevelopment The current macOS development attempt. Missing build or boot fields mean
+// the corresponding information has not been reported.
+type MacDevelopment struct {
+	// BaseDigest Digest of the base image selected for this attempt.
+	BaseDigest *string `json:"base_digest,omitempty"`
+
+	// BootOutcome Progress or result of that step, for example `started` or `timeout`.
+	BootOutcome *string `json:"boot_outcome,omitempty"`
+
+	// BootStep Last verified boot step, for example `guest_ip`.
+	BootStep *string `json:"boot_step,omitempty"`
+
+	// PauseDeadlineAt When the paused sandbox will stop and release its memory. Its disk is kept.
+	PauseDeadlineAt *time.Time `json:"pause_deadline_at,omitempty"`
+
+	// PauseLimitSeconds Seconds a paused sandbox can keep its memory before it stops.
+	PauseLimitSeconds int64 `json:"pause_limit_seconds"`
+
+	// RunnerBuild The runner build that claimed this attempt.
+	RunnerBuild *string `json:"runner_build,omitempty"`
 }
 
 // MacModel A Mac model.
@@ -5305,14 +5399,18 @@ type MacReservation struct {
 	// PeriodStartedAt When the first paid period started. Renewals do not change it.
 	PeriodStartedAt *time.Time `json:"period_started_at,omitempty"`
 
-	// ProjectId The project whose key bought the reservation. The reservation serves
+	// ProjectId The project the reservation belongs to: the one whose key bought it, or
+	// the one it was last moved to (`POST /orgs/{org_id}/reservations/move`). The reservation serves
 	// every project of the organization, unless the organization ties
 	// reservations to their project; then it serves only this one. This
 	// project's monthly budget gates its renewals, manual and automatic,
 	// which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.
 	// Only this project can renew the reservation or change its auto-renew
 	// settings. If the project was deleted, other projects of the organization
-	// can only turn those settings off.
+	// can turn those settings off, end the reservation, or move it to a project
+	// that exists.
+	// Charges made before a move to another project stay with the project that
+	// paid them.
 	ProjectId openapi_types.UUID `json:"project_id"`
 
 	// RegionId The reservation region.
@@ -5428,14 +5526,18 @@ type MacReservationListItem struct {
 	// PeriodStartedAt When the first paid period started. Renewals do not change it.
 	PeriodStartedAt *time.Time `json:"period_started_at,omitempty"`
 
-	// ProjectId The project whose key bought the reservation. The reservation serves
+	// ProjectId The project the reservation belongs to: the one whose key bought it, or
+	// the one it was last moved to (`POST /orgs/{org_id}/reservations/move`). The reservation serves
 	// every project of the organization, unless the organization ties
 	// reservations to their project; then it serves only this one. This
 	// project's monthly budget gates its renewals, manual and automatic,
 	// which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.
 	// Only this project can renew the reservation or change its auto-renew
 	// settings. If the project was deleted, other projects of the organization
-	// can only turn those settings off.
+	// can turn those settings off, end the reservation, or move it to a project
+	// that exists.
+	// Charges made before a move to another project stay with the project that
+	// paid them.
 	ProjectId openapi_types.UUID `json:"project_id"`
 
 	// RegionId The reservation region.
@@ -5515,7 +5617,7 @@ type MacTermPrice struct {
 
 // MacosSettings An organization's macOS settings.
 type MacosSettings struct {
-	// MacosAutoReserve Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not. On unless an admin turns it off.
+	// MacosAutoReserve Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not. On unless an admin turns it off or Macs are included.
 	MacosAutoReserve bool `json:"macos_auto_reserve"`
 
 	// MacosAutoReserveDisabledAt When an admin last turned auto-reserve off; null while it is on.
@@ -5527,7 +5629,7 @@ type MacosSettings struct {
 	// MacosAutoReserveMaxReservations The most live auto-created reservations the org may hold at once.
 	MacosAutoReserveMaxReservations int32 `json:"macos_auto_reserve_max_reservations"`
 
-	// MacosReservationProjectBinding Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project. Off by default: sandboxes of every project in the organization can run on every reservation.
+	// MacosReservationProjectBinding Whether each Mac reservation runs only sandboxes of its own project. A reservation whose project was deleted runs sandboxes of every project. Off by default: sandboxes of every project in the organization can run on every reservation.
 	MacosReservationProjectBinding bool `json:"macos_reservation_project_binding"`
 }
 
@@ -5738,7 +5840,9 @@ type NetworkPolicyRules struct {
 
 	// Version Policy format version: `4` when `outbound_proxy.identity` is true, `3`
 	// when `outbound_proxy` is set otherwise, else `2`; `3` more (`7`, `6`
-	// or `5`) when `passthrough_domains` is not empty.
+	// or `5`) when `passthrough_domains` is not empty. `8` with
+	// `outbound_proxy.transparent_tcp`, `9` with it and
+	// `outbound_proxy.identity`.
 	Version int32 `json:"version"`
 }
 
@@ -6317,6 +6421,10 @@ type OutboundProxy struct {
 	// when it does not.
 	Identity *bool `json:"identity,omitempty"`
 
+	// TransparentTcp Whether every outbound TCP connection goes through the proxy; omitted
+	// when only web traffic does.
+	TransparentTcp *bool `json:"transparent_tcp,omitempty"`
+
 	// Url The proxy URL in normalized form: `<scheme>://<host>:<port>`, with the
 	// host lowercased, an IPv6 address in brackets, and the scheme's default
 	// port filled in.
@@ -6340,6 +6448,28 @@ type OutboundProxySettings struct {
 	// the project's secrets, except when a policy update keeps `identity`
 	// and the `url` the current policy already has. Defaults to `false`.
 	Identity *bool `json:"identity,omitempty"`
+
+	// TransparentTcp Sends every outbound TCP connection of the sandbox through the proxy,
+	// not only HTTP and HTTPS, so SSH, Git over SSH and database clients
+	// work without a proxy setting. macOS sandboxes only. Defaults to
+	// `false`. The proxy receives `CONNECT` with the hostname and port the
+	// client asked for. Everything the proxy can't carry is blocked,
+	// including UDP. DNS lookups in the sandbox return stand-in addresses,
+	// and the proxy resolves the real ones. `block_all` may be omitted;
+	// `false`, `allow_domains` and a non-empty `allow_cidrs` or
+	// `passthrough_domains` are rejected.
+	// Turning it on in a running sandbox ends its open connections.
+	// Ports 80 and 443 carry only HTTP and TLS with a server name, respectively.
+	// SSH on port 443 closes. The sandbox needs a reserved Mac that supports
+	// transparent TCP and cannot have volumes. These limits also apply to
+	// copies of disks that have received stand-in addresses, even after
+	// opting out. To turn the option off and still block direct connections,
+	// keep `block_all: true` in the replacement policy. Omitting both opens
+	// direct access.
+	// With `identity`, every connection closes if only the sandbox's
+	// `ca_certificates` verify the proxy's certificate, because such a proxy
+	// never gets the identity token.
+	TransparentTcp *bool `json:"transparent_tcp,omitempty"`
 
 	// Url The proxy URL: `http://` or `https://`, a host, and an optional port
 	// (default 80 for `http`, 443 for `https`). It must not contain
@@ -7110,6 +7240,9 @@ type Region struct {
 	// Available Whether this region can be requested when creating a sandbox. For a region containing other regions, at least one must accept new sandboxes. This is not a health or capacity guarantee.
 	Available bool `json:"available"`
 
+	// Classes Sandbox classes (`linux`, `windows`, `gpu`, `macos`) a create naming this region can run, as the deployment's configuration declares them, sorted. For a region containing other regions, the union over the regions inside it that accept automatic placement. Describes configuration, not live capacity. Absent when the classes are not declared: do not filter such a region out for any class. More values may be added.
+	Classes *[]string `json:"classes,omitempty"`
+
 	// Id Region ID, the value a create request names in `region_id`.
 	Id string `json:"id"`
 
@@ -7363,6 +7496,48 @@ type RegistryPage struct {
 	Registries []Registry `json:"registries"`
 }
 
+// ReservationEndOutcome What happened to a reservation: `ended` (its Mac is being erased, or it was over already), `refused` (it stays as it was) or `unconfirmed` (it may have ended: send the same request again).
+type ReservationEndOutcome string
+
+// ReservationEndResult defines model for ReservationEndResult.
+type ReservationEndResult struct {
+	// Error Why the reservation did not end, or null. The codes are `NOT_FOUND`, `FORBIDDEN` (it belongs to another project, which was not deleted), `SERVICE_UNAVAILABLE` (send the same request again) and `CONFLICT`: its Mac is in use, you have not had that Mac for 24 hours, it is waiting for a Mac, a renewal is pending, or a reservation target would replace it.
+	Error *ReservationRefusal `json:"error,omitempty"`
+
+	// Outcome What happened to the reservation. An ended one counts toward your Mac reservation limit until its Mac is erased.
+	Outcome ReservationEndOutcome `json:"outcome"`
+
+	// ReservationId The reservation ID, as the request gave it.
+	ReservationId string `json:"reservation_id"`
+}
+
+// ReservationEnds defines model for ReservationEnds.
+type ReservationEnds struct {
+	// Results One result per requested reservation, in the order of the request. Sending the same request again is safe.
+	Results []ReservationEndResult `json:"results"`
+}
+
+// ReservationMoveOutcome What happened to a reservation: `moved`, `unchanged` (it was in the destination project already) or `refused` (it stays as it was).
+type ReservationMoveOutcome string
+
+// ReservationMoveResult defines model for ReservationMoveResult.
+type ReservationMoveResult struct {
+	// Error Why the reservation was refused, or null. The codes are `NOT_FOUND`, `LIMIT_EXCEEDED` (the destination project's Mac reservation limit) and `CONFLICT`: it belongs to another project than the source, is not active, has a renewal pending or its paid time is over, or another project uses its Mac while reservations are tied to their project.
+	Error *ReservationRefusal `json:"error,omitempty"`
+
+	// Outcome What happened to the reservation.
+	Outcome ReservationMoveOutcome `json:"outcome"`
+
+	// ReservationId The reservation ID.
+	ReservationId openapi_types.UUID `json:"reservation_id"`
+}
+
+// ReservationMoves defines model for ReservationMoves.
+type ReservationMoves struct {
+	// Results One result per requested reservation, in the order of the request. Those that can move do, whatever happens to the others, and sending the same request again is safe.
+	Results []ReservationMoveResult `json:"results"`
+}
+
 // ReservationPage GET /reservations response.
 type ReservationPage struct {
 	// NextCursor The cursor for the next page, or null on the last page.
@@ -7370,6 +7545,15 @@ type ReservationPage struct {
 
 	// Reservations The reservations in this page.
 	Reservations []MacReservationListItem `json:"reservations"`
+}
+
+// ReservationRefusal Why a reservation of a bulk request was left as it was.
+type ReservationRefusal struct {
+	// Code The error code of this refusal.
+	Code ApiErrorCode `json:"code"`
+
+	// Message Human-readable explanation of the refusal.
+	Message string `json:"message"`
 }
 
 // ResizeSandboxRequest A new size for a sandbox.
@@ -7547,6 +7731,10 @@ type Sandbox struct {
 	// MacBootMode How a macOS sandbox resumed; absent when it has not resumed.
 	MacBootMode *string `json:"mac_boot_mode,omitempty"`
 
+	// MacDevelopment Boot progress and pause limits. Only returned on sandbox detail for
+	// projects with included macOS development capacity.
+	MacDevelopment *MacDevelopment `json:"mac_development,omitempty"`
+
 	// MemoryMaxMib Maximum memory in MiB.
 	MemoryMaxMib *int32 `json:"memory_max_mib,omitempty"`
 
@@ -7565,9 +7753,19 @@ type Sandbox struct {
 	// RegionId The region the sandbox runs in.
 	RegionId string `json:"region_id"`
 
+	// RequestedRegionId The region the sandbox was requested in: the `region_id` its create
+	// named or, when the create named none, the default it resolved to (the
+	// project's, then the organization's, then `earth`). A restore that names
+	// no region requests its snapshot's region. A fork names no region and
+	// reports the region its usage is priced at. When this is a broader
+	// region such as `earth`, `region_id` names the narrower region inside it
+	// that the sandbox runs in. Equal to `region_id` for a sandbox created
+	// before Daytona recorded the request. Absent from a search result
+	// indexed before the field existed.
+	RequestedRegionId *string `json:"requested_region_id,omitempty"`
+
 	// ReservationId The Mac reservation that the macOS sandbox runs on, or ran on last.
-	// Null before the sandbox first reaches a Mac; absent for other sandbox
-	// classes.
+	// No reservation is reported before the first claim or for included Macs.
 	ReservationId *string `json:"reservation_id,omitempty"`
 
 	// Snapshot The snapshot the sandbox was created from; absent when it was
@@ -7682,8 +7880,8 @@ type SandboxCreateOperation struct {
 	// Name Sandbox name (caller-provided or the generated `sandbox-<short-id>`).
 	Name string `json:"name"`
 
-	// ReservationId The Mac reservation that the sandbox runs on; null until the sandbox
-	// reaches a Mac.
+	// ReservationId The Mac reservation that the sandbox runs on; null for included Macs
+	// and until the sandbox reaches a Mac.
 	ReservationId *string `json:"reservation_id,omitempty"`
 
 	// Status Initial lifecycle status — `pending`, or the sandbox's current status on
@@ -8084,6 +8282,10 @@ type SandboxListItem struct {
 	// MacBootMode How a macOS sandbox resumed; absent when it has not resumed.
 	MacBootMode *string `json:"mac_boot_mode,omitempty"`
 
+	// MacDevelopment Boot progress and pause limits. Only returned on sandbox detail for
+	// projects with included macOS development capacity.
+	MacDevelopment *MacDevelopment `json:"mac_development,omitempty"`
+
 	// MemoryMaxMib Maximum memory in MiB.
 	MemoryMaxMib *int32 `json:"memory_max_mib,omitempty"`
 
@@ -8102,9 +8304,19 @@ type SandboxListItem struct {
 	// RegionId The region the sandbox runs in.
 	RegionId string `json:"region_id"`
 
+	// RequestedRegionId The region the sandbox was requested in: the `region_id` its create
+	// named or, when the create named none, the default it resolved to (the
+	// project's, then the organization's, then `earth`). A restore that names
+	// no region requests its snapshot's region. A fork names no region and
+	// reports the region its usage is priced at. When this is a broader
+	// region such as `earth`, `region_id` names the narrower region inside it
+	// that the sandbox runs in. Equal to `region_id` for a sandbox created
+	// before Daytona recorded the request. Absent from a search result
+	// indexed before the field existed.
+	RequestedRegionId *string `json:"requested_region_id,omitempty"`
+
 	// ReservationId The Mac reservation that the macOS sandbox runs on, or ran on last.
-	// Null before the sandbox first reaches a Mac; absent for other sandbox
-	// classes.
+	// No reservation is reported before the first claim or for included Macs.
 	ReservationId *string `json:"reservation_id,omitempty"`
 
 	// Snapshot The snapshot the sandbox was created from; absent when it was
@@ -8542,14 +8754,17 @@ type SetSandboxNetworkPolicyRequest struct {
 
 	// BlockAll Default-deny toggle. With a non-null `allow_domains`, omitted or null
 	// normalizes to `true`, and an explicit `false` is rejected with
-	// `400 NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`. With `allow_domains`
-	// null, omitted or null normalizes to `false`.
+	// `400 NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`. With
+	// `outbound_proxy.transparent_tcp`, omitted or null normalizes to `true`
+	// too, and an explicit `false` is rejected with `400 BAD_REQUEST`.
+	// Otherwise, omitted or null normalizes to `false`.
 	BlockAll *bool `json:"block_all,omitempty"`
 
 	// OutboundProxy Sends the sandbox's web egress through this HTTP or HTTPS forward
 	// proxy. Omitted or null means egress is not proxied. Combines with every
 	// other rule in the policy; destinations inside `allow_cidrs` are still
-	// reached directly.
+	// reached directly. With `transparent_tcp` it can't be combined with
+	// `allow_domains`, `allow_cidrs` or `passthrough_domains`.
 	OutboundProxy *OutboundProxySettings `json:"outbound_proxy,omitempty"`
 
 	// PassthroughDomains Domain entries from `allow_domains` whose TCP 443 connections are
@@ -8895,6 +9110,15 @@ type StartSandboxRequest struct {
 	QueueTimeoutSeconds *int64 `json:"queue_timeout_seconds,omitempty"`
 }
 
+// StopReservationsRequest POST /reservations/end body.
+type StopReservationsRequest struct {
+	// RegionId The region ID of the reservations.
+	RegionId string `json:"region_id"`
+
+	// ReservationIds The IDs of the reservations to end, 1 to 100.
+	ReservationIds []string `json:"reservation_ids"`
+}
+
 // StorageLimits defines model for StorageLimits.
 type StorageLimits struct {
 	// Images The image count. Captured, built, and imported images count; failed images do not. Its organization limit is not returned, so `limit` is always `null`.
@@ -8972,7 +9196,7 @@ type UpdateMacosSettingsRequest struct {
 	// MacosAutoReserveMaxReservations Maximum number of automatically created reservations.
 	MacosAutoReserveMaxReservations *int32 `json:"macos_auto_reserve_max_reservations,omitempty"`
 
-	// MacosReservationProjectBinding Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project.
+	// MacosReservationProjectBinding Whether each Mac reservation runs only sandboxes of its own project. A reservation whose project was deleted runs sandboxes of every project.
 	MacosReservationProjectBinding *bool `json:"macos_reservation_project_binding,omitempty"`
 }
 
@@ -9871,6 +10095,13 @@ type WebhookSandbox struct {
 
 	// RegionId The region the sandbox runs in.
 	RegionId string `json:"region_id"`
+
+	// RequestedRegionId The region the sandbox was requested in, such as `earth`: the
+	// `requested_region_id` the sandbox's own read reports. Equal to
+	// `region_id` when the sandbox was requested in the region it runs in.
+	// Absent from a message first sent before the field existed (a retry or
+	// replay of one).
+	RequestedRegionId *string `json:"requested_region_id,omitempty"`
 
 	// Status The sandbox status.
 	Status SandboxStatus `json:"status"`
@@ -11090,6 +11321,9 @@ type RotateRegionProxyTokenJSONRequestBody = RotateRegionProxyTokenRequest
 // CreateRegionRegistrationTokenJSONRequestBody defines body for CreateRegionRegistrationToken for application/json ContentType.
 type CreateRegionRegistrationTokenJSONRequestBody = CreateRegionRegistrationTokenRequest
 
+// CreateReservationMovesJSONRequestBody defines body for CreateReservationMoves for application/json ContentType.
+type CreateReservationMovesJSONRequestBody = CreateReservationMovesRequest
+
 // CreateOrganizationRoleJSONRequestBody defines body for CreateOrganizationRole for application/json ContentType.
 type CreateOrganizationRoleJSONRequestBody = CreateOrganizationRoleRequest
 
@@ -11146,6 +11380,9 @@ type CreateReservationJSONRequestBody = CreateReservationRequest
 
 // CreateReservationsBulkJSONRequestBody defines body for CreateReservationsBulk for application/json ContentType.
 type CreateReservationsBulkJSONRequestBody = CreateReservationsBulkRequest
+
+// StopReservationsJSONRequestBody defines body for StopReservations for application/json ContentType.
+type StopReservationsJSONRequestBody = StopReservationsRequest
 
 // UpdateReservationJSONRequestBody defines body for UpdateReservation for application/json ContentType.
 type UpdateReservationJSONRequestBody = UpdateReservationRequest

@@ -81,7 +81,7 @@ class SandboxCreateOperation(BaseModel):
     image: Optional[ImageReference] = Field(default=None, description="The image the sandbox boots. For a create without `image`, this is the platform default image; omitted for a sandbox restored from a snapshot.")
     lifecycle_policy: Optional[LifecyclePolicy] = Field(default=None, description="Automatic timeout and idle-expiry behavior: the object `GET /sandboxes/{id}` returns, as the create set it (on an idempotent replay, as the sandbox has it now). Starting the sandbox restarts `timeout_at` and `idle_timeout_at`, so after a start, even one `status` already reports as `running`, `GET /sandboxes/{id}` returns the new deadlines. Null when the policy could not be read.")
     name: StrictStr = Field(description="Sandbox name (caller-provided or the generated `sandbox-<short-id>`).")
-    reservation_id: Optional[StrictStr] = Field(default=None, description="The Mac reservation that the sandbox runs on; null until the sandbox reaches a Mac.")
+    reservation_id: Optional[StrictStr] = Field(default=None, description="The Mac reservation that the sandbox runs on; null for included Macs and until the sandbox reaches a Mac.")
     status: StrictStr = Field(description="Initial lifecycle status — `pending`, or the sandbox's current status on an idempotent replay.")
     toolbox_proxy_url: StrictStr = Field(description="The sandbox’s toolbox base URL, also returned by `GET /sandboxes/{id}`. Use this URL for sandbox operations.")
     wait_cap_seconds: Annotated[int, Field(strict=True, ge=0)] = Field(description="Maximum server-side create wait in seconds. `0` when the server skipped the hold because the organization already has its limit of held creates; wait for the rest of `wait_seconds` client-side.")

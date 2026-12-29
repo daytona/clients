@@ -40,7 +40,7 @@ class NetworkPolicyRules(BaseModel):
     block_all: StrictBool = Field(description="Whether traffic is denied unless an allow rule matches.")
     outbound_proxy: Optional[OutboundProxy] = None
     passthrough_domains: Optional[List[StrictStr]] = Field(default=None, description="Allowed domains whose TCP 443 connections are relayed by SNI without TLS termination. Empty when every allowed domain is terminated. Passthrough does not inspect HTTP, so domain fronting on a shared TLS endpoint is possible, and secrets are never substituted on these connections.")
-    version: StrictInt = Field(description="Policy format version: `4` when `outbound_proxy.identity` is true, `3` when `outbound_proxy` is set otherwise, else `2`; `3` more (`7`, `6` or `5`) when `passthrough_domains` is not empty.")
+    version: StrictInt = Field(description="Policy format version: `4` when `outbound_proxy.identity` is true, `3` when `outbound_proxy` is set otherwise, else `2`; `3` more (`7`, `6` or `5`) when `passthrough_domains` is not empty. `8` with `outbound_proxy.transparent_tcp`, `9` with it and `outbound_proxy.identity`.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["allow_cidrs", "allow_domains", "block_all", "outbound_proxy", "passthrough_domains", "version"]
 

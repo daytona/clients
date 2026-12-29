@@ -44,7 +44,7 @@ class ProcessRecord(BaseModel):
     argv: Optional[List[StrictStr]] = Field(default=None, description="argv create shape, omitted unless this process was created that way.")
     code: Optional[StrictStr] = Field(default=None, description="Code source, omitted unless this is a `kind=code` process.")
     created_at: StrictStr = Field(description="RFC 3339 creation timestamp.", alias="createdAt")
-    cwd: StrictStr = Field(description="Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started.")
+    cwd: StrictStr = Field(description="Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started; for a code execution, its kernel session's directory.")
     exit_code: Optional[StrictInt] = Field(default=None, description="Exit code, omitted until terminal.", alias="exitCode")
     exited_at: Optional[StrictStr] = Field(default=None, description="RFC 3339 exit timestamp, omitted until terminal.", alias="exitedAt")
     id: StrictStr = Field(description="Stable process id.")
