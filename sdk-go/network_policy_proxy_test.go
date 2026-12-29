@@ -67,7 +67,7 @@ func TestCreateOutboundProxy(t *testing.T) {
 
 func TestMacOSOutboundProxyTransparentTCP(t *testing.T) {
 	proxy := map[string]any{"url": "https://p.example:443", "credentials_secret": "creds", "transparent_tcp": true}
-	policy := map[string]any{"version": 3, "block_all": true, "allow_cidrs": []string{}, "outbound_proxy": proxy}
+	policy := map[string]any{"version": 8, "block_all": true, "allow_cidrs": []string{}, "outbound_proxy": proxy}
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"POST /sandboxes/macos": jsonHandler(t, map[string]any{"id": "sbx", "status": "running"}),
 		"PUT /sandboxes/sbx/network-policy": policyResponse(t, map[string]any{
@@ -94,7 +94,9 @@ func TestMacOSOutboundProxyTransparentTCP(t *testing.T) {
 
 	info, err := sandbox.GetNetworkPolicy(t.Context())
 	require.NoError(t, err)
+	require.Equal(t, int64(8), info.Desired.Version)
 	require.Equal(t, want, info.Desired.OutboundProxy)
+	require.Equal(t, int64(8), info.Applied.Version)
 	require.Equal(t, want, info.Applied.OutboundProxy)
 }
 

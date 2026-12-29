@@ -215,6 +215,21 @@ func TestSandboxNetworkPolicy_transparentTCP(t *testing.T) {
 		proxy := out[key].(map[string]any)["outbound_proxy"]
 		require.Equal(t, map[string]any{"url": "https://p.example:443", "transparent_tcp": true}, proxy)
 	}
+
+	const web = `{"version":3,"block_all":true,"allow_cidrs":[],"outbound_proxy":{"url":"https://p.example:443"}}`
+	disable := expectedRequest{
+		method: http.MethodPut, path: policy.path, status: http.StatusAccepted,
+		bodyJSON: `{"block_all":true,"outbound_proxy":{"url":"https://p.example"}}`,
+		response: `{"desired":` + web + `,"applied":` + rules + `,"desired_revision":3,"applied_revision":2,"status":"pending"}`,
+		headers:  map[string]string{"ETag": `"np-3"`},
+		check: func(t *testing.T, r *http.Request, _ []byte) {
+			assert.Equal(t, `"np-2"`, r.Header.Get("If-Match"))
+		},
+	}
+	stdout, _, err = runCLI(t, []string{"sandbox", "network-policy", "set", settingsSandboxID, "--if-match", `"np-2"`,
+		"--outbound-proxy", "https://p.example", "--block-all"}, []expectedRequest{detail, disable})
+	require.NoError(t, err)
+	require.Equal(t, `"np-3"`, requireJSONStdout(t, stdout)["etag"])
 }
 
 func TestSandboxNetworkPolicySet_outboundProxyUsageErrors(t *testing.T) {

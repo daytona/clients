@@ -725,8 +725,9 @@ UDP, is blocked. Port 80 accepts only HTTP and port 443 only TLS with a server
 name, so SSH on port 443 closes. Enabling this on a running sandbox closes
 its open connections.
 
-The sandbox needs a reserved Mac that supports transparent TCP and cannot
-have volumes. These limits also apply to copies of disks that received
+Use an existing reservation on a Mac that supports transparent TCP.
+`Reservation: "new"` is rejected and auto-reserve is unavailable. Do not
+attach volumes. These limits also apply to copies of disks that received
 stand-in addresses, even after opting out. Omit `AllowDomains`, `AllowCIDRs`
 and `PassthroughDomains`.
 `BlockAll` defaults to true in this mode and cannot be false. **To turn off

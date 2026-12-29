@@ -851,8 +851,8 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
    * auto-reserve setting allows it, the server buys a reservation. `'new'`: buy a
    * reservation of the cheapest model that fits. Any other value is a reservation
    * id as `reservations.list()` returns it.
-   * `transparentTcp` or an image that used it requires an existing reservation:
-   * neither `'new'` nor auto-reserve is available.
+   * With `transparentTcp: true` or an image that received stand-in addresses,
+   * use an existing reservation. Neither `'new'` nor auto-reserve is available.
    * A reservation ID uses only that reservation. An accepted create can wait
    * for space on a Mac until `createTimeoutSeconds`.
    */

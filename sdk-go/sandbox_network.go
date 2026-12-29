@@ -18,6 +18,10 @@ func (s *Sandbox) GetNetworkPolicy(ctx context.Context) (*NetworkPolicyInfo, err
 // it off; explicitly keep BlockAll set to true to continue blocking direct
 // connections. The API checks whether the sandbox supports TransparentTCP.
 // A stale ETag returns ErrStaleNetworkPolicyRevision without retrying.
+//
+// Updates apply asynchronously. On ErrNetworkPolicyTransitionInProgress,
+// wait for the sandbox transition to finish. Call GetNetworkPolicy to reread
+// the policy and its ETag, then send the complete replacement with that ETag.
 func (s *Sandbox) UpdateNetworkPolicy(
 	ctx context.Context, spec NetworkPolicySpec, opts *IfMatchOptions,
 ) (*NetworkPolicyInfo, error) {

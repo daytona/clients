@@ -795,6 +795,11 @@ class Sandbox:
         ``block_all=True`` in the replacement policy to keep direct connections
         blocked; omitting both opens direct access.
         ``if_match`` is the ``etag`` of the last read or update.
+
+        Updates apply asynchronously. If the API returns
+        ``NETWORK_POLICY_TRANSITION_IN_PROGRESS``, wait for the sandbox
+        transition to finish. Call :meth:`get_network_policy` to reread the
+        policy and its ETag, then send the complete replacement with that ETag.
         """
         return self._bridge.call(
             lambda: self._impl.update_network_policy(network_policy=network_policy, if_match=if_match)

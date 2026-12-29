@@ -1788,6 +1788,10 @@ export class Sandbox {
    * opting out or non-web traffic such as SSH can connect directly.
    * Turning transparent TCP on ends open connections on a running sandbox.
    * `ifMatch` is the `etag` of the last read or update.
+   *
+   * Updates apply asynchronously. If the API returns `NETWORK_POLICY_TRANSITION_IN_PROGRESS`,
+   * wait for the sandbox transition to finish. Call {@link getNetworkPolicy} to reread
+   * the policy and its ETag, then send the complete replacement with that ETag.
    */
   public async updateNetworkPolicy(
     networkPolicy: NetworkPolicyInput,

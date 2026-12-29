@@ -84,7 +84,7 @@ async def test_create_sends_outbound_proxy_and_leaves_the_body_unchanged_without
 async def test_macos_transparent_tcp_create_and_update(monkeypatch: pytest.MonkeyPatch) -> None:
     url = "https://proxy.example.com:443"
     proxy = {"url": url, "transparent_tcp": True}
-    desired = {"version": 3, "block_all": True, "allow_cidrs": [], "outbound_proxy": proxy}
+    desired = {"version": 8, "block_all": True, "allow_cidrs": [], "outbound_proxy": proxy}
     with FakeApi(
         [
             PlannedResponse(200, {"id": "sbx", "status": "pending"}),
@@ -94,7 +94,7 @@ async def test_macos_transparent_tcp_create_and_update(monkeypatch: pytest.Monke
                 {
                     "desired": desired,
                     "desired_revision": 2,
-                    "applied": {**desired, "outbound_proxy": {"url": url}},
+                    "applied": {**desired, "version": 3, "outbound_proxy": {"url": url}},
                     "applied_revision": 1,
                 },
                 headers={"ETag": '"np-2"'},
@@ -120,15 +120,17 @@ async def test_macos_transparent_tcp_create_and_update(monkeypatch: pytest.Monke
     assert json_body(create)["network_policy"] == {"outbound_proxy": proxy}
     assert json_body(update) == {"block_all": True, "outbound_proxy": proxy}
     assert updated.desired is not None
+    assert updated.desired.version == 8
     assert updated.desired.outbound_proxy == OutboundProxy(url=url, transparent_tcp=True)
     assert current.desired == updated.desired
-    assert current.applied is not None and current.applied.outbound_proxy == OutboundProxy(url=url)
+    assert current.applied is not None and current.applied.version == 3
+    assert current.applied.outbound_proxy == OutboundProxy(url=url)
 
 
 def test_sync_macos_transparent_tcp_read_and_opt_out(monkeypatch: pytest.MonkeyPatch) -> None:
     url = "https://proxy.example.com:443"
     proxy = {"url": url, "transparent_tcp": True}
-    policy = {"version": 3, "block_all": True, "allow_cidrs": [], "outbound_proxy": proxy}
+    policy = {"version": 8, "block_all": True, "allow_cidrs": [], "outbound_proxy": proxy}
     with FakeApi(
         [
             PlannedResponse(200, {"id": "sbx", "status": "pending"}),
@@ -137,7 +139,7 @@ def test_sync_macos_transparent_tcp_read_and_opt_out(monkeypatch: pytest.MonkeyP
                 {"desired": policy, "desired_revision": 1, "applied": policy, "applied_revision": 1},
                 headers={"ETag": '"np-1"'},
             ),
-            _policy_response({**policy, "outbound_proxy": {"url": url}}),
+            _policy_response({**policy, "version": 3, "outbound_proxy": {"url": url}}),
         ]
     ) as api:
         monkeypatch.delenv("DAYTONA_API_URL", raising=False)
@@ -151,6 +153,7 @@ def test_sync_macos_transparent_tcp_read_and_opt_out(monkeypatch: pytest.MonkeyP
             current = sandbox.get_network_policy()
             assert current.applied is not None and current.applied.outbound_proxy is not None
             assert current.applied.outbound_proxy.transparent_tcp is True
+            assert current.applied.version == 8
             assert current.desired is not None
             updated = sandbox.update_network_policy(
                 network_policy={
@@ -165,6 +168,7 @@ def test_sync_macos_transparent_tcp_read_and_opt_out(monkeypatch: pytest.MonkeyP
     assert json_body(update) == {"block_all": True, "outbound_proxy": {"url": url}}
     assert updated.desired is not None and updated.desired.outbound_proxy is not None
     assert updated.desired.outbound_proxy.transparent_tcp is False
+    assert updated.desired.version == 3
 
 
 async def test_update_sends_outbound_proxy_and_an_explicit_null() -> None:
