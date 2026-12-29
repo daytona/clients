@@ -137,7 +137,7 @@ func newImageBuildCommand() *cobra.Command {
 	addImageCreateTimeoutFlag(cmd, createTimeout)
 	// Not MarkFlagRequired: both may come from --file
 	// (buildImageMultipartMeta checks the merged values).
-	addFileFlag(cmd, `JSON object {"name", "builder_sandbox": {"region_id"}, "cpu_arch", "dockerfile", "context"} (string values) from a file (or - for stdin); explicit flags override its fields`)
+	addFileFlag(cmd, `JSON object {"name", "builder_sandbox": {"region_id"}, "cpu_arch", "dockerfile", "context"} from a file (or - for stdin); explicit flags override its fields`)
 	addImageRegionFlags(cmd, "build")
 	addWaitFlags(cmd)
 	return cmd
@@ -164,7 +164,7 @@ func buildImageMultipartMeta(cmd *cobra.Command, a *app.App, name, dockerfilePat
 			}
 		case "builder_sandbox":
 		default:
-			return nil, "", "", cerr.Usage("--file: unknown field %q (image build takes name, context, dockerfile, builder_sandbox, cpu_arch)", field)
+			return nil, "", "", cerr.Usage("--file: unknown field %q (image build takes name, context, dockerfile, builder_sandbox, cpu_arch, region_id (deprecated))", field)
 		}
 	}
 	meta := map[string]string{"name": name}

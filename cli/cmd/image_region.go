@@ -33,8 +33,8 @@ func addImageRegionFlags(cmd *cobra.Command, verb string) {
 // takeImageRegion removes region_id and builder_sandbox from body and returns
 // the region the flags and --file select for the image's builder, "" for the
 // default. Flags override the file, a lone wrong-typed region_id included; the
-// two names of one level may not disagree. It warns once when a deprecated name
-// is used.
+// two names of one level may not disagree. As in the SDKs, a blank region and
+// "local" are the default. It warns once when a deprecated name is used.
 func takeImageRegion(cmd *cobra.Command, a *app.App, body input.Body) (string, error) {
 	builderRegion := cmd.Flags().Lookup("builder-region")
 	flagOld, oldFlag := a.Globals.Region, cmd.Flags().Changed("region")
@@ -79,7 +79,7 @@ func takeImageRegion(cmd *cobra.Command, a *app.App, body input.Body) (string, e
 	case newInFile:
 		region = fileNew
 	}
-	if strings.TrimSpace(region) == "" {
+	if normalizeRegion(region) == "" {
 		return "", nil
 	}
 	return region, nil
@@ -100,15 +100,17 @@ func takeRegionID(object map[string]any, name string) (region string, given bool
 	return region, true, nil
 }
 
-// sameRegion compares two region selectors as the API reads them: blank and
-// "local" both select the default region.
+// sameRegion reports whether the API reads two region selectors as one region.
 func sameRegion(a, b string) bool {
-	normalize := func(region string) string {
-		region = strings.TrimSpace(region)
-		if strings.EqualFold(region, "local") {
-			return ""
-		}
-		return region
+	return normalizeRegion(a) == normalizeRegion(b)
+}
+
+// normalizeRegion is a region selector as the API reads it: trimmed, and ""
+// (the default region) for a blank value or "local" in any letter case.
+func normalizeRegion(region string) string {
+	region = strings.TrimSpace(region)
+	if strings.EqualFold(region, "local") {
+		return ""
 	}
-	return normalize(a) == normalize(b)
+	return region
 }
