@@ -1,0 +1,22 @@
+cli/internal/mcp/apitools/integration_deprecation_test.go
+  s_cc7d74db8f6dd6::t_8ad5c1532ed1d1 133-164
+  s_cc7d74db8f6dd6::t_d16bf61c8fd5a3 132
+cli/internal/mcp/apitools/execute.go
+  s_cc7d74db8f6dd6::t_a6c1abfd6975f0 171-173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "61035049f322396911946db1a9aec788ce1c25af",
+  "prompts": {},
+  "sessions": {
+    "s_cc7d74db8f6dd6": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "d6e290aa-1232-481f-b1c3-f267d876b239",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}

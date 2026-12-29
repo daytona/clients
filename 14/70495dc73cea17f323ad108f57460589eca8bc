@@ -1,0 +1,35 @@
+cli/internal/mcp/server/testdata/project-writes.json
+  s_ec0ddad599f29e::t_deeadb17e51b27 123
+cli/internal/mcp/apitools/integration_mac_test.go
+  s_ec0ddad599f29e::t_5ddbbd62358462 178-179
+  s_ec0ddad599f29e::t_d67cdb5ec2e470 8
+  s_ec0ddad599f29e::t_06dcde4f0face7 166-177,180-225
+cli/internal/mcp/apitools/integration_schema_test.go
+  s_ec0ddad599f29e::t_deeadb17e51b27 27
+cli/internal/mcp/server/testdata/project-tools.json
+  s_ec0ddad599f29e::t_deeadb17e51b27 123
+cli/internal/mcp/apitools/register.go
+  s_ec0ddad599f29e::t_0e77f7d5742b7d 44
+cli/internal/mcp/apitools/reservations.go
+  s_ec0ddad599f29e::t_802d155a5ce5dc 50-52,54
+changelog.d/mcp-mac-start-reservation.fixed.md
+  s_ec0ddad599f29e::t_37ab96a544d976 1-10
+cli/README.md
+  s_ec0ddad599f29e::t_4c55ecf2ae1cc3 1044-1046
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1470495dc73cea17f323ad108f57460589eca8bc",
+  "prompts": {},
+  "sessions": {
+    "s_ec0ddad599f29e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6848c228ffeLEo9Xy9vev5GLS",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

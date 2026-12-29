@@ -1,0 +1,29 @@
+cli/cmd/sandbox_exec.go
+  s_c5e1b61561855f::t_efe2c13138d2c5 62
+cli/cmd/sandbox_exit_action.go
+  s_c5e1b61561855f::t_efe2c13138d2c5 186
+  s_c5e1b61561855f::t_08528adfe710b3 1-185,187-204
+cli/cmd/sandbox_exit_action_test.go
+  s_c5e1b61561855f::t_26fc4bd88f08eb 17-20,24,30,41,49,60,72-73,83,91
+  s_c5e1b61561855f::t_b92045490b8544 1-16,21-23,25-29,31-40,42-48,50-59,61-71,74-82,84-90,92-113
+changelog.d/cli-sandbox-exit-action.added.md
+  s_c5e1b61561855f::t_5618910dc4b154 1-4
+cli/README.md
+  s_c5e1b61561855f::t_b6b69e4c7214ec 711,1253-1267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ba2854d0b956d44da9a259220f24c8428afe3556",
+  "prompts": {},
+  "sessions": {
+    "s_c5e1b61561855f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d77b26d56ffeMqiysfXNzu4QBe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

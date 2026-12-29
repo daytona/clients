@@ -1,0 +1,26 @@
+sdk-go/pkg/daytona/process_path_ids_test.go
+  s_c5ce68ac930bf2::t_cbc51a77420227 222-227
+sdk-ruby/spec/daytona/path_ids_spec.rb
+  s_c5ce68ac930bf2::t_cbc51a77420227 83-86
+sdk-typescript/src/__tests__/Process.pathIds.server.test.ts
+  s_c5ce68ac930bf2::t_cbc51a77420227 194-203
+sdk-java/src/test/java/io/daytona/sdk/ProcessPathIdsTest.java
+  s_c5ce68ac930bf2::t_cbc51a77420227 185-188
+  s_c5ce68ac930bf2::t_3b295649c689a5 184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9689383e2df5b56ae2c6984ac7cc649a903ef6bd",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

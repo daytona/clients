@@ -1,0 +1,23 @@
+changelog.d/mcp-restore-cleanup.fixed.md
+  s_1bd29f2bd8a9e1::t_3cb0c573dd1e3d 9-10
+cli/internal/mcp/tools/create.go
+  s_1bd29f2bd8a9e1::t_d3b4a99a0407a8 127-129,134
+cli/internal/mcp/tools/create_secrets_test.go
+  s_1bd29f2bd8a9e1::t_e821b1f629e1ac 369-371,384,386-387
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9b940c3d85452b595dcb0d320b4a334cd3bed456",
+  "prompts": {},
+  "sessions": {
+    "s_1bd29f2bd8a9e1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5cface05ffeGza4JAqK2EVjJS",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

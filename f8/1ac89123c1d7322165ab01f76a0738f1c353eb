@@ -1,0 +1,45 @@
+sdk-typescript/tests/transfer-bounds.test.ts
+  s_25db0be8d4beee::t_de9850a77591b3 20,803-836
+  s_25db0be8d4beee::t_8e808982af1303 837
+sdk-typescript/src/v2/boundedAdapter.ts
+  s_25db0be8d4beee::t_9ccf477975f384 102-104,106-127
+  s_25db0be8d4beee::t_05cf70eb5463f4 105,298
+  s_25db0be8d4beee::t_92bf4aedfca5f9 296-297,299
+  s_25db0be8d4beee::t_7cd72124f4918e 12
+changelog.d/deno-bulk-read.fixed.md
+  s_25db0be8d4beee::t_063e7bf41b3321 1-7
+sdk-typescript/runtime-tests/runtime-checks.mjs
+  s_25db0be8d4beee::t_3d8337a2a39183 56,103-123
+  s_25db0be8d4beee::t_5978e2fb0649b3 124-125
+sdk-typescript/runtime-tests/runtime-checks.d.mts
+  s_25db0be8d4beee::t_3d8337a2a39183 11
+sdk-typescript/runtime-tests/assert-result.mjs
+  s_25db0be8d4beee::t_3d8337a2a39183 13
+sdk-typescript/runtime-tests/mock-api.mjs
+  s_25db0be8d4beee::t_7d140bc0b47220 89,178
+  s_25db0be8d4beee::t_29f5f9b6b993e2 23-26,36-38,41,43,90-113,150,179,188,212,214,218-224
+sdk-typescript/runtime-tests/deno/run.sh
+  s_25db0be8d4beee::t_92ad7319903fdf 9-10,14-15,17-22
+  s_25db0be8d4beee::t_663354c55eac8d 11-13,16,23
+sdk-typescript/runtime-tests/run-all.sh
+  s_25db0be8d4beee::t_1cb18e094be3d0 118-121,123-125,141-154,157
+  s_25db0be8d4beee::t_3970b2feb923ff 122
+sdk-typescript/runtime-tests/README.md
+  s_25db0be8d4beee::t_701b85cb2af222 24,30-36,84,115-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f81ac89123c1d7322165ab01f76a0738f1c353eb",
+  "prompts": {},
+  "sessions": {
+    "s_25db0be8d4beee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcdadb67effeK1EzV9N4RqeywK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

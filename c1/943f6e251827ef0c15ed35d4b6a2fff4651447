@@ -1,0 +1,25 @@
+cli/hack/mcpgen/classification.json
+  s_6cc771e3d1ee41::t_620c06d7413595 11,18
+cli/gen/mcp/apiindex/index.json
+  s_6cc771e3d1ee41::t_620c06d7413595 1545-1615,1984-2030
+cli/cmd/project_lifecycle_test.go
+  s_6cc771e3d1ee41::t_3e08bed7a74985 19
+cli/cmd/project_lifecycle_flags.go
+  s_6cc771e3d1ee41::t_ce86d348900bac 80,82,84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c1943f6e251827ef0c15ed35d4b6a2fff4651447",
+  "prompts": {},
+  "sessions": {
+    "s_6cc771e3d1ee41": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8aa372f1ffeO1G18Qy9pypt7t",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

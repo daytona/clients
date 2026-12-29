@@ -1,0 +1,33 @@
+mcp/sandboxtools/definitions_schema.go
+  s_f165ae265d3292::t_53f0b2be77e18e 51-52
+cli/internal/mcp/tools/links.go
+  s_f165ae265d3292::t_0e2cfeafee878d 33
+cli/internal/mcp/server/testdata/one-sandbox.json
+  s_f165ae265d3292::t_f9281cef42ad23 24,71,171,222,595,629,670
+cli/internal/mcp/server/testdata/project-no-api.json
+  s_f165ae265d3292::t_9e9ffbc7ddc6e4 183,236,342,456,863,903,950
+cli/internal/mcp/server/testdata/project-tools.json
+  s_f165ae265d3292::t_b32dda664715ac 369,522
+cli/internal/mcp/server/testdata/project-writes.json
+  s_f165ae265d3292::t_d9bead2f350172 369,422,528,642,1049,1089,1136
+cli/internal/mcp/server/testdata/project.json
+  s_f165ae265d3292::t_d10e0588bda96c 293,346,452,566,973,1013,1060
+mcp/sandboxtools/testdata/tools.json
+  s_f165ae265d3292::t_57c91858692d6e 29,129,180,511,544
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "be66cd65d032f56f092bd30062f99aa8ac1956e1",
+  "prompts": {},
+  "sessions": {
+    "s_f165ae265d3292": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37aa1b6ffe7m3zHh7yL0raqA",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}

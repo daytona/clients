@@ -1,0 +1,19 @@
+sdk-typescript/README.md
+  s_a2bd01b3edef05::t_0be5a07dc34035 283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4cf2fbf0b3e7523e2931008de082179239dfeaa9",
+  "prompts": {},
+  "sessions": {
+    "s_a2bd01b3edef05": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d863d4ac7ffepJLDNfrBvL5GDk",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

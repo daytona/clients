@@ -1,0 +1,25 @@
+cli/README.md
+  s_2a83c0b80b99f9::t_0a9a52d7fda1d1 1461-1462
+cli/cmd/image_logs.go
+  s_2a83c0b80b99f9::t_6314a113e8382c 85-98,108,133
+changelog.d/build-log-url-https.changed.md
+  s_2a83c0b80b99f9::t_0a9a52d7fda1d1 5-6
+cli/cmd/image_logs_bounds_test.go
+  s_2a83c0b80b99f9::t_cf8101d45bd12a 63-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "32285d9e6b8b01660d17f4da2388906499a72b9d",
+  "prompts": {},
+  "sessions": {
+    "s_2a83c0b80b99f9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9fee0ec1ffeNwt4of65MjtPOe",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

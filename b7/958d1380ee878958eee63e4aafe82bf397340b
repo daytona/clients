@@ -1,0 +1,27 @@
+.github/workflows/contract-deployed.yaml
+  s_4bcd9e7d91f9d0::t_b0f47fad2d772f 34,70-73,75,77
+scripts/contract_deployed_test.py
+  s_4bcd9e7d91f9d0::t_b0f47fad2d772f 434-437,824-825,1004-1029
+  s_4bcd9e7d91f9d0::t_b584c3373fb69b 1030
+scripts/contract_deployed.py
+  s_4bcd9e7d91f9d0::t_b0f47fad2d772f 380-382,561,564-565
+  s_4bcd9e7d91f9d0::t_043ba737700428 566
+AGENTS.md
+  s_4bcd9e7d91f9d0::t_b0f47fad2d772f 170-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b7958d1380ee878958eee63e4aafe82bf397340b",
+  "prompts": {},
+  "sessions": {
+    "s_4bcd9e7d91f9d0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd891928ffedipBRbJxToxc5d",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

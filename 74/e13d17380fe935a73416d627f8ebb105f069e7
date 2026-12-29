@@ -1,0 +1,19 @@
+sdk-go/create_from_build_budget_errors_test.go
+  s_d29069ef052923::t_e57c7fa8f32795 129-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "74e13d17380fe935a73416d627f8ebb105f069e7",
+  "prompts": {},
+  "sessions": {
+    "s_d29069ef052923": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d864038fcffeYD2DB7RYwnVELi",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

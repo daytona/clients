@@ -1,0 +1,27 @@
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_5a026c981c4111 1634,1726,1740-1742
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_5a026c981c4111 292-295,308-310
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_5a026c981c4111 577,635-637,672
+changelog.d/822-unusable-sandbox-id.fixed.md
+  s_4e3f9dcca99e0b::t_5a026c981c4111 6-8
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_5a026c981c4111 1706,1798,1812-1814
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d59ce5d1d5af0cb3b900dc6d56a73bb3f5fc3a1c",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

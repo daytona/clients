@@ -1,0 +1,14 @@
+cli/internal/mcp/httpserve/analytics_test.go
+  h_e7759ddd73fa65 176-180,183-187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d8547864f0ca103607b42f75cdeb9ef5e11669ab",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

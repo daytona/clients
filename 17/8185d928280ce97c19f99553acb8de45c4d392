@@ -1,0 +1,18 @@
+cli/gen/mcp/apiindex/index.gen.go
+  h_e7759ddd73fa65 17-19
+cli/hack/mcpgen/runtime.go.tmpl
+  h_e7759ddd73fa65 16-18
+cli/internal/api/client_test.go
+  h_e7759ddd73fa65 210-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "178185d928280ce97c19f99553acb8de45c4d392",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

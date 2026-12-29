@@ -1,0 +1,36 @@
+cli/cmd/root.go
+  s_66021aee934a38::t_12aec254e6fd55 65
+  s_66021aee934a38::t_fc1cacda3b552c 66-67,135
+cli/cmd/version_test.go
+  s_66021aee934a38::t_102fd8d8979e9f 242-245
+cli/cmd/config.go
+  s_66021aee934a38::t_12aec254e6fd55 36,38-40,42-43
+cli/README.md
+  s_66021aee934a38::t_102fd8d8979e9f 193-195
+  s_66021aee934a38::t_24ef88d7e38518 463-465
+changelog.d/cli-version-skew-prerelease-api.fixed.md
+  s_66021aee934a38::t_102fd8d8979e9f 4-5
+cli/cmd/auth_test.go
+  s_66021aee934a38::t_24ef88d7e38518 527-537,543-544
+cli/cmd/version.go
+  s_66021aee934a38::t_102fd8d8979e9f 157-160,195-196,207-213,215
+  s_66021aee934a38::t_1b3d5e806718bd 214
+changelog.d/cli-yes-help.fixed.md
+  s_66021aee934a38::t_12aec254e6fd55 3-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "03d9cde9a01e37ecef3ef37a51a67562450722f4",
+  "prompts": {},
+  "sessions": {
+    "s_66021aee934a38": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f4adffeAf7eDrpsYTIS1k",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

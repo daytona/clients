@@ -1,0 +1,30 @@
+sdk-typescript/src/v2/clientCreateRequests.ts
+  s_452c5947994872::t_882552720b2c7d 57-59,80
+sdk-typescript/src/v2/desktop.ts
+  s_452c5947994872::t_882552720b2c7d 10,91-93
+  s_452c5947994872::t_172aa43717906d 28-31,42-43
+sdk-typescript/tests/desktop-metadata.test.ts
+  s_452c5947994872::t_306dbc864d016a 159-178
+  s_452c5947994872::t_82db97a5459483 91-95,97-98,102-107
+sdk-typescript/src/v2/clientOptionKeys.ts
+  s_452c5947994872::t_882552720b2c7d 59
+sdk-typescript/tests/desktop-create.test.ts
+  s_452c5947994872::t_82db97a5459483 200-235
+  s_452c5947994872::t_172aa43717906d 91-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "57dcd7d062f9d1b1673b6748b1427705b1c71ae3",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

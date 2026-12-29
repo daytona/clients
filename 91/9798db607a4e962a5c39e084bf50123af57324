@@ -1,0 +1,23 @@
+cli/cmd/sandbox_create_gpu_test.go
+  s_60f09fdc50f530::t_d8dfcb43ccd539 133-138,150
+cli/cmd/sandbox_create_gpu.go
+  s_60f09fdc50f530::t_d8dfcb43ccd539 39-40,61,65,67-69
+cli/README.md
+  s_60f09fdc50f530::t_aa2f73ab6ab959 1432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "919798db607a4e962a5c39e084bf50123af57324",
+  "prompts": {},
+  "sessions": {
+    "s_60f09fdc50f530": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99c8aa00ffezshLDdx2Q4D4fO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

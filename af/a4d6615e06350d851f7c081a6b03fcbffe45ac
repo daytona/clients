@@ -1,0 +1,36 @@
+sdk-go/pkg/daytona/process_path_ids_test.go
+  s_c5ce68ac930bf2::t_4c500c5b8fe34e 228-241,245-252
+  s_c5ce68ac930bf2::t_eb6d6cf8a4ada0 242-244
+sdk-ruby/lib/daytona/util.rb
+  s_c5ce68ac930bf2::t_f433a5b261ee6f 108-112,129
+sdk-typescript/src/utils/PathSegment.ts
+  s_c5ce68ac930bf2::t_f433a5b261ee6f 24,30-39
+  s_c5ce68ac930bf2::t_a15d21f62db0e5 40-41
+sdk-ruby/spec/daytona/path_ids_spec.rb
+  s_c5ce68ac930bf2::t_4c500c5b8fe34e 83-103
+sdk-go/pkg/daytona/path_segment.go
+  s_c5ce68ac930bf2::t_f433a5b261ee6f 22,33-51
+sdk-java/src/test/java/io/daytona/sdk/ProcessPathIdsTest.java
+  s_c5ce68ac930bf2::t_4c500c5b8fe34e 189-213
+sdk-java/src/main/java/io/daytona/sdk/PathSegment.java
+  s_c5ce68ac930bf2::t_f433a5b261ee6f 10,50-55,57
+sdk-typescript/src/__tests__/Process.pathIds.server.test.ts
+  s_c5ce68ac930bf2::t_4c500c5b8fe34e 12,224-243
+  s_c5ce68ac930bf2::t_cd7d4dadc21df9 244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "afa4d6615e06350d851f7c081a6b03fcbffe45ac",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

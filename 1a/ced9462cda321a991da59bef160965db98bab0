@@ -1,0 +1,24 @@
+sdk-go/internal/events/dispatch.go
+  s_4e3f9dcca99e0b::t_29958406df6963 218-221,234
+sdk-go/internal/events/delivery_test.go
+  s_4e3f9dcca99e0b::t_29958406df6963 113-142
+sdk-go/internal/events/hub.go
+  s_4e3f9dcca99e0b::t_29958406df6963 85-88,332-333
+  s_4e3f9dcca99e0b::t_6324e2028fe3aa 334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1aced9462cda321a991da59bef160965db98bab0",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

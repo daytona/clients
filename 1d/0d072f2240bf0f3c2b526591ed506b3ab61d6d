@@ -1,0 +1,24 @@
+changelog.d/wake-codes-go.added.md
+  h_e7759ddd73fa65 1-5
+changelog.d/wake-codes-python.added.md
+  h_e7759ddd73fa65 1-5
+changelog.d/wake-codes-typescript.added.md
+  h_e7759ddd73fa65 1-5
+sdk-go/toolbox_routes_dynamic_test.go
+  h_e7759ddd73fa65 62-66
+sdk-python/src/daytona/v2/_sync/daytona.py
+  h_e7759ddd73fa65 21
+sdk-typescript/src/v2/clientConfig.ts
+  h_e7759ddd73fa65 184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1d0d072f2240bf0f3c2b526591ed506b3ab61d6d",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

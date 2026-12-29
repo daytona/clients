@@ -1,0 +1,21 @@
+mcp/sandboxtest/process_logs_test.go
+  s_44b589a858e08e::t_00639ae6bc0a68 147-148
+mcp/sandboxtest/process_stream.go
+  s_44b589a858e08e::t_e954ad9eb6a1c2 39,58-60,73-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "86268aef2eb4dfac5c696588960b47875a75bd8b",
+  "prompts": {},
+  "sessions": {
+    "s_44b589a858e08e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcb10e841ffeqJqKsOajDa6jW3",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

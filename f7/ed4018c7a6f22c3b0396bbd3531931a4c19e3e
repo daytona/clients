@@ -1,0 +1,36 @@
+sdk-ruby/spec/daytona/path_ids_spec.rb
+  s_c5ce68ac930bf2::t_e694c3c55b5cf5 241-260
+  s_c5ce68ac930bf2::t_694007ad67fe3d 240
+sdk-ruby/lib/daytona/process.rb
+  s_c5ce68ac930bf2::t_8832a31bee2582 141,158,191-192,222,419-420,457,578,598,639
+sdk-typescript/src/__tests__/Process.pathIds.server.test.ts
+  s_c5ce68ac930bf2::t_2d39201eff4c9c 203,215
+  s_c5ce68ac930bf2::t_e48464047a7953 185-202,204-214
+sdk-java/src/test/java/io/daytona/sdk/ProcessPathIdsTest.java
+  s_c5ce68ac930bf2::t_73fb8f91bb640e 21,44-45,47-54,119,127-129,134,138,143,153,158,168,190-208
+  s_c5ce68ac930bf2::t_f5a7370076224b 209-211
+sdk-go/pkg/daytona/process_path_ids_test.go
+  s_c5ce68ac930bf2::t_dcc2c5540eb939 251-282
+sdk-java/src/main/java/io/daytona/sdk/Process.java
+  s_c5ce68ac930bf2::t_8832a31bee2582 166,178,203,220-221,299-300,315,464,477,491
+sdk-go/pkg/daytona/process.go
+  s_c5ce68ac930bf2::t_8832a31bee2582 323-325,355-357,409-411,482-484,532-537,974-976,1004-1006,1036-1038
+sdk-typescript/src/Process.ts
+  s_c5ce68ac930bf2::t_8832a31bee2582 270,291,332-333,376,510-511,547,753,784,815
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f7ed4018c7a6f22c3b0396bbd3531931a4c19e3e",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

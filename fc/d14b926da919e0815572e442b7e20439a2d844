@@ -1,0 +1,23 @@
+cli/cmd/sandbox_restart_test.go
+  s_fde21ccf5b6ab2::t_4c1dd244cca4e6 42,61-70
+  s_fde21ccf5b6ab2::t_27f4538639925e 71-72
+cli/internal/workload/wait.go
+  s_fde21ccf5b6ab2::t_4c1dd244cca4e6 36-37,156-159
+  s_fde21ccf5b6ab2::t_a4d36dd44a9198 160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fcd14b926da919e0815572e442b7e20439a2d844",
+  "prompts": {},
+  "sessions": {
+    "s_fde21ccf5b6ab2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd7300a0fffeT5Gql85ZhyFQ19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

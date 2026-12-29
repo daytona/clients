@@ -1,0 +1,26 @@
+.github/workflows/sdk_publish.yaml
+  s_c500ab4b673bbb::t_55a31da5fe24d0 1743-1747
+  s_c500ab4b673bbb::t_96e631e8728793 86-91,93
+  s_c500ab4b673bbb::t_c19bb882ecbd20 92,94
+  s_c500ab4b673bbb::t_206b3d1e4ca1ee 2024,2026,2028,2276-2283,2285,2308
+  s_c500ab4b673bbb::t_de68cb7bd177ed 2284
+upgrade/scripts/publish-channels.test.mjs
+  s_c500ab4b673bbb::t_ce44abc7e3e0cf 64,306-323,804-805,910,916-917,927,932
+  s_c500ab4b673bbb::t_ad68c1919ddc0f 920,926
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "13270ab166071974a412ad6980f7de6f1581dd7a",
+  "prompts": {},
+  "sessions": {
+    "s_c500ab4b673bbb": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6cb2cde1ffenywLy75vBNkUN1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

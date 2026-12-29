@@ -1,0 +1,19 @@
+cli/internal/mcp/server/results.go
+  s_6423f285a2e300::t_6fbbb530fcbc7f 56-60,68-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c5054d5644bd7ebdb19ae7ed6c5f458fe358d9d3",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

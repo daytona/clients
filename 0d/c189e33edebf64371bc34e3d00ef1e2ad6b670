@@ -1,0 +1,24 @@
+sdk-go/internal/events/routing.go
+  s_4e3f9dcca99e0b::t_12948619e19e1f 18,66,140-147,149,152-166
+sdk-go/internal/events/routing_test.go
+  s_4e3f9dcca99e0b::t_32384116202721 213-255,258-277
+  s_4e3f9dcca99e0b::t_737a8086aec65f 256-257
+sdk-go/internal/events/hub.go
+  s_4e3f9dcca99e0b::t_12948619e19e1f 181-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0dc189e33edebf64371bc34e3d00ef1e2ad6b670",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

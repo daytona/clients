@@ -1,0 +1,36 @@
+sdk-python/src/daytona/v2/_gen/api/models/organization_api_key.py
+  s_946c928998198e::t_6ef9fc5ac15b2f 21,38,46,51,53,103-107,133-137,143-147,160,168,172-173
+sdk-python/src/daytona/v2/_gen/api/models/create_organization_api_key_request.py
+  s_946c928998198e::t_6ef9fc5ac15b2f 39-40,43,45,95-99,105-109,122,125-126
+cli/gen/api/types.gen.go
+  s_946c928998198e::t_6ef9fc5ac15b2f 3362-3366,3368-3369,3380-3385,5165-5168,5190-5193,5205-5209,5223-5226,5248-5251,5264-5268,5943-5946,9122-9127
+  s_946c928998198e::t_3546ed85d8c3b5 9128-9129
+sdk-typescript/src/v2/gen/api.ts
+  s_946c928998198e::t_6ef9fc5ac15b2f 594,634-637,1322,1880,4645-4650,4654-4655,4669-4676,6569-6573,6603-6608,6623-6629,7264-7269,11990,12000-12009,12091-12098,12118-12127
+contract/api-openapi.json
+  s_946c928998198e::t_d73843c1edcdf1 2719-2728,2730,2750-2757,6440-6449,6498-6505,6529-6536,7950-7957,16454,16516-16531,16618,16626-16634,16646-16660,22283,22357-22361,22462-22466,26291-26295,26397-26401,26485-26489,26498,26591-26595,26654-26658,26722-26724,26726
+  s_946c928998198e::t_2340c0419dfc25 26725
+sdk-go/internal/gen/api/models.gen.go
+  s_946c928998198e::t_6ef9fc5ac15b2f 3362-3366,3368-3369,3380-3385,5165-5168,5190-5193,5205-5209,5223-5226,5248-5251,5264-5268,5943-5946,9122-9127
+  s_946c928998198e::t_30162d600c2b5b 9128-9129
+sdk-python/src/daytona/v2/_gen/api/models/organization_api_key_with_token.py
+  s_946c928998198e::t_6ef9fc5ac15b2f 21,74,82,87,90,151-155,181-185,191-195,208,216,221
+sdk-python/src/daytona/v2/_gen/api/models/project.py
+  s_946c928998198e::t_6ef9fc5ac15b2f 41,49,104-108,123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "da5d37d192982299482f59afbe8d81e0c2c1dc02",
+  "prompts": {},
+  "sessions": {
+    "s_946c928998198e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c561842ffeAxtrhtzznjdB3z",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

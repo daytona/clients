@@ -1,0 +1,49 @@
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_1cb2133fbef6d9::t_d19ac8a6f8e813 153-156,210-212
+  s_9f7258835fcbba::t_c158a2e1362166 160-162
+sdk-python/src/daytona/v2/daytona.py
+  s_1cb2133fbef6d9::t_daae798ba6617b 338-341,395
+  s_9f7258835fcbba::t_d61b8693945056 54
+  s_1cb2133fbef6d9::t_833b7836f179e1 396-397
+  s_9f7258835fcbba::t_fbba6c293bf16c 345-347,981,991-994,996,998-1004,1012,1105-1108,1110
+sdk-python/tests/test_wait_deadlines.py
+  s_9f7258835fcbba::t_48481265b728f4 163-164,170,172-173,177-180
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_9f7258835fcbba::t_c158a2e1362166 510,598-599,603-605
+sdk-python/src/daytona/v2/sandbox.py
+  s_9f7258835fcbba::t_fbba6c293bf16c 1590-1591,1595-1597,1631,1705,1727
+sdk-python/tests/test_capacity_submission.py
+  s_9f7258835fcbba::t_89cb0cd71e9d17 126-135,137,145,147-150,197-208,210-215,238,241
+sdk-python/tests/test_core.py
+  s_9f7258835fcbba::t_48481265b728f4 4972,4982,6573,6638,6662,6664,6963,7548,7709,7928,12887,12905,12908,13423,13451,13461,13508,13548,13556,13558-13561,14013
+sdk-python/tests/test_gpu_create.py
+  s_9f7258835fcbba::t_48481265b728f4 61
+sdk-python/tests/test_capacity_wait_budgets.py
+  s_9f7258835fcbba::t_89cb0cd71e9d17 1-90
+sdk-python/tests/test_start_wait.py
+  s_9f7258835fcbba::t_48481265b728f4 15,20,34-36,40-41,43-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be9a1e367866f03c6d68b859a83598247047d58d",
+  "prompts": {},
+  "sessions": {
+    "s_1cb2133fbef6d9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af7a55ffek3SCYb7CAEHL1G",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_9f7258835fcbba": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d867f5584ffevWbWo8sulkf4K8",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

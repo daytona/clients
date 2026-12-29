@@ -1,0 +1,24 @@
+sdk-python/src/daytona/internal/event_dispatcher.py
+  s_e8d5de05b9612d::t_d82dd38d332fda 63-64
+sdk-python/pyproject.toml
+  s_e8d5de05b9612d::t_04179b167d8c43 44
+  s_e8d5de05b9612d::t_8600cc8e366384 21-24
+poetry.lock
+  s_e8d5de05b9612d::t_bd3cb0691a6bab 1104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d8d7f7d062c354fb6458c9100deb8e62a8c35cf7",
+  "prompts": {},
+  "sessions": {
+    "s_e8d5de05b9612d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc423d61cffefa7r6T1LWk8Kms",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

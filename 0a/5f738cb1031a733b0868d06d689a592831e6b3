@@ -1,0 +1,25 @@
+upgrade/MIGRATION.md
+  s_60f09fdc50f530::t_9fa04e3e3cebfc 119,132
+upgrade/scripts/gen-guide.mjs
+  s_60f09fdc50f530::t_e623b9ccbdb01c 57,63
+changelog.d/upgrade-gpu-create.added.md
+  s_60f09fdc50f530::t_e623b9ccbdb01c 3-4,13-19
+upgrade/scripts/migration-notes.test.mjs
+  s_60f09fdc50f530::t_9fa04e3e3cebfc 143-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0a5f738cb1031a733b0868d06d689a592831e6b3",
+  "prompts": {},
+  "sessions": {
+    "s_60f09fdc50f530": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99c8aa00ffezshLDdx2Q4D4fO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

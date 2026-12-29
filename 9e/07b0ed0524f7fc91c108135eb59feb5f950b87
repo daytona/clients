@@ -1,0 +1,27 @@
+cli/internal/api/served_url_test.go
+  s_4752738bd044ff::t_254d19813ecf9d 39-40
+cli/internal/mcp/apitools/regional_base_test.go
+  s_4752738bd044ff::t_5f972950297c52 1-48
+cli/internal/toolbox/target_test.go
+  s_4752738bd044ff::t_8982c6a43f5723 52-53,55-65,74,76
+cli/internal/api/served_url.go
+  s_4752738bd044ff::t_35eba13ae991fc 27-28,30,41
+cli/internal/toolbox/signing.go
+  s_4752738bd044ff::t_9fbaf2e42244bc 66-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9e07b0ed0524f7fc91c108135eb59feb5f950b87",
+  "prompts": {},
+  "sessions": {
+    "s_4752738bd044ff": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c5a5c4effeY5YcFV59n28nyu",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+cli/cmd/sandbox_ssh.go
+  s_112839057f1603::t_9b97453026808a 59-61
+cli/cmd/sandbox_ssh_test.go
+  s_112839057f1603::t_0ee6502f033957 248-249,255-262,264-286,288-291
+  s_112839057f1603::t_a123e2aeb53cd7 250-254,263,287
+cli/internal/toolbox/ssh.go
+  s_112839057f1603::t_9b97453026808a 63-69,111-126
+  s_112839057f1603::t_26a0d06b807ad1 127-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "30c8adcb29346e141a2505e45ab547ae2d5ace4c",
+  "prompts": {},
+  "sessions": {
+    "s_112839057f1603": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c49b816ffe5ylcCZU7jqXm0Z",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

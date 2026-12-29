@@ -1,0 +1,18 @@
+upgrade/mapping/mapping.json
+  h_e7759ddd73fa65 219,234
+upgrade/python/src/daytona_upgrade/mapping.json
+  h_e7759ddd73fa65 219,234
+upgrade/typescript/src/mapping.json
+  h_e7759ddd73fa65 219,234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b022e5482d813d5c5cf7016bacd16e37ea7f84c0",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

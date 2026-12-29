@@ -1,0 +1,46 @@
+sdk-go/create_terminal_context_test.go
+  s_dce2d29454ac5a::t_7314021e826b09 1-36,38-76
+  s_dce2d29454ac5a::t_802a97d49cf2af 37
+  s_d211af74f3a688::t_2739be9ca0b13d 77-98
+sdk-go/create_wait_test.go
+  s_dce2d29454ac5a::t_7f3d58e03b3025 17,55-62
+sdk-go/create_from_build_test.go
+  s_dce2d29454ac5a::t_6396bec5dd0f4e 222-226
+sdk-go/create_submit.go
+  s_d211af74f3a688::t_33fa274055de75 76
+  s_dce2d29454ac5a::t_b2f5322e49f2ac 42-44
+  s_dce2d29454ac5a::t_6396bec5dd0f4e 57-62,74
+  s_dce2d29454ac5a::t_c906851baffe0c 36-41,45,63-73,75,77-79,158
+sdk-go/create_terminal_test.go
+  s_dce2d29454ac5a::t_8bb85b2e84a494 38-39
+  s_dce2d29454ac5a::t_3b204872d68484 9,74-76,88
+  s_d211af74f3a688::t_33fa274055de75 122
+  s_dce2d29454ac5a::t_d55fc94d8499c0 133-177
+  s_dce2d29454ac5a::t_563d116a83d8f6 51,53-57
+  s_dce2d29454ac5a::t_7f3d58e03b3025 1-8,10-37,40-50,52,58-73,77-87,89-104,106-121,123-132
+  s_dce2d29454ac5a::t_317d5ee14b5759 105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7ab2c052685cf3981ff678574c1afe5bd91dcd8e",
+  "prompts": {},
+  "sessions": {
+    "s_d211af74f3a688": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af9eaaffeMEYL5qzgSuZ8Kw",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_dce2d29454ac5a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae7454ffeXbpa0SEeL1Qyaz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

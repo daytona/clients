@@ -1,0 +1,43 @@
+AGENTS.md
+  s_b751a2cb662fbd::t_f76a62da7dd549 247-251
+cli/internal/toolbox/transfer.go
+  s_b751a2cb662fbd::t_70b62ee2f8430f 19-20,23-27,77,131
+cli/internal/toolbox/client.go
+  s_b751a2cb662fbd::t_70b62ee2f8430f 184-186,217-219
+cli/internal/toolbox/redirect_test.go
+  s_b751a2cb662fbd::t_ed29d688fa1429 1-87
+cli/internal/api/client.go
+  s_b751a2cb662fbd::t_fa2c4e56ea1239 62,67,276-279,299-302
+  s_b751a2cb662fbd::t_841d6c596f0e18 303
+cli/internal/auth/oidc_test.go
+  s_b751a2cb662fbd::t_eb16f1f2b22a3a 10-11,21,320-356
+cli/cmd/image_direct_upload.go
+  s_b751a2cb662fbd::t_b40f70b97a0bbb 62,292-294
+  s_b751a2cb662fbd::t_791f027a764821 295
+changelog.d/cli-no-redirects.changed.md
+  s_b751a2cb662fbd::t_3cbfff7a4d3289 1-8
+cli/internal/api/redirect.go
+  s_b751a2cb662fbd::t_752987433d685b 1-41
+cli/internal/auth/oidc.go
+  s_b751a2cb662fbd::t_8efea4ec53e324 52,57-59,166,171-173
+cli/cmd/image_direct_upload_test.go
+  s_b751a2cb662fbd::t_c187a572afe57e 312
+cli/internal/api/redirect_test.go
+  s_b751a2cb662fbd::t_2dcea78395800f 1-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6fbba92d19ba009a06058efda46dfa0429df7c07",
+  "prompts": {},
+  "sessions": {
+    "s_b751a2cb662fbd": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9fee0edbffeBCuHZ3w6W68rw4",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

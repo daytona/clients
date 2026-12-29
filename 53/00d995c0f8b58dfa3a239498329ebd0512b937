@@ -1,0 +1,168 @@
+changelog.d/cli-anonymous-images.added.md
+  h_e7759ddd73fa65 1-5
+changelog.d/cli-completion-values.added.md
+  h_e7759ddd73fa65 1-8
+changelog.d/cli-cp-stdio.breaking.md
+  h_e7759ddd73fa65 1-10
+changelog.d/cli-exec-name.added.md
+  h_e7759ddd73fa65 1-4
+changelog.d/cli-exec-tag.added.md
+  h_e7759ddd73fa65 1-5
+changelog.d/cli-fork-memory.added.md
+  h_e7759ddd73fa65 1-6
+changelog.d/cli-list-empty-name.fixed.md
+  h_e7759ddd73fa65 1-4
+changelog.d/cli-port-in-use.added.md
+  h_e7759ddd73fa65 1-4
+changelog.d/cli-process-kill-all.added.md
+  h_e7759ddd73fa65 1-8
+changelog.d/cli-sandbox-access-token.added.md
+  h_e7759ddd73fa65 1-5
+changelog.d/cli-sandbox-network-policy.added.md
+  h_e7759ddd73fa65 1-6
+changelog.d/cli-sandbox-secrets.added.md
+  h_e7759ddd73fa65 1-6
+changelog.d/cli-secret-set-create-race.fixed.md
+  h_e7759ddd73fa65 1-6
+changelog.d/cli-shell-sessions.added.md
+  h_e7759ddd73fa65 1-6
+changelog.d/cli-snapshot-list-filters.added.md
+  h_e7759ddd73fa65 1-3
+changelog.d/docs-fs-no-tilde.changed.md
+  h_e7759ddd73fa65 1-2
+changelog.d/docs-if-match.changed.md
+  h_e7759ddd73fa65 2-9
+changelog.d/docs-lifecycle-deadlines.changed.md
+  h_e7759ddd73fa65 1-4
+changelog.d/docs-recording-status.changed.md
+  h_e7759ddd73fa65 1-8
+changelog.d/docs-search-default-order.changed.md
+  h_e7759ddd73fa65 1-4
+changelog.d/docs-terminal-state-error.changed.md
+  h_e7759ddd73fa65 1-4
+changelog.d/docs-ts-runtimes.changed.md
+  h_e7759ddd73fa65 1-4
+changelog.d/examples-computer-use.added.md
+  h_e7759ddd73fa65 1-4
+cli/README.md
+  h_e7759ddd73fa65 106-107,111,120-122,150-153,228-233,248-277,395-399,401,429-437,488-489,544-559,643-645,661,671-672,717,727-733,737,739,795
+cli/cmd/auth_test.go
+  h_e7759ddd73fa65 470
+cli/cmd/blank_args_test.go
+  h_e7759ddd73fa65 99
+cli/cmd/completion.go
+  h_e7759ddd73fa65 1-177
+cli/cmd/completion_test.go
+  h_e7759ddd73fa65 1-191
+cli/cmd/image.go
+  h_e7759ddd73fa65 14,94-117,120,133-137,140,144-146,148,172-173
+cli/cmd/image_create.go
+  h_e7759ddd73fa65 23,25,31-35,49-54,78
+cli/cmd/image_cursor.go
+  h_e7759ddd73fa65 83
+cli/cmd/image_list.go
+  h_e7759ddd73fa65 23-25,46-50,105
+cli/cmd/image_test.go
+  h_e7759ddd73fa65 12-13,19-20,58-80,102-114,213-228
+cli/cmd/root.go
+  h_e7759ddd73fa65 155
+cli/cmd/sandbox_actions_more_test.go
+  h_e7759ddd73fa65 650-700
+cli/cmd/sandbox_cp.go
+  h_e7759ddd73fa65 25,27,39-43,54-61,72-81,87-96,103-111,118-120,129-138,145-163
+cli/cmd/sandbox_cp_more_test.go
+  h_e7759ddd73fa65 95,106-107,157,165-167
+cli/cmd/sandbox_cp_stdio_test.go
+  h_e7759ddd73fa65 1-96
+cli/cmd/sandbox_exec.go
+  h_e7759ddd73fa65 51,57-59,68,82-91,131-136,168-169
+cli/cmd/sandbox_fork.go
+  h_e7759ddd73fa65 20,26-30,32-39,59-64,66-67,72
+cli/cmd/sandbox_port.go
+  h_e7759ddd73fa65 37,68-92
+cli/cmd/sandbox_process.go
+  h_e7759ddd73fa65 11,27,29,34,42-46,67-69,74-80,99,226-304
+cli/cmd/sandbox_process_tags_test.go
+  h_e7759ddd73fa65 1-129
+cli/cmd/sandbox_session.go
+  h_e7759ddd73fa65 1-444
+cli/cmd/sandbox_session_test.go
+  h_e7759ddd73fa65 1-345
+cli/cmd/sandbox_settings.go
+  h_e7759ddd73fa65 1-496
+cli/cmd/sandbox_settings_test.go
+  h_e7759ddd73fa65 1-252
+cli/cmd/secret.go
+  h_e7759ddd73fa65 40-41,97-105,107
+cli/cmd/secret_registry_more_test.go
+  h_e7759ddd73fa65 7,255-282
+cli/cmd/snapshot.go
+  h_e7759ddd73fa65 88,92,96-98,103-113,117,120,141-142
+cli/cmd/snapshot_test.go
+  h_e7759ddd73fa65 47-64
+cli/internal/api/client.go
+  h_e7759ddd73fa65 171-177,182,188,193,196,199,201
+cli/internal/toolbox/process_client.go
+  h_e7759ddd73fa65 7,12,14,165-203
+cli/internal/toolbox/session_client.go
+  h_e7759ddd73fa65 1-56
+cli/internal/toolbox/transfer.go
+  h_e7759ddd73fa65 28-64,67,72,75-76,78-89,93-99,102,105-115
+examples/README.md
+  h_e7759ddd73fa65 45-46,62,86,96
+examples/package.json
+  h_e7759ddd73fa65 17
+examples/python/computer_use.py
+  h_e7759ddd73fa65 1-118
+examples/python/test_examples.py
+  h_e7759ddd73fa65 24,38,40-45,65-71,139-148,459,465-522,1203-1325
+examples/run-examples.sh
+  h_e7759ddd73fa65 17-18,34-37
+examples/typescript/computer-use/index.ts
+  h_e7759ddd73fa65 1-122
+examples/typescript/examples.test.ts
+  h_e7759ddd73fa65 26,46-47,440-522
+examples/typescript/test-support/fake-sdk.ts
+  h_e7759ddd73fa65 15,60-69,86-87,105-106,265,275-314
+sdk-go/README.md
+  h_e7759ddd73fa65 101-102
+sdk-go/computer_use_recording.go
+  h_e7759ddd73fa65 28-35,56-60,77-99,114-115,137-139
+sdk-go/errors_categories.go
+  h_e7759ddd73fa65 34-38
+sdk-go/errors_details.go
+  h_e7759ddd73fa65 7-9
+sdk-go/fs.go
+  h_e7759ddd73fa65 17-18
+sdk-go/sandbox_info.go
+  h_e7759ddd73fa65 129-130,137-138
+sdk-python/README.md
+  h_e7759ddd73fa65 611-614,827-828,1144-1145,1360-1362,1375-1396
+sdk-python/src/daytona/v2/_sync/computer_use_services.py
+  h_e7759ddd73fa65 256-265,269-276,280-288,292-312
+sdk-python/src/daytona/v2/computer_use_services.py
+  h_e7759ddd73fa65 397-405,419-439,453-460,468-477
+sdk-python/src/daytona/v2/errors.py
+  h_e7759ddd73fa65 201-205,233-244
+sdk-python/src/daytona/v2/types.py
+  h_e7759ddd73fa65 305-308
+sdk-typescript/README.md
+  h_e7759ddd73fa65 200-215,557-560,1030-1031,1251-1253,1266-1287,1334-1336
+sdk-typescript/src/v2/ComputerUseNamespaces.ts
+  h_e7759ddd73fa65 341-349,357-376,384-391,396-403
+sdk-typescript/src/v2/errors/DaytonaError.ts
+  h_e7759ddd73fa65 333-336,372-383
+sdk-typescript/src/v2/types.ts
+  h_e7759ddd73fa65 387-390
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5300d995c0f8b58dfa3a239498329ebd0512b937",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

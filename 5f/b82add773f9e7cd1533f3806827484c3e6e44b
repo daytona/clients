@@ -1,0 +1,37 @@
+scripts/bundle_v0_python.py
+  s_369c2502586dbd::t_22bcc6b48e8b2c 460
+changelog.d/v0-object-store-environment.fixed.md
+  s_369c2502586dbd::t_be2f11007c73ce 6-19
+scripts/bundle_v0_python_environment.py
+  s_369c2502586dbd::t_a119a8929f50ad 14-25,29-30,41-44
+  s_369c2502586dbd::t_69966e3a140844 26-28,114-115,144-145,154-155,169,208-211,213-214
+  s_369c2502586dbd::t_2ae98573bd1dda 182-189,191-195,204,220
+  s_369c2502586dbd::t_e981cf7c684919 159-163
+sdk-python/tests/test_v0_bundle.py
+  s_369c2502586dbd::t_e6c8d99d814f24 14,565-568,610-616,742-847
+.github/workflows/sdk-ci.yaml
+  s_369c2502586dbd::t_058298d1407092 132
+sdk-python/tests/test_v0_bundle_environment.py
+  s_369c2502586dbd::t_e981cf7c684919 225,232-233,268-270,273-283,341-348
+  s_369c2502586dbd::t_98f3df774a9b27 239-267
+  s_369c2502586dbd::t_edd0df88ae6938 209,271-272,284-340
+  s_369c2502586dbd::t_602f678d1606a6 349-350
+AGENTS.md
+  s_369c2502586dbd::t_22bcc6b48e8b2c 319-325
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5fb82add773f9e7cd1533f3806827484c3e6e44b",
+  "prompts": {},
+  "sessions": {
+    "s_369c2502586dbd": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8aa2627affdi3qGY0c4Ag8JUV",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

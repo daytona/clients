@@ -1,0 +1,130 @@
+changelog.d/804.changed.md
+  h_e7759ddd73fa65 1-12
+changelog.d/804.fixed.md
+  h_e7759ddd73fa65 1-6
+changelog.d/docs-go-git-fs-kill.changed.md
+  h_e7759ddd73fa65 1-7
+changelog.d/events-idle-socket.fixed.md
+  h_e7759ddd73fa65 1-7
+changelog.d/events-ticket-retry-hint.fixed.md
+  h_e7759ddd73fa65 1-10
+changelog.d/examples-volumes-share-pull.fixed.md
+  h_e7759ddd73fa65 1-7
+changelog.d/fork-keeps-forked-from.fixed.md
+  h_e7759ddd73fa65 1-5
+cli/README.md
+  h_e7759ddd73fa65 179,182-186
+cli/cmd/image.go
+  h_e7759ddd73fa65 72,83-85
+cli/cmd/sandbox_lifecycle.go
+  h_e7759ddd73fa65 98,109-117
+cli/cmd/sandbox_transition.go
+  h_e7759ddd73fa65 16-21,27,49
+cli/cmd/sandbox_transition_commands_test.go
+  h_e7759ddd73fa65 100-132
+cli/cmd/snapshot.go
+  h_e7759ddd73fa65 175,186-188
+examples/README.md
+  h_e7759ddd73fa65 64,85,150-168
+examples/python/computer_use.py
+  h_e7759ddd73fa65 17,31-35,37,41-46
+examples/python/test_examples.py
+  h_e7759ddd73fa65 23,65-66,81,99-127,167-173,359,361-363,368,427-431,502-522,593,1100,1104-1106,1121,1147-1148,1153-1218,1242-1245,1247-1254,1460
+examples/run-examples.sh
+  h_e7759ddd73fa65 16
+examples/typescript/_common.ts
+  h_e7759ddd73fa65 46-68
+examples/typescript/computer-use/index.ts
+  h_e7759ddd73fa65 14
+examples/typescript/examples.test.ts
+  h_e7759ddd73fa65 44-45,374-375,379-381,387-421,430-434,466-477,572
+examples/typescript/test-support/fake-sdk.ts
+  h_e7759ddd73fa65 48-51,90,110,125-127,130-160,177-179,181,183-184,200,240-247,289-290,310-323
+examples/typescript/test-support/volume-lifecycle.ts
+  h_e7759ddd73fa65 8-10,31-35,50-51,53-60
+examples/volumes_share.py
+  h_e7759ddd73fa65 5,7-20,30-31,33,39,44-67,79-99,101-102,119,122-124,126,130-131,133-144,146,148,150,158,161-171
+examples/volumes_share.ts
+  h_e7759ddd73fa65 5-20,30,32,37-69,72,90,93-95,97,102-103,105-118,120,122,124,133,139-149
+sdk-go/README.md
+  h_e7759ddd73fa65 125-129,131
+sdk-go/git_remote.go
+  h_e7759ddd73fa65 26-28,35,41-43,53-54,67-71,103
+sdk-go/images.go
+  h_e7759ddd73fa65 120-125,131-132
+sdk-go/process_options.go
+  h_e7759ddd73fa65 59-60
+sdk-go/sandbox.go
+  h_e7759ddd73fa65 141-142,147-149
+sdk-go/sandbox_lifecycle_fork_test.go
+  h_e7759ddd73fa65 124-149
+sdk-go/sandbox_transition.go
+  h_e7759ddd73fa65 13-16
+sdk-go/sandbox_transition_methods_test.go
+  h_e7759ddd73fa65 147-207
+sdk-go/snapshots.go
+  h_e7759ddd73fa65 85-90,96-97
+sdk-go/transfer_options.go
+  h_e7759ddd73fa65 25-27
+sdk-python/README.md
+  h_e7759ddd73fa65 1553,1557-1562
+sdk-python/src/daytona/v2/_events.py
+  h_e7759ddd73fa65 45,328,331,1162,1168,1177,1179-1191,1251-1253,1297-1299
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  h_e7759ddd73fa65 166-170
+sdk-python/src/daytona/v2/_sync/services.py
+  h_e7759ddd73fa65 129-138,309-319
+sdk-python/src/daytona/v2/_transition_retry.py
+  h_e7759ddd73fa65 4,6-12,14,39-40
+sdk-python/src/daytona/v2/sandbox.py
+  h_e7759ddd73fa65 1024-1025,1027-1029,1933-1937
+sdk-python/src/daytona/v2/services.py
+  h_e7759ddd73fa65 70,402-414,805-818
+sdk-python/src/daytona/v2/types.py
+  h_e7759ddd73fa65 392-394,1053-1054
+sdk-python/tests/test_core.py
+  h_e7759ddd73fa65 2021-2056
+sdk-python/tests/test_events.py
+  h_e7759ddd73fa65 1044-1116,3193-3242
+sdk-python/tests/test_fork_retry_state.py
+  h_e7759ddd73fa65 15,18,33
+sdk-python/tests/test_sandbox_transition_operations.py
+  h_e7759ddd73fa65 16,20,84,146,172-301
+sdk-python/tests/test_transition_retry.py
+  h_e7759ddd73fa65 8-9,39-47,52,158,181
+sdk-typescript/README.md
+  h_e7759ddd73fa65 1491,1495-1500
+sdk-typescript/src/v2/Daytona.ts
+  h_e7759ddd73fa65 407-410
+sdk-typescript/src/v2/Images.ts
+  h_e7759ddd73fa65 22,31,384-392,394-395
+sdk-typescript/src/v2/Sandbox.ts
+  h_e7759ddd73fa65 576-582,992,1079-1082,1293,1326
+sdk-typescript/src/v2/Snapshots.ts
+  h_e7759ddd73fa65 18-19,83-91,93-94
+sdk-typescript/src/v2/events.ts
+  h_e7759ddd73fa65 1301-1307,1389,1391-1405
+sdk-typescript/src/v2/http.ts
+  h_e7759ddd73fa65 1909-1913
+sdk-typescript/src/v2/sandboxTransitionRetry.ts
+  h_e7759ddd73fa65 6,10-11,15-33,49,51
+sdk-typescript/src/v2/types.ts
+  h_e7759ddd73fa65 50-52
+sdk-typescript/tests/events.test.ts
+  h_e7759ddd73fa65 29,1985-2069,2647-2667
+sdk-typescript/tests/malformed-responses.test.ts
+  h_e7759ddd73fa65 531-557
+sdk-typescript/tests/sandbox-transition-retry.test.ts
+  h_e7759ddd73fa65 8-10,184-248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8395fc05a31ffbc29f4610f3469616cea26b6c64",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+cli/auth/callback_test.go
+  s_fb1ba73bacc9b8::t_e413e8c83143bd 25-26,30-51,54-55,274-276,278-279
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6f6a62a707d340df65f13ca9574608f841bbcabc",
+  "prompts": {},
+  "sessions": {
+    "s_fb1ba73bacc9b8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718cafffeDiSO6L2trrzfYg",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

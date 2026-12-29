@@ -1,0 +1,87 @@
+api-client-go/api/openapi.yaml
+  s_ece58d2efdecae::t_049c0886c1bf86 3144-3148,9906,9922-9944
+api-client-go/api_sandbox.go
+  s_ece58d2efdecae::t_ef2beaa1eff253 594,5925
+api-client-go/model_update_sandbox_network_settings.go
+  s_ece58d2efdecae::t_5f805e58adaf80 29-30,149-180,200-202,228
+api-client-java/src/main/java/io/daytona/api/client/api/SandboxApi.java
+  s_ece58d2efdecae::t_21f5ceb4b1a612 6936,6956,6977
+api-client-java/src/main/java/io/daytona/api/client/model/UpdateSandboxNetworkSettings.java
+  s_ece58d2efdecae::t_ac3e0e60baa474 68-72,132-150,208-209,215,225,245,270-272
+api-client-java/src/test/java/io/daytona/api/client/api/SandboxApiTest.java
+  s_ece58d2efdecae::t_71db14342a9e37 745
+api-client-java/src/test/java/io/daytona/api/client/model/UpdateSandboxNetworkSettingsTest.java
+  s_ece58d2efdecae::t_1b7b88715bb76c 64-71
+api-client-python-async/daytona_api_client_async/api/sandbox_api.py
+  s_ece58d2efdecae::t_f11911801c89db 13825,13900,13975
+api-client-python-async/daytona_api_client_async/models/update_sandbox_network_settings.py
+  s_ece58d2efdecae::t_295d3648c6b470 36,38,99-100
+api-client-python/daytona_api_client/api/sandbox_api.py
+  s_ece58d2efdecae::t_aaa5337e66c481 13825,13900,13975
+api-client-python/daytona_api_client/models/update_sandbox_network_settings.py
+  s_ece58d2efdecae::t_f5d8ee73da48a0 36,38,99-100
+api-client-ruby/lib/daytona_api_client/api/sandbox_api.rb
+  s_ece58d2efdecae::t_0450497038428c 3286,3298
+api-client-ruby/lib/daytona_api_client/models/update_sandbox_network_settings.rb
+  s_ece58d2efdecae::t_39ccc58d77f174 27-29,35-36,55-56,93-96,121-122,134
+api-client/src/api/sandbox-api.ts
+  s_ece58d2efdecae::t_b2d0251078a455 2448,3400,4050,4728
+api-client/src/models/update-sandbox-network-settings.ts
+  s_ece58d2efdecae::t_98e94003290c08 30-33
+artifacts/sdk-docs/go-sdk/daytona.mdx
+  s_ece58d2efdecae::t_2506e43502def3 5454-5464
+artifacts/sdk-docs/java-sdk/sandbox.mdx
+  s_ece58d2efdecae::t_97f6e7e6c2a6af 321-333,337
+artifacts/sdk-docs/python-sdk/async/async-sandbox.mdx
+  s_ece58d2efdecae::t_84a81511609385 832,836-837,845-850,859,867-868
+artifacts/sdk-docs/python-sdk/sync/sandbox.mdx
+  s_ece58d2efdecae::t_35ba44db8e1372 828,832-833,841-846,855,863-864
+artifacts/sdk-docs/ruby-sdk/sandbox.mdx
+  s_ece58d2efdecae::t_9a944c4c66f884 690,694-695,702-706,716-722
+artifacts/sdk-docs/typescript-sdk/sandbox.mdx
+  s_ece58d2efdecae::t_23c68f9ac15744 1084-1085,1092-1093,1095-1099,1115-1116
+openapi-specs/api.json
+  s_ece58d2efdecae::t_d9384fd7c6042c 4576,13081-13085
+sdk-go/pkg/daytona/sandbox.go
+  s_ece58d2efdecae::t_397fd53b24025e 2159-2171
+sdk-go/pkg/daytona/sandbox_test.go
+  s_ece58d2efdecae::t_666b3a711901de 1214-1246
+sdk-java/src/main/java/io/daytona/sdk/Sandbox.java
+  s_ece58d2efdecae::t_629f7bf91393e8 566-567,569-582
+sdk-java/src/test/java/io/daytona/sdk/SandboxTest.java
+  s_ece58d2efdecae::t_1b2bb5dcfecb0b 18,480-494
+sdk-python/src/daytona/_async/sandbox.py
+  s_ece58d2efdecae::t_cc00e8d727cc88 1334,1337-1338,1345-1350,1357,1363-1364,1367-1372,1374-1375,1382,1390
+sdk-python/src/daytona/_sync/sandbox.py
+  s_ece58d2efdecae::t_242e8bc87215a3 1348,1351-1352,1359-1364,1371,1377-1378,1381-1386,1388-1389,1396,1404
+sdk-python/tests/conftest.py
+  s_ece58d2efdecae::t_9df490538f9e10 113
+sdk-python/tests/test_async_sandbox.py
+  s_ece58d2efdecae::t_dcca91bfb59352 414-458
+sdk-python/tests/test_sandbox.py
+  s_ece58d2efdecae::t_84d070723012bc 442-478
+sdk-ruby/lib/daytona/sandbox.rb
+  s_ece58d2efdecae::t_1015408ffd0220 311-312,317-321,324-329,331-332,338-339,345
+sdk-ruby/spec/daytona/sandbox_spec.rb
+  s_ece58d2efdecae::t_dcd1fc801f1e5d 360-394
+sdk-typescript/src/Sandbox.ts
+  s_ece58d2efdecae::t_8588847354536a 1303-1304,1309-1310,1312-1316,1325-1326,1333-1334,1337
+sdk-typescript/src/__tests__/Sandbox.test.ts
+  s_ece58d2efdecae::t_19ad4362dac9e6 138,742-769
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6bb6407269a419d745aeaaa9ddd369380231c5ea",
+  "prompts": {},
+  "sessions": {
+    "s_ece58d2efdecae": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbdd3ab75ffen6jkOoHlJiRzMT",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+sdk-python/DEVELOPMENT.md
+  s_5c7374d24969a0::t_8d6eac2e9c7cc8 184-185,386,405-406,410-412
+  s_5c7374d24969a0::t_c4de579b26dbe9 390-391,407-409
+  s_5c7374d24969a0::t_4059450c9ce7c6 413-415
+  s_06d70df979b6e4::t_c7da0bf5234b8b 416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a35adb16bef993ae537c3e33799e68e4d4a7c4c7",
+  "prompts": {},
+  "sessions": {
+    "s_06d70df979b6e4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86aeb198ffeZg7M6KuMa47IPK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_5c7374d24969a0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af2b10ffeGZNMTz3zI535JD",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

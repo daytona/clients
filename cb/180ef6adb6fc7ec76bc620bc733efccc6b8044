@@ -1,0 +1,22 @@
+cli/cmd/image_direct_upload_test.go
+  s_b751a2cb662fbd::t_7210361acd6c39 24
+  s_b751a2cb662fbd::t_7e91e33f812613 321-351
+cli/cmd/image_direct_upload.go
+  s_b751a2cb662fbd::t_ab3beea2f79a94 267-269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cb180ef6adb6fc7ec76bc620bc733efccc6b8044",
+  "prompts": {},
+  "sessions": {
+    "s_b751a2cb662fbd": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9fee0edbffeBCuHZ3w6W68rw4",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

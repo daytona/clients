@@ -1,0 +1,29 @@
+cli/README.md
+  s_1f9c0011c2c8cf::t_6d4201190174e8 1283
+  s_1f9c0011c2c8cf::t_ecf23d40ff74c5 650-670
+  s_1f9c0011c2c8cf::t_16e2a72f92c0a8 1284
+cli/cmd/sandbox_create.go
+  s_1f9c0011c2c8cf::t_a05fa161678d61 243
+cli/cmd/sandbox_create_macos.go
+  s_1f9c0011c2c8cf::t_a05fa161678d61 95
+cli/cmd/sandbox_exec.go
+  s_1f9c0011c2c8cf::t_a05fa161678d61 188
+cli/cmd/sandbox_session.go
+  s_1f9c0011c2c8cf::t_a05fa161678d61 113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "25b4efd3b28eba6d23b01da951f2f8b483f4880a",
+  "prompts": {},
+  "sessions": {
+    "s_1f9c0011c2c8cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d76c88256ffezCTvjQGmOIVTbi",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

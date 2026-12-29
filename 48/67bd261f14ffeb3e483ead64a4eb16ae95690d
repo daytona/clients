@@ -1,0 +1,22 @@
+cli/auth/auth.go
+  s_fb1ba73bacc9b8::t_db83ff01a9640f 29-44,46,48-60,62,64-65,72-73,75,79,82,88-89,91-92,94-96,98-100,102-130,132-134,136-140,142,144-145
+cli/auth/callback_test.go
+  s_fb1ba73bacc9b8::t_482c548e14785e 1-47,49,51-70,72-74,76-337
+  s_fb1ba73bacc9b8::t_24344a929c9494 48,50,71,75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4867bd261f14ffeb3e483ead64a4eb16ae95690d",
+  "prompts": {},
+  "sessions": {
+    "s_fb1ba73bacc9b8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718cafffeDiSO6L2trrzfYg",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

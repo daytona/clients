@@ -1,0 +1,35 @@
+changelog.d/cli-secret-set-update.fixed.md
+  s_8cf91ded6a712d::t_e607dfa63ab651 1-6
+cli/cmd/secret_validation_test.go
+  s_8cf91ded6a712d::t_510d9da90b73fd 18
+  s_8cf91ded6a712d::t_b8bc3f9743fcfb 39,47
+cli/cmd/secret_registry_more_test.go
+  s_8cf91ded6a712d::t_9158a58cfa6111 113,296-307
+  s_8cf91ded6a712d::t_b8bc3f9743fcfb 18,20,24,26-53,89,93-94,97,99-103,108,111,115,155,271-272,289
+cli/README.md
+  s_8cf91ded6a712d::t_654690bbe08a17 545-555,755-758
+  s_8cf91ded6a712d::t_e607dfa63ab651 617-620
+cli/cmd/search_first_test.go
+  s_8cf91ded6a712d::t_b8bc3f9743fcfb 229
+cli/cmd/secret.go
+  s_8cf91ded6a712d::t_bad6eb9a80f01e 39-41,113
+  s_8cf91ded6a712d::t_4d3abc83519011 82-84,86-90,92,94,97-99,101-104,197,200-204,206-213,215-216,218-222,224-225
+changelog.d/cli-secret-set-create-race.fixed.md
+  s_8cf91ded6a712d::t_13908a77ac11d7 2-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b992771920a6559da0e1b0b7f98a459d54dd0014",
+  "prompts": {},
+  "sessions": {
+    "s_8cf91ded6a712d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd312a766ffeQaOWyasXR6dZUf",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

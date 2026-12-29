@@ -1,0 +1,493 @@
+.github/dependabot.yml
+  s_4e3f9dcca99e0b::t_16c4141167cdff 38-41,139-142,203-207,210
+upgrade/typescript/src/mapping.json
+  s_4e3f9dcca99e0b::t_16c4141167cdff 7
+sdk-python/src/daytona/v2/_exports.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 334-339
+sdk-typescript/src/v2/clientConfig.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 112-124,126,130,140-142
+sdk-python/tests/test_namespace_credential_inspection.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 22,33,77,79
+upgrade/typescript/tests/fixtures/suggest-v2-components/input/Sandboxes.vue
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-12
+sdk-python/src/daytona/v2/daytona.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 112,273-274
+sdk-go/sandbox_wait.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 59,73,101-102
+sdk-typescript/runtime-tests/nextjs-standalone/tsconfig.json
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-20
+sdk-typescript/tests/abort-signal.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-473
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 382-383,385-407,930-953,998-1007,1126-1128,1188-1189,1215-1238,1305-1311,1315-1320,1550-1552,1830-1838,1843
+sdk-typescript/runtime-tests/nextjs-standalone/next.config.mjs
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-11
+upgrade/typescript/tests/fixtures/component-scripts/expected/src/Page.astro
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-15
+sdk-python/tests/test_registries_and_bucket_volumes.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-307
+changelog.d/read-text-invalid-utf8.breaking.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-12
+sdk-typescript/runtime-tests/node-cjs/test.cjs
+  s_4e3f9dcca99e0b::t_16c4141167cdff 8-9,15-18
+sdk-typescript/src/v2/abort.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-47
+upgrade/mapping/mapping.json
+  s_4e3f9dcca99e0b::t_16c4141167cdff 7
+sdk-python/src/daytona/v2/registry.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-8
+upgrade/typescript/src/discovery.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 8,17,36,76-78,106-124,134,143
+changelog.d/cli-upgrade-command.added.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-9
+sdk-go/sandbox_lifecycle_review_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 31
+upgrade/typescript/src/upgrade.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 31,128
+sdk-go/e2e/create_from_build_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 23-27,32,40,50,67-85
+  s_4e3f9dcca99e0b::t_131ce9d1fbf5b6 86
+sdk-python/src/daytona/v2/_sync/interpreter.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 132-155
+sdk-typescript/src/v2/FileSystem.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 197-198,364-367,370-375,409,689,748-751,754
+sdk-typescript/tests/transport-url-diagnostics.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 15,36
+sdk-typescript/runtime-tests/deno/run.sh
+  s_4e3f9dcca99e0b::t_16c4141167cdff 9-23
+sdk-go/toolbox_routes_helpers_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 78
+sdk-go/run_code.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 50-60
+sdk-typescript/runtime-tests/runtime-checks.mjs
+  s_4e3f9dcca99e0b::t_16c4141167cdff 55-59,61,108-156
+  s_4e3f9dcca99e0b::t_d3af2e3e67019b 157
+sdk-typescript/src/v2/Volume.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 58,60-87,110-111,255-260,265,284-318
+  s_4e3f9dcca99e0b::t_3636b04d19617b 319-320
+cli/cmd/blank_args_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 105,132
+changelog.d/config-null-fields.breaking.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-19
+sdk-typescript/tests/unit.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 2663-2664,2766,2778-2796,2803-2819,5985,5999,7369
+  s_4e3f9dcca99e0b::t_85ff4293a9fd83 2704-2705
+  s_4e3f9dcca99e0b::t_00efae336d072f 2797-2802
+cli/cmd/upgrade_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-488
+sdk-python/gen/gen_sync.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 79
+sdk-typescript/runtime-tests/nextjs-standalone/package.json
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-18
+sdk-typescript/runtime-tests/nextjs-external/run.sh
+  s_4e3f9dcca99e0b::t_16c4141167cdff 10
+sdk-typescript/src/v2/ProcessWire.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 435-450
+sdk-go/pty_replay_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-451
+changelog.d/827-dependency-floors.changed.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-8
+sdk-go/errors_details.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 9-10,20-22
+sdk-typescript/runtime-tests/nextjs/run.sh
+  s_4e3f9dcca99e0b::t_16c4141167cdff 10
+sdk-go/watch_sse.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 160
+sdk-go/fs_read.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 33-34,41
+sdk-go/git_remote.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 26-28,41-43,48-49,51-53
+sdk-typescript/src/v2/Daytona.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 19,46-47,88
+upgrade/typescript/tests/component-scripts.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-655
+sdk-python/tests/test_error_pickle.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 40
+sdk-typescript/runtime-tests/runtime-checks.d.mts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 11,13-16,28,35-45
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 8,12,14,25-26,28,30-35,37,50,110-111,113-114,126-128,132,136,140-141,151,195,198,207,232,242,256-259,286-295,297-323,329,334-340,342-343,346,348,350-465,467-496,498-504
+sdk-go/sandbox_wait_events_test.go
+  s_4e3f9dcca99e0b::t_d116616e569db2 805,828,1204,1206,1275,1277,1947,1949,2279,2314,2341,2368,2396,2442,2619,2621,2768,2970,3009,3129,3164,3251
+changelog.d/pty-attach-close-error.changed.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-9
+sdk-typescript/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 184
+sdk-typescript/scripts/dependency-floors.mjs
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-30
+sdk-typescript/src/Daytona.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 292
+sdk-python/tests/test_client_lifecycle_contract.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 339
+upgrade/typescript/src/scans.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 11-12,106-107,127,136-141,153-158
+sdk-python/src/daytona/v2/_transport.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 52,876-884,889-895
+sdk-typescript/runtime-tests/nextjs-standalone/run.sh
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-20
+sdk-go/process_stream.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 214,319-341
+sdk-typescript/runtime-tests/lib.sh
+  s_4e3f9dcca99e0b::t_16c4141167cdff 33-44
+changelog.d/download-to-directory.breaking.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-21
+sdk-typescript/runtime-tests/nextjs-webpack/run.sh
+  s_4e3f9dcca99e0b::t_16c4141167cdff 10
+sdk-go/sandbox_lifecycle_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 190-231
+README.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 119
+changelog.d/sdk-registries.added.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-11
+sdk-typescript/tests/transfer-bounds.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 20,803-836
+  s_4e3f9dcca99e0b::t_b22355018ba433 837
+scripts/v0-sdk-version
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-2
+sdk-typescript/runtime-tests/run-all.sh
+  s_4e3f9dcca99e0b::t_16c4141167cdff 118-125,141-154,157
+sdk-typescript/tests/list-pages.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 25
+sdk-typescript/runtime-tests/nextjs-standalone/app/layout.tsx
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-12
+sdk-typescript/src/v2/gen/api-types.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 79-81,98
+sdk-typescript/tests/credential-inspection.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 21,36,258
+sdk-typescript/runtime-tests/nextjs-webpack/app/api/sandboxes/route.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 7-8,14-18
+sdk-typescript/src/v2/boundedAdapter.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 12,104-129,302-304
+  s_4e3f9dcca99e0b::t_40cf5845f11f81 305
+.github/workflows/ci-passed-rerun.yaml
+  s_4e3f9dcca99e0b::t_16c4141167cdff 5-8,21,44-46
+changelog.d/docs-api-reference-notes.changed.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-23
+sdk-go/e2e/images_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 120-126,130,144-145
+upgrade/typescript/src/suggestions.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 36-38,270
+changelog.d/stream-drop-messages.fixed.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-8
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 98-100,213-216,308-342,349-354
+sdk-go/wait_options.go
+  s_4e3f9dcca99e0b::t_ae584f42f25edc 148-149
+  s_4e3f9dcca99e0b::t_16c4141167cdff 188,194
+upgrade/python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 184
+sdk-typescript/tests/platform-options.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 11,23,30-32
+sdk-typescript/runtime-tests/node-esm/test.mjs
+  s_4e3f9dcca99e0b::t_16c4141167cdff 8-9,14-17
+changelog.d/pty-attach-cursor.added.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-4
+sdk-typescript/runtime-tests/nextjs-standalone/app/page.tsx
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-8
+sdk-typescript/src/v2/Session.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 65-73,78,118-119
+upgrade/typescript/tests/fixtures/suggest-v2-components/input/package.json
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1
+sdk-typescript/tests/config-validation.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 10-12,156-199
+  s_4e3f9dcca99e0b::t_4abf8824d6c7e3 200
+sdk-typescript/src/v2/sandboxWait.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 88-89
+sdk-python/lowest-constraints.txt
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-8
+sdk-python/src/daytona/v2/git.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 67-77,140,196-200,270-283,307-316
+sdk-go/registry_example_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-62
+sdk-python/tests/test_watch_transport.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 18,21,221-223,244-246,255-257,343-344,358-393,991-995,997-1008
+sdk-python/tests/test_root_client.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1031,1056
+sdk-typescript/src/v2/types.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 57-58,60-67,71-72,75,91-105,112-113,115,124-129,134-140,142,147-148,150-152,1132-1139,1163-1173,1248-1253,1257,1272-1278,1431-1450,1452-1462,1468-1477,1479-1486
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 522,630-652,697-725,1113-1121,1278-1281,1346-1352,1374-1390,1453-1459,1463-1464,1619-1622,1920
+e2e/e2e.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 11-12,36-43,49-53,143,181,271,293,298,307,313,319-329,340-341,346-367
+  s_4e3f9dcca99e0b::t_f246eaf7e046e6 368-369
+sdk-go/registry_model.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-93
+changelog.d/deno-bulk-read.fixed.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-7
+CONTRIBUTING.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 44
+upgrade/typescript/tests/fixtures/component-scripts/input/src/Sandboxes.svelte
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-22
+sdk-go/sandbox_wait_socket_only_test.go
+  s_4e3f9dcca99e0b::t_d116616e569db2 1186
+AGENTS.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 107-112,165-186,311,495,506-508,730-732,740-742,745-752,1533-1610,1633
+upgrade/typescript/src/components.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-398
+upgrade/typescript/tests/fixtures/component-scripts/input/src/Page.astro
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-15
+sdk-go/wait_request_budget_test.go
+  s_4e3f9dcca99e0b::t_d116616e569db2 605,608,611,654,702
+sdk-go/volume_bucket_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-93
+upgrade/scripts/gen-guide.mjs
+  s_4e3f9dcca99e0b::t_16c4141167cdff 82-92
+upgrade/typescript/README.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 26-130,177,314-315
+sdk-python/src/daytona/v2/process.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 155-159,417-419,422-423,436,471-473,913-915
+scripts/check-no-bundled-v0.sh
+  s_4e3f9dcca99e0b::t_16c4141167cdff 49
+sdk-python/tests/test_toolbox_surface.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 82,1124,1126
+sdk-go/pty_connection.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 8,13,35-57,64-103,127-131,152-154,168-171,173-175,179-196,199,201-210,212,215-216,219-279,281
+upgrade/typescript/src/component-escapes.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-522
+sdk-go/e2e/process_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 10,110-143
+sdk-typescript/src/v2/Process.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 42,158-160,165-166,238-240,301-308,312
+scripts/contract_deployed_test.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-1111
+changelog.d/pty-attach-go-signature.breaking.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-5
+sdk-go/sandbox_lifecycle.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 7,99,162
+sdk-go/watch_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 161-190
+sdk-typescript/src/v2/http.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 294-298,308,312,1637-1642,1647-1648,2113-2115,2117,2122,2128-2129,2131,2139
+changelog.d/pty-attach-replay.fixed.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-7
+sdk-python/src/daytona/v2/services.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 26,35-36,79,94,100,985,991-996,1005-1014,1033-1034,1053-1097,1559-1639
+sdk-typescript/src/v2/Registries.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-155
+sdk-go/pty_delete_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 88-89,107-108
+sdk-typescript/src/v2/filesystemTransfers.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 17-24,57-58,98,199-206,208,210,215,218-219
+.github/workflows/contract-deployed.yaml
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-83
+sdk-python/src/daytona/v2/filesystem.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 71,381-384,386-392,455-463,525-529,541-544,570-571,979-987,994,1204-1205,1224-1225,1227-1234,1237-1240,1243-1248
+sdk-python/src/daytona/v2/_sync/filesystem.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 78-82,224-227,276-284
+sdk-python/tests/test_services_contract.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 403,411
+changelog.d/pty-attach-refused.changed.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-8
+sdk-python/src/daytona/v2/interpreter.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 391-414
+sdk-typescript/tests/internal-construction.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 6,8
+sdk-typescript/runtime-tests/node-cjs/run.sh
+  s_4e3f9dcca99e0b::t_16c4141167cdff 8
+sdk-typescript/src/root-config.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 115-117,126
+sdk-go/inputs_messages_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 7-8,10-11,151-170,189-261
+upgrade/typescript/tests/fixtures/component-scripts/expected/package.json
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1
+upgrade/typescript/tests/fixtures/suggest-v2-components/expected/Page.astro
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-8
+sdk-typescript/runtime-tests/node-esm/run.sh
+  s_4e3f9dcca99e0b::t_16c4141167cdff 8
+sdk-typescript/runtime-tests/assert-result.mjs
+  s_4e3f9dcca99e0b::t_16c4141167cdff 7-8,14,31-35
+upgrade/typescript/tests/fixtures/suggest-v2-components/expected/package.json
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1
+sdk-go/process_stream_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 9,194-220
+  s_4e3f9dcca99e0b::t_807ecdd5086463 221
+.github/CODEOWNERS
+  s_4e3f9dcca99e0b::t_16c4141167cdff 44-47
+sdk-python/src/daytona/v2/__init__.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 180,310,316,367-369,727-732
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_4e3f9dcca99e0b::t_16c4141167cdff 7
+sdk-typescript/src/v2/Interpreter.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 30,33,35,49,80,85,92,98-109,114,123,145,148,184-188,228-229,236,242,252,258,261,266,273,275-276,380,384,453-460,464,476,478,481,665,669-677,684,701,707,723,725,728
+upgrade/typescript/tests/fixtures/suggest-v2-components/expected/Sandboxes.vue
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-14
+upgrade/typescript/tests/fixtures/suggest-v2-components/input/Page.astro
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-6
+cli/internal/cerr/cerr.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 37
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 29,79-83
+  s_4e3f9dcca99e0b::t_ca8406088be385 84
+sdk-python/src/daytona/v2/_sync/process.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 98-100,234-236
+sdk-typescript/runtime-tests/nextjs-external/app/api/sandboxes/route.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 7-8,14-18
+sdk-typescript/runtime-tests/nextjs/app/api/sandboxes/route.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 7-8,14-18
+sdk-python/src/daytona/v2/_sync/services.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 384-389,395-400,402-404,580-644,646
+  s_4e3f9dcca99e0b::t_525337cde8787f 645,647-648
+sdk-typescript/tests/malformed-responses.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 36-39
+sdk-typescript/package.json
+  s_4e3f9dcca99e0b::t_16c4141167cdff 119-120,123
+sdk-typescript/src/v2/Git.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 17,27-31,33,35,37-43,58-62,64,67,69,71-77,93,116,120,122,142-149,164-166,242-251,261-263,266-270,281-283,345,374-383,391
+sdk-python/src/daytona/v2/_sync/__init__.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 49,79,113
+docs/RELEASING.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 220-225
+changelog.d/sdk-bucket-volumes.added.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-9
+sdk-go/fs_read_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 65
+sdk-go/registry.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-231
+sdk-python/src/daytona/v2/types.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 679-725,1577-1585
+sdk-typescript/tests/watch-transport.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 205-206,217-218,401
+cli/README.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 556,560-561,569-597,1002-1003,1025-1028,1035
+sdk-python/tests/test_malformed_responses.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 26,68-83
+sdk-typescript/src/v0-unbundled.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 25
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 75-80,83-84,89,91-92
+sdk-typescript/tests/inputs-and-messages.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 10,93-158
+sdk-python/tests/test_inputs_and_messages.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 14,21,143-250
+  s_4e3f9dcca99e0b::t_800cfa1ab7908e 251-252
+changelog.d/827-dependency-ceilings.breaking.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-6
+upgrade/typescript/src/run.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 11-12,19-23,44,74-87,93,109-111,117-121,134,151-157,183,185,191,195,197-200,203-211,221-257,277,296-298
+sdk-go/interpreter_models.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 51-55
+sdk-go/sandbox_wait_budget_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 152,168
+sdk-go/registry_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-181
+upgrade/typescript/tests/fixtures/component-scripts/input/package.json
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1
+sdk-typescript/runtime-tests/README.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 24-26,30-39,88,95,120-131
+changelog.d/v0-pin-0-234-2.changed.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-3
+.github/workflows/sdk-ci.yaml
+  s_4e3f9dcca99e0b::t_16c4141167cdff 3-4,6-7,372-468,484-493,514
+changelog.d/pty-attach-go-eof.fixed.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-5
+sdk-typescript/runtime-tests/mock-api.mjs
+  s_4e3f9dcca99e0b::t_16c4141167cdff 17-27,34-37,47-49,51-52,54,100-158,195,203-216,237-238,247,254-291,309,311,315-321
+upgrade/typescript/tests/fixtures/component-scripts/input/src/App.vue
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-27
+.claude/skills/contract-refresh/SKILL.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 79-85
+sdk-python/src/daytona/v2/_sync/git.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 64-74,119,144-157,176-185,207-211
+sdk-typescript/runtime-tests/nextjs-standalone/app/api/sandboxes/route.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-19
+sdk-typescript/src/v2/Sandbox.ts
+  s_4e3f9dcca99e0b::t_677d81bbbb14bf 790-792
+  s_4e3f9dcca99e0b::t_16c4141167cdff 45,772-789,793-800,845,869,886,907,941,1006,1008,1012,1199,1382
+sdk-typescript/src/v2/index.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 79-80,84,285
+sdk-python/src/daytona/v2/_api_core.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 59-60,191-215,566-580
+  s_4e3f9dcca99e0b::t_994a9e9cce95fe 581-582
+sdk-go/pty.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 64-70,77,87-89
+sdk-typescript/tests/pty-attach.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-466
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 71,458
+sdk-python/tests/test_core.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 8304,8408-8413,8420-8446,8448-8449,8453-8458,8463-8465,9480-9481,10030,10114,10136-10137,10168-10169
+  s_4e3f9dcca99e0b::t_1623995d057a50 8305-8308,8373-8375,8414-8419,8447,8450-8452,8459-8462
+sdk-python/pyproject.toml
+  s_4e3f9dcca99e0b::t_16c4141167cdff 29-31,33-40,55,61
+upgrade/MIGRATION.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 50-60
+e2e/e2e.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 9,15-20,100,121,125,195,197-235,237,239,243-269
+sdk-go/pty_connection_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 120-121,134-135,193-194,210-211
+changelog.d/ts-abort-signal.added.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-16
+sdk-typescript/src/v2/errors/DaytonaError.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 331-332,350-357,360-362,366
+sdk-go/sandbox_lifecycle_start.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 34
+sdk-go/toolbox_routes_dynamic_test.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 102-109
+sdk-python/src/daytona/v2/sandbox.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1504-1507,1546-1579,1581-1582,1599-1602,1621-1624,1655-1665,1726-1736,1926-1927,3090-3098
+  s_4e3f9dcca99e0b::t_c59e7234e7c77a 3099-3101
+sdk-python/tests/test_task_cancellation.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-206
+sdk-typescript/src/v2/filesystemInputs.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 6,29
+changelog.d/terminal-state-operation.added.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-7
+sdk-python/src/daytona/v2/errors.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 242-246,258,260-263,275
+sdk-go/transfer_download.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 117-119,123-126,155-156,173-198
+  s_4e3f9dcca99e0b::t_d4bef7756a7eb1 199
+upgrade/typescript/tests/fixtures/component-scripts/expected/src/App.vue
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-27
+sdk-go/process.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 181-182
+cli/cmd/upgrade.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-553
+sdk-typescript/src/v2/ProcessRun.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 19,30,35,47,61,66-80,91,107,111
+sdk-typescript/tests/registries-and-bucket-volumes.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-195
+scripts/contract_deployed.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-571
+sdk-python/src/daytona/v2/_sync/types.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 81-89
+upgrade/typescript/tests/fixtures/component-scripts/expected/src/Sandboxes.svelte
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-22
+scripts/check-python-floors.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-100
+.github/workflows/tooling.yaml
+  s_4e3f9dcca99e0b::t_16c4141167cdff 4-5,19,45-46
+sdk-go/volume.go
+  s_4e3f9dcca99e0b::t_16c4141167cdff 41-42,45,47-148,253-255,267-269,272-276,278,280-281,293-319
+  s_4e3f9dcca99e0b::t_74160eb5393453 320
+sdk-python/src/daytona/v2/_transport_errors.py
+  s_4e3f9dcca99e0b::t_16c4141167cdff 33-46
+sdk-typescript/tests/volumes-service.test.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 91-95,97,99,102
+changelog.d/827-opentelemetry-peer.changed.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-3
+sdk-typescript/src/types.ts
+  s_4e3f9dcca99e0b::t_16c4141167cdff 19-23,29-34,39-40,42-44,51-52,54,61-80
+changelog.d/upgrade-component-scripts.added.md
+  s_4e3f9dcca99e0b::t_16c4141167cdff 1-12
+sdk-python/uv.lock
+  s_4e3f9dcca99e0b::t_0653227db9de4c 7-8,280,282,284,286-288,292,294-295,1135-1136
+sdk-typescript/package-lock.json
+  s_4e3f9dcca99e0b::t_0d36869005b870 12-13,32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bd2e7e12bbbf286c522c1228bdffe6f6b4937f29",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

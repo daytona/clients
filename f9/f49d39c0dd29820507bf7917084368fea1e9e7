@@ -1,0 +1,23 @@
+cli/cmd/sandbox_list_v0_hint.go
+  s_c9615b1def9122::t_78eda927b793ef 37-50,52
+  s_c9615b1def9122::t_887de137de57d1 19-21
+cli/cmd/sandbox_list_v0_hint_test.go
+  s_c9615b1def9122::t_4790119d5c9991 180-190,193-196,198-216
+  s_c9615b1def9122::t_d2136a64b2cd4f 191-192,197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f9f49d39c0dd29820507bf7917084368fea1e9e7",
+  "prompts": {},
+  "sessions": {
+    "s_c9615b1def9122": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "a59e7142-8e8b-43b9-b0d8-3ccd9d6a653a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}

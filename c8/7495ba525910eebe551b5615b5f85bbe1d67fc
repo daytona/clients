@@ -1,0 +1,21 @@
+examples/typescript/ci-job/index.ts
+  s_080594f897966a::t_baa0c475509956 1-70
+examples/python/ci_job.py
+  s_080594f897966a::t_3b8db8fe9e7a18 1-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c87495ba525910eebe551b5615b5f85bbe1d67fc",
+  "prompts": {},
+  "sessions": {
+    "s_080594f897966a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ses_d7a47108fffeUNrj8GM3nU94YX",
+        "model": "unknown"
+      },
+      "human_author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

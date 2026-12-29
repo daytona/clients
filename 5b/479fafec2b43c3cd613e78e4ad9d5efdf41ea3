@@ -1,0 +1,59 @@
+changelog.d/sandbox-desktop.added.md
+  s_452c5947994872::t_d6337f2a069851 1-5
+sdk-python/src/daytona/v2/desktop.py
+  s_452c5947994872::t_d6337f2a069851 1-71
+sdk-typescript/src/v2/desktop.ts
+  s_452c5947994872::t_d6337f2a069851 1-80
+sdk-python/src/daytona/v2/types.py
+  s_452c5947994872::t_d6337f2a069851 34,620,689
+sdk-typescript/src/v2/types.ts
+  s_452c5947994872::t_d6337f2a069851 7-8,190-191,627-628,796-797
+sdk-typescript/src/v2/index.ts
+  s_452c5947994872::t_d6337f2a069851 87
+sdk-python/src/daytona/v2/sandbox.py
+  s_452c5947994872::t_d6337f2a069851 105,259,540-549,927-935,2739
+  s_452c5947994872::t_7d5618bc597e5c 75
+sdk-python/src/daytona/v2/__init__.py
+  s_452c5947994872::t_d6337f2a069851 11-19,413-419
+sdk-python/src/daytona/v2/_desktop_core.py
+  s_452c5947994872::t_d6337f2a069851 1-30
+sdk-python/src/daytona/v2/_exports.py
+  s_452c5947994872::t_d6337f2a069851 5-11
+sdk-typescript/src/v2/Sandbox.ts
+  s_452c5947994872::t_d6337f2a069851 355-358
+sdk-typescript/src/v2/clientCreateRequests.ts
+  s_452c5947994872::t_d6337f2a069851 15,18,20-21,74
+sdk-typescript/tests/desktop-create.test.ts
+  s_452c5947994872::t_d6337f2a069851 1-138
+sdk-typescript/src/v2/sandboxMetadata.ts
+  s_452c5947994872::t_d6337f2a069851 7,91,117,157,224
+sdk-python/tests/test_desktop_settings.py
+  s_452c5947994872::t_d6337f2a069851 1-285
+sdk-python/src/daytona/v2/daytona.py
+  s_452c5947994872::t_d6337f2a069851 81,88,162,302,338-343,440-441,671,824,2056-2060
+sdk-typescript/tests/desktop-metadata.test.ts
+  s_452c5947994872::t_d6337f2a069851 1-155
+sdk-typescript/src/v2/gen/api-types.ts
+  s_452c5947994872::t_d6337f2a069851 89
+sdk-python/README.md
+  s_452c5947994872::t_d6337f2a069851 805-829
+sdk-typescript/src/v2/clientOptionKeys.ts
+  s_452c5947994872::t_d6337f2a069851 7-8,116,146
+  s_452c5947994872::t_d3dc795deb3a7c 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5b479fafec2b43c3cd613e78e4ad9d5efdf41ea3",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

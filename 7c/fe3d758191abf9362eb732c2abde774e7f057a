@@ -1,0 +1,21 @@
+upgrade/python/tests/test_suggestions.py
+  s_f86ffc3bfd0078::t_ed2cb703e2edee 415-419
+upgrade/typescript/tests/optional-arguments.test.ts
+  s_f86ffc3bfd0078::t_9551557f1dbc38 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7cfe3d758191abf9362eb732c2abde774e7f057a",
+  "prompts": {},
+  "sessions": {
+    "s_f86ffc3bfd0078": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6259bc14ffecBpC8DmRY6hnUW",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}

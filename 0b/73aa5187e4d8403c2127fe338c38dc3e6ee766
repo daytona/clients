@@ -1,0 +1,14 @@
+sdk-go/events_test.go
+  h_e7759ddd73fa65 213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0b73aa5187e4d8403c2127fe338c38dc3e6ee766",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

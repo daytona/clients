@@ -1,0 +1,19 @@
+cli/cmd/sandbox_restart.go
+  s_284d8cd170b809::t_44bbcdc8d166d3 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ae93beef01ef23a234af9fd6cf87eb2bda335285",
+  "prompts": {},
+  "sessions": {
+    "s_284d8cd170b809": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c17e279ffehicUI2fGSxKi3f",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

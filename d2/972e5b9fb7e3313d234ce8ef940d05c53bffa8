@@ -1,0 +1,19 @@
+sdk-go/gpu_create.go
+  s_68272adede260f::t_b22ed226cb3961 107-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d2972e5b9fb7e3313d234ce8ef940d05c53bffa8",
+  "prompts": {},
+  "sessions": {
+    "s_68272adede260f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae9dc3ffegrI9T4HoA15cBq",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

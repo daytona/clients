@@ -1,0 +1,31 @@
+cli/internal/mcp/httpserve/admission.go
+  s_db18d7a85500fe::t_3b29147133b0ca 23-27,209,212-225,245,250
+cli/internal/mcp/httpserve/admission_test.go
+  s_8fbde9be3292ed::t_fbc3ca3443ebf0 309-311,615,618-619,639-702
+cli/internal/mcp/httpserve/mcp.go
+  s_db18d7a85500fe::t_b9e2dd574fe531 201-202,207-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eddb0469418ba05fb48afa11c93fc4e85fb5975f",
+  "prompts": {},
+  "sessions": {
+    "s_8fbde9be3292ed": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_df1bf4b86ffefEbsRBSBnZm8CD",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_db18d7a85500fe": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4ec3979ffepS5OUXYspjhg19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

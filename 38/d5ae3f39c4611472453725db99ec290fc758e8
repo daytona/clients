@@ -1,0 +1,25 @@
+sdk-go/pkg/daytona/process_path_ids_test.go
+  s_c5ce68ac930bf2::t_0752767a86c105 1-28,30-54,59-91,99-120,122-181,183-245
+  s_c5ce68ac930bf2::t_3d8bf6e051a137 92-98,121,182
+  s_c5ce68ac930bf2::t_89b8e520f6f52d 29,55-58
+sdk-go/pkg/daytona/path_segment.go
+  s_c5ce68ac930bf2::t_a2721b373d098c 1-33
+sdk-go/pkg/daytona/process.go
+  s_c5ce68ac930bf2::t_4149274e06bc77 617-625,638,1047-1051,1067
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "38d5ae3f39c4611472453725db99ec290fc758e8",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

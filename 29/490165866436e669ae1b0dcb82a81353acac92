@@ -1,0 +1,26 @@
+cli/internal/toolbox/archive_source_windows.go
+  s_58edb3a2afd855::t_4ce5846e627d2f 54-56,58,62,65,67
+cli/internal/toolbox/archive.go
+  s_58edb3a2afd855::t_4ce5846e627d2f 192-199
+cli/internal/toolbox/archive_source_unix.go
+  s_58edb3a2afd855::t_4ce5846e627d2f 17-23,29-31,48-49
+  s_58edb3a2afd855::t_b984e059fcd9c3 32-34
+cli/internal/toolbox/archive_source_unix_test.go
+  s_58edb3a2afd855::t_b984e059fcd9c3 52-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "29490165866436e669ae1b0dcb82a81353acac92",
+  "prompts": {},
+  "sessions": {
+    "s_58edb3a2afd855": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d75e95f52ffeBbOFK3FFS95tE6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

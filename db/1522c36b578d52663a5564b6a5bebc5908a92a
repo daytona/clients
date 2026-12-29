@@ -1,0 +1,21 @@
+sdk-python/tests/test_public_surface_generated.py
+  s_5eec828665cd19::t_911139b8b35ce9 424
+  s_5eec828665cd19::t_46c5a3e817ee1d 152-154,156-157,288-290,293,296,299-306,328-329,374,403-406,410-415,417,422-423,425-427
+  s_5eec828665cd19::t_b40de7d17dc4dc 428-429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "db1522c36b578d52663a5564b6a5bebc5908a92a",
+  "prompts": {},
+  "sessions": {
+    "s_5eec828665cd19": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc404a430ffeEayMsyrjf3TvM9",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

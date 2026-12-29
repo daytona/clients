@@ -1,0 +1,35 @@
+upgrade/typescript/src/run.ts
+  s_6423f285a2e300::t_2b1333797365c4 22,44,154,200,218-221,223-224,227-232,238
+upgrade/typescript/tests/fixtures/component-scripts/expected/src/App.vue
+  s_6423f285a2e300::t_8441988b860cc3 11
+upgrade/typescript/tests/component-scripts.test.ts
+  s_6423f285a2e300::t_8441988b860cc3 10,251-294,296,301-305,308,310-311,315-316,319,321-322,324-341,343-344,346-351,354-362,367-368
+  s_6423f285a2e300::t_6a0071ceb0a1e0 150,323,342,352-353
+upgrade/typescript/tests/fixtures/component-scripts/input/src/App.vue
+  s_6423f285a2e300::t_8441988b860cc3 11
+upgrade/typescript/README.md
+  s_6423f285a2e300::t_ba857744199b81 38-68
+upgrade/typescript/src/component-escapes.ts
+  s_6423f285a2e300::t_a9b1b771dbea1b 137-145,184-185,188-196
+  s_6423f285a2e300::t_d058c06cf60118 1-136,146-183,186-187,197-241
+upgrade/typescript/src/components.ts
+  s_6423f285a2e300::t_5e56dc8b6bb04a 19,224,271,276,315,371-373
+changelog.d/upgrade-component-scripts.added.md
+  s_6423f285a2e300::t_ba857744199b81 7-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f0c866defcca9c791c6c9cb79f237675019a66bf",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

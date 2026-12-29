@@ -1,0 +1,40 @@
+sdk-python/tests/test_events_socket_only.py
+  s_f1349278fbfc0f::t_054056637e2415 2409-2414,2416-2417,2450
+  s_4e3f9dcca99e0b::t_506e9d9a4d9add 307-310,2246-2261
+  s_64093c9660f63e::t_e02ae35743052d 318
+  s_4e3f9dcca99e0b::t_cf731a7a4b9489 2401-2408,2415,2419-2421,2425,2430-2431,2444,2448-2449,2451
+  s_4e3f9dcca99e0b::t_f350a2a3eec029 2229-2235,2395-2399,2447,2459-2475
+  s_4e3f9dcca99e0b::t_805a3b81c5a6cc 2476-2477
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "66a2503a885567238f71be9e474de051b32e4bb1",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_64093c9660f63e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4399588ffeUi5NOZzXXszBv1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_f1349278fbfc0f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4399dfdffeZA8kAzY050qXo1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

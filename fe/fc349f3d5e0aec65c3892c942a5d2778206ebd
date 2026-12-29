@@ -1,0 +1,38 @@
+cli/cmd/sandbox/create.go
+  s_c2fe3bb5380af0::t_8ec75cbcdcd806 263
+cli/hack/docs/daytona_create.yaml
+  s_c2fe3bb5380af0::t_8ec75cbcdcd806 20
+cli/docs/daytona_create.md
+  s_c2fe3bb5380af0::t_8ec75cbcdcd806 15
+cli/docs/daytona_snapshot_create.md
+  s_c2fe3bb5380af0::t_8ec75cbcdcd806 12
+cli/pkg/dockerignore/ignore_file_test.go
+  s_c2fe3bb5380af0::t_70780d8095c347 47-48,52-56
+cli/cmd/snapshot/create.go
+  s_c2fe3bb5380af0::t_8ec75cbcdcd806 165
+cli/pkg/dockerignore/dockerignore.go
+  s_c2fe3bb5380af0::t_fbb9f71fe9112c 23,334-352,356-366,584-587,589,605-613,693,696,708-714,723-739
+  s_c2fe3bb5380af0::t_5bd28194f8cbcf 740
+cli/pkg/minio/minio.go
+  s_c2fe3bb5380af0::t_fbb9f71fe9112c 239-243
+cli/hack/docs/daytona_snapshot_create.yaml
+  s_c2fe3bb5380af0::t_8ec75cbcdcd806 9
+cli/pkg/minio/context_paths_test.go
+  s_c2fe3bb5380af0::t_70780d8095c347 201-293
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fefc349f3d5e0aec65c3892c942a5d2778206ebd",
+  "prompts": {},
+  "sessions": {
+    "s_c2fe3bb5380af0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5d1f2542ffeOfRjnrnaqiTfaI",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+.github/workflows/sdk-ci.yaml
+  h_e7759ddd73fa65 396-427
+AGENTS.md
+  h_e7759ddd73fa65 1202,1205,1215-1225
+changelog.d/827-httpx-floor.breaking.md
+  h_e7759ddd73fa65 4
+changelog.d/827-opentelemetry-peer.changed.md
+  h_e7759ddd73fa65 1-2
+scripts/check-python-floors.py
+  h_e7759ddd73fa65 1-60
+sdk-python/pyproject.toml
+  h_e7759ddd73fa65 38-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2090bcbfa488df161de99fdffbc315fac8c116fb",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

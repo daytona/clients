@@ -1,0 +1,71 @@
+upgrade/typescript/src/run.ts
+  s_6423f285a2e300::t_0ca1e3294ffc30 11,18-20,70-83,89,105-107,113-117,130,147,149,175,177,183,187,189-192,195-198,201-202,212-229,249
+  s_6423f285a2e300::t_a37b12f16baca7 199-200
+  s_6423f285a2e300::t_2649943c3d76a7 148
+upgrade/typescript/tests/fixtures/suggest-v2-components/expected/Page.astro
+  s_6423f285a2e300::t_c49d03afc58e57 1-8
+upgrade/typescript/tests/component-scripts.test.ts
+  s_6423f285a2e300::t_9bcd487257de56 1-109,111-116,118-134,138-149,151-152,155-195
+  s_6423f285a2e300::t_db8b8e8a6b3e9b 110,117,135-137,150,153-154
+upgrade/typescript/tests/fixtures/suggest-v2-components/input/package.json
+  s_6423f285a2e300::t_c49d03afc58e57 1
+upgrade/typescript/tests/fixtures/component-scripts/input/package.json
+  s_6423f285a2e300::t_aa172998e574e8 1
+upgrade/typescript/src/suggestions.ts
+  s_6423f285a2e300::t_8eae5dd826f949 36-38,270
+upgrade/typescript/tests/fixtures/component-scripts/expected/package.json
+  s_6423f285a2e300::t_aa172998e574e8 1
+upgrade/typescript/src/discovery.ts
+  s_6423f285a2e300::t_c0102ae3fb36af 8,17,36,76-78,106-109,112-122,132,141
+  s_6423f285a2e300::t_3f5df57cac0a42 110-111
+upgrade/typescript/src/upgrade.ts
+  s_6423f285a2e300::t_8eae5dd826f949 31,128
+changelog.d/upgrade-component-scripts.added.md
+  s_6423f285a2e300::t_c735ebdf9d7e2e 1-6
+AGENTS.md
+  s_6423f285a2e300::t_6c38616b2008cf 478-480
+upgrade/typescript/tests/fixtures/component-scripts/input/src/Page.astro
+  s_6423f285a2e300::t_aa172998e574e8 1-15
+upgrade/typescript/README.md
+  s_6423f285a2e300::t_6c38616b2008cf 26-38,85,222-223
+upgrade/typescript/tests/fixtures/suggest-v2-components/expected/package.json
+  s_6423f285a2e300::t_c49d03afc58e57 1
+upgrade/typescript/tests/fixtures/component-scripts/expected/src/App.vue
+  s_6423f285a2e300::t_aa172998e574e8 1-27
+upgrade/typescript/tests/fixtures/suggest-v2-components/input/Page.astro
+  s_6423f285a2e300::t_c49d03afc58e57 1-6
+upgrade/typescript/tests/fixtures/component-scripts/expected/src/Sandboxes.svelte
+  s_6423f285a2e300::t_aa172998e574e8 1-22
+upgrade/typescript/tests/fixtures/component-scripts/input/src/App.vue
+  s_6423f285a2e300::t_aa172998e574e8 1-27
+upgrade/typescript/tests/fixtures/component-scripts/expected/src/Page.astro
+  s_6423f285a2e300::t_aa172998e574e8 1-15
+upgrade/typescript/tests/fixtures/suggest-v2-components/expected/Sandboxes.vue
+  s_6423f285a2e300::t_c49d03afc58e57 1-14
+upgrade/typescript/src/scans.ts
+  s_6423f285a2e300::t_a37b12f16baca7 11,105-106,135-140,152-157
+upgrade/typescript/src/components.ts
+  s_6423f285a2e300::t_3bf2dda98619f4 281,304-309,321-322
+  s_6423f285a2e300::t_6013adab3ffdbd 1-226,228-280,282-303,310-320,323-325
+  s_6423f285a2e300::t_8eae5dd826f949 227
+upgrade/typescript/tests/fixtures/component-scripts/input/src/Sandboxes.svelte
+  s_6423f285a2e300::t_aa172998e574e8 1-22
+upgrade/typescript/tests/fixtures/suggest-v2-components/input/Sandboxes.vue
+  s_6423f285a2e300::t_c49d03afc58e57 1-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5452d3046fa936c28b14ef40e2d94cc819cc199c",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

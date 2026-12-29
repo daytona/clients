@@ -1,0 +1,58 @@
+changelog.d/985-api-supplied-urls-https.changed.md
+  s_1b9c879b8bedff::t_484f7a4407670a 6-9
+  s_1b9c879b8bedff::t_337c72728acf3d 1-5
+  s_1b9c879b8bedff::t_e645618d8e96e7 10-11
+changelog.d/985-sdk-url-path-segments.fixed.md
+  s_1b9c879b8bedff::t_337c72728acf3d 1-5
+  s_1b9c879b8bedff::t_0458d995622781 6-7
+sdk-go/DEVELOPMENT.md
+  s_1b9c879b8bedff::t_0e095b7b25b437 212-214
+sdk-go/api_supplied_url.go
+  s_1b9c879b8bedff::t_2d0df6fc769016 11,13,16,18,22,32-36,38-41,43
+sdk-go/api_supplied_url_test.go
+  s_1b9c879b8bedff::t_e295b961fa8be9 37-49
+sdk-go/context_upload_response.go
+  s_1b9c879b8bedff::t_8c8eab5d7c56a2 127
+sdk-go/toolbox_transport.go
+  s_1b9c879b8bedff::t_5f0568b487817c 39
+sdk-python/DEVELOPMENT.md
+  s_1b9c879b8bedff::t_ba7dcf1560c20f 477-480
+sdk-python/src/daytona/v2/_core.py
+  s_1b9c879b8bedff::t_a701885435752f 2584-2585,2591-2598,2605-2606
+sdk-python/src/daytona/v2/build_logs.py
+  s_1b9c879b8bedff::t_2293bdd3230196 40,648-650
+sdk-python/src/daytona/v2/sandbox.py
+  s_1b9c879b8bedff::t_f1a471c9546b71 3092,3105
+sdk-python/tests/test_api_supplied_urls.py
+  s_1b9c879b8bedff::t_1f2d5d0e74d3b4 45-57,235-236
+sdk-python/tests/test_events.py
+  s_1b9c879b8bedff::t_e179d508d00bbb 277,279-280
+sdk-typescript/DEVELOPMENT.md
+  s_1b9c879b8bedff::t_99c1ec043854de 204-207
+sdk-typescript/src/v2/Sandbox.ts
+  s_1b9c879b8bedff::t_519cf95126559a 54,539
+sdk-typescript/src/v2/apiSuppliedUrl.ts
+  s_1b9c879b8bedff::t_eaa8018f930759 28-40,43-47,51-54,63,67
+sdk-typescript/src/v2/contextUpload.ts
+  s_1b9c879b8bedff::t_03383c9816e6f3 14,273
+sdk-typescript/tests/api-supplied-urls.test.ts
+  s_1b9c879b8bedff::t_38f6cb3e9937ce 42-54,84-86,159-160,163
+sdk-typescript/tests/events.test.ts
+  s_1b9c879b8bedff::t_0f499dc185b070 26,330-337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "96ee6ea1efe145d7a237cfe7470c640d8e2fbd3e",
+  "prompts": {},
+  "sessions": {
+    "s_1b9c879b8bedff": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c831876ffei4oZnRkeC3ZjPV",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

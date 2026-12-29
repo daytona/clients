@@ -1,0 +1,39 @@
+upgrade/mapping/mapping.json
+  s_768f0ca9214a15::t_e5c0226559bc15 5319-5324,5327-5332
+  s_768f0ca9214a15::t_418a49524f38b9 3893-3894
+  s_768f0ca9214a15::t_0dfa6381dcae5b 3906-3907
+  s_768f0ca9214a15::t_26fcaab53f5e4c 5381-5382,5387-5388
+changelog.d/upgrade-lifecycle-settings.changed.md
+  s_768f0ca9214a15::t_d5e5acc0168ea3 5-6,8-9
+  s_768f0ca9214a15::t_eff19338ffbd70 1-4,7
+upgrade/scripts/migration-notes.test.mjs
+  s_768f0ca9214a15::t_3870610aef4f4d 88-106
+  s_768f0ca9214a15::t_5e0f74da042a07 33-72
+  s_768f0ca9214a15::t_8061b8865bd042 107-109
+upgrade/scripts/gen-guide.mjs
+  s_768f0ca9214a15::t_27602f9c151cf2 228
+  s_768f0ca9214a15::t_ae368224633609 165-198,201-227,233-239,247
+  s_768f0ca9214a15::t_1ff4cee7810c10 199-200,229-232,240-246,248-252
+upgrade/MIGRATION.md
+  s_768f0ca9214a15::t_561137d205c386 100-187,205,218,366,368,413,415
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_768f0ca9214a15::t_02a38ec964f8d5 3893-3894,3906-3907,5319-5324,5327-5332,5381-5382,5387-5388
+upgrade/typescript/src/mapping.json
+  s_768f0ca9214a15::t_3f7d689564442c 3893-3894,3906-3907,5319-5324,5327-5332,5381-5382,5387-5388
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5a8ccb1e37783563f6d2777c9de4a40507c9392d",
+  "prompts": {},
+  "sessions": {
+    "s_768f0ca9214a15": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85fde8a3ffeTkwCwqNMuCjnVI",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}

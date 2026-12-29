@@ -1,0 +1,19 @@
+.github/CODEOWNERS
+  s_d783e5067d6b81::t_f592a306fffe4f 6-7,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "523e7f41d084659c4b56b89ca3be65469dd451a2",
+  "prompts": {},
+  "sessions": {
+    "s_d783e5067d6b81": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d815dfd47ffeM2dfeWRvVCu93X",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

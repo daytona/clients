@@ -1,0 +1,34 @@
+sdk-typescript/src/v2/clientConfig.ts
+  s_aa3deeb98a36b3::t_d64aa80208208d 112-124,126,130,140-142
+sdk-typescript/tests/config-validation.test.ts
+  s_aa3deeb98a36b3::t_583debf49780e6 10-12,156-199
+  s_aa3deeb98a36b3::t_65b3d4fe2ba423 200
+sdk-typescript/src/types.ts
+  s_aa3deeb98a36b3::t_6b37b0342cf839 24-25,27,34,36,45,53,55,57,59,61
+sdk-typescript/src/v2/types.ts
+  s_aa3deeb98a36b3::t_6b37b0342cf839 56,62,69,86,88,90,99,109,115,117,123,125
+sdk-typescript/src/root-config.ts
+  s_aa3deeb98a36b3::t_1b8b8dd0807dda 115-117,126
+sdk-typescript/src/v2/events.ts
+  s_aa3deeb98a36b3::t_1b8b8dd0807dda 71-76,79-80,85,87-88
+AGENTS.md
+  s_aa3deeb98a36b3::t_2bcd88c0852cbf 744-748
+changelog.d/config-null-fields.fixed.md
+  s_aa3deeb98a36b3::t_76a95a785ea883 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e12ed9497208d01df4d97eb370bb757517ae928d",
+  "prompts": {},
+  "sessions": {
+    "s_aa3deeb98a36b3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3f02ffewwKRNV6xygg7UN",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

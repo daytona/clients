@@ -1,0 +1,21 @@
+cli/internal/mcp/httpserve/memlimit.go
+  s_52b12b9e6c9406::t_0490f79bb976dd 135-137,139
+cli/internal/mcp/httpserve/memlimit_test.go
+  s_52b12b9e6c9406::t_303db728b292f8 176-185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b1c04a4d4f7afa0b8fb28d66e96b72249b2e6b98",
+  "prompts": {},
+  "sessions": {
+    "s_52b12b9e6c9406": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc436e7faffet6v1ohHZLuyScu",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

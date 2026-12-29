@@ -1,0 +1,27 @@
+package.json
+  s_485bdeea37ca40::t_6fff50d0d5f49f 67
+sdk-typescript/src/__tests__/ErrorNamesMinified.test.ts
+  s_485bdeea37ca40::t_def07461c57742 1-42,44-60,62-88,90-91
+  s_485bdeea37ca40::t_24e661a0977b1c 43
+  s_485bdeea37ca40::t_c0b75794a3ff30 61,89
+sdk-typescript/src/errors/DaytonaError.ts
+  s_485bdeea37ca40::t_cf9e1a49976f4c 242-290
+yarn.lock
+  s_485bdeea37ca40::t_0ece7b6ec79d46 6824
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "85b875f89b2384db67a13094edf4e7770821d963",
+  "prompts": {},
+  "sessions": {
+    "s_485bdeea37ca40": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd640c00ffemI248sQejXIdTp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+sdk-typescript/src/types.ts
+  s_aa3deeb98a36b3::t_4cdaa9c7083ad6 19-23,63-66
+sdk-typescript/src/v2/types.ts
+  s_aa3deeb98a36b3::t_4cdaa9c7083ad6 133-134
+changelog.d/config-null-fields.breaking.md
+  s_aa3deeb98a36b3::t_4cdaa9c7083ad6 3-8,11-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "82ba8902fdceecf66dc82e8daeefc75b6b8fc094",
+  "prompts": {},
+  "sessions": {
+    "s_aa3deeb98a36b3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3f02ffewwKRNV6xygg7UN",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

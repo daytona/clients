@@ -1,0 +1,43 @@
+AGENTS.md
+  s_ece58d2efdecae::t_24812878452a50 318
+changelog.d/v0-pin-0-240-0.changed.md
+  s_ece58d2efdecae::t_3f870f6c973ddd 1-11
+scripts/check-no-bundled-v0.sh
+  s_ece58d2efdecae::t_cfd0fc40aaf3f8 49
+scripts/v0-sdk-version
+  s_ece58d2efdecae::t_88fc3787efb330 1-2
+sdk-python/DEVELOPMENT.md
+  s_ece58d2efdecae::t_ac916a3dbbc02c 71
+sdk-python/tests/test_root_client.py
+  s_ece58d2efdecae::t_57504d5dec0287 1031,1056
+sdk-typescript/DEVELOPMENT.md
+  s_ece58d2efdecae::t_dabbcf4ba9ea9d 278
+sdk-typescript/src/Daytona.ts
+  s_ece58d2efdecae::t_a5cd62ac84a00e 292
+sdk-typescript/src/v0-unbundled.ts
+  s_ece58d2efdecae::t_1f2f902140fce9 25
+upgrade/mapping/mapping.json
+  s_ece58d2efdecae::t_369542fe4bb7a4 7
+upgrade/python/DEVELOPMENT.md
+  s_ece58d2efdecae::t_e7b72156daec87 184
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_ece58d2efdecae::t_a6677df08cab55 7
+upgrade/typescript/src/mapping.json
+  s_ece58d2efdecae::t_9b9ee4a914682f 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b618019bc609274cc6168abcdf2fcf267ea8df19",
+  "prompts": {},
+  "sessions": {
+    "s_ece58d2efdecae": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbdd3ab75ffen6jkOoHlJiRzMT",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

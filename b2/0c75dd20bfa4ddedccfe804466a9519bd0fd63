@@ -1,0 +1,74 @@
+AGENTS.md
+  s_48bd12deab9042::t_ad646d6109fa0a 840
+  s_48bd12deab9042::t_6f5fc4135bc345 839
+sdk-go/reservation_types.go
+  s_48bd12deab9042::t_76ae64ed7bd680 95-97
+changelog.d/1067-macos-create-ca-certificates.added.md
+  s_48bd12deab9042::t_18f6d2c437a41f 1-8
+sdk-go/reservation_parse.go
+  s_48bd12deab9042::t_76ae64ed7bd680 64-70
+changelog.d/1067-network-policy-passthrough-domains.added.md
+  s_48bd12deab9042::t_18f6d2c437a41f 1-12
+sdk-typescript/src/v2/responseFields.ts
+  s_48bd12deab9042::t_c2d9b236b9e2c0 150
+sdk-go/mac_model_parse.go
+  s_48bd12deab9042::t_76ae64ed7bd680 119-121
+cli/cmd/reservation_create.go
+  s_48bd12deab9042::t_1d7a213aac0018 72,197-206,214-218
+cli/cmd/reservation_create_test.go
+  s_48bd12deab9042::t_8b68e1ea9eed07 158-160,164-165,174,177-193,218-220,222
+sdk-typescript/src/v2/MacModels.ts
+  s_48bd12deab9042::t_c2d9b236b9e2c0 21
+sdk-go/reservation_create.go
+  s_48bd12deab9042::t_76ae64ed7bd680 95-97
+sdk-python/src/daytona/v2/_api_core.py
+  s_48bd12deab9042::t_d2df2446982c39 246-251,273
+  s_48bd12deab9042::t_f34cba262a1e6e 19
+sdk-typescript/src/v2/macTypes.ts
+  s_48bd12deab9042::t_c2d9b236b9e2c0 147,149
+sdk-python/README.md
+  s_48bd12deab9042::t_6f2233cd82bc9b 1329-1333,1336-1339
+sdk-go/reservation_test.go
+  s_48bd12deab9042::t_09ed618f1f6881 222-225
+sdk-python/src/daytona/v2/services.py
+  s_48bd12deab9042::t_984600f73e1f2e 1399-1400,1404,1440
+  s_48bd12deab9042::t_a35eeaeebfceae 1179,1234
+  s_48bd12deab9042::t_d2df2446982c39 57
+  s_48bd12deab9042::t_c08136b7a5861d 1401-1403
+sdk-python/tests/test_core.py
+  s_48bd12deab9042::t_dc01aed5e69d09 13421-13433
+  s_48bd12deab9042::t_f1081bd05e1ab2 13420,13554,13559,13561,13566-13579
+  s_48bd12deab9042::t_e1e7f3aabfb893 13580-13581
+sdk-go/reservation_parse_test.go
+  s_48bd12deab9042::t_09ed618f1f6881 196-207
+sdk-typescript/README.md
+  s_48bd12deab9042::t_6f2233cd82bc9b 1055-1059,1062-1065
+sdk-typescript/src/v2/Reservations.ts
+  s_48bd12deab9042::t_c2d9b236b9e2c0 46,53-54,56-57
+sdk-python/src/daytona/v2/_sync/services.py
+  s_48bd12deab9042::t_03b22603c33f0d 737,783
+sdk-typescript/tests/reservation-fields.test.ts
+  s_48bd12deab9042::t_0d5eacc90e6551 10,213-215,218-225,228,230,232-234
+sdk-python/src/daytona/v2/types.py
+  s_48bd12deab9042::t_a35eeaeebfceae 1998,2011
+changelog.d/1067-mac-reservation-terms.added.md
+  s_48bd12deab9042::t_18f6d2c437a41f 1-13
+sdk-go/mac_model_parse_test.go
+  s_48bd12deab9042::t_09ed618f1f6881 116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b20c75dd20bfa4ddedccfe804466a9519bd0fd63",
+  "prompts": {},
+  "sessions": {
+    "s_48bd12deab9042": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c3977e4ffeggn82prCBCS8yX",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+upgrade/mapping/mapping.schema.json
+  s_85f4942bccc5e9::t_124b423113ed6f 606-685
+upgrade/scripts/gen-guide.mjs
+  s_85f4942bccc5e9::t_2f5327aa80a007 132-143
+upgrade/scripts/v2-python-surface.py
+  s_85f4942bccc5e9::t_0d5b3e21d28c80 376-378
+changelog.d/upgrade-rewrite-direct.added.md
+  s_85f4942bccc5e9::t_2f5327aa80a007 7-11
+upgrade/scripts/check-v0-surface.test.mjs
+  s_85f4942bccc5e9::t_124b423113ed6f 63-69
+upgrade/scripts/check-v2-surface.test.mjs
+  s_85f4942bccc5e9::t_0d5b3e21d28c80 186,203
+upgrade/MIGRATION.md
+  s_85f4942bccc5e9::t_2f5327aa80a007 87-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "00cfc1b5f9b1b3e61f0afea1438ab6d0b58f34d2",
+  "prompts": {},
+  "sessions": {
+    "s_85f4942bccc5e9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4262d9fffeicBz9kxammFmq0",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

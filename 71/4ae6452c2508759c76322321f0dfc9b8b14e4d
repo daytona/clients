@@ -1,0 +1,14 @@
+cli/hack/mcpgen/classification.json
+  h_5fc330b445be98 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "714ae6452c2508759c76322321f0dfc9b8b14e4d",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

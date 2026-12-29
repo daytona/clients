@@ -1,0 +1,53 @@
+upgrade/mapping/mapping.json
+  s_f57e787c201cb7::t_9d794375e84abe 161
+  s_f57e787c201cb7::t_487c3975c6a95d 7
+sdk-python/DEVELOPMENT.md
+  s_f57e787c201cb7::t_d28d4eb7c1102f 71
+sdk-typescript/scripts/bundle-v0.mjs
+  s_f57e787c201cb7::t_221d39798b4110 115,120-130
+  s_f57e787c201cb7::t_7f80ef5a85700e 112-113
+sdk-python/tests/test_root_client.py
+  s_f57e787c201cb7::t_d28d4eb7c1102f 1031,1056
+scripts/v0-sdk-version
+  s_f57e787c201cb7::t_487c3975c6a95d 1-2
+upgrade/python/DEVELOPMENT.md
+  s_f57e787c201cb7::t_d28d4eb7c1102f 184
+AGENTS.md
+  s_f57e787c201cb7::t_8f9f12d44f4d2a 99-102
+  s_f57e787c201cb7::t_035c8e9151695b 356-357,361-363
+changelog.d/v0-pin-0-241-0-toolbox-ids.fixed.md
+  s_f57e787c201cb7::t_1a1c86103fbcbb 1-4,6
+  s_f57e787c201cb7::t_3d6ad1bb6e18f4 5
+upgrade/typescript/src/mapping.json
+  s_f57e787c201cb7::t_487c3975c6a95d 7
+  s_f57e787c201cb7::t_9d794375e84abe 161
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_f57e787c201cb7::t_487c3975c6a95d 7
+  s_f57e787c201cb7::t_9d794375e84abe 161
+scripts/check-no-bundled-v0.sh
+  s_f57e787c201cb7::t_d28d4eb7c1102f 49
+sdk-typescript/src/v0-unbundled.ts
+  s_f57e787c201cb7::t_d28d4eb7c1102f 25
+sdk-typescript/DEVELOPMENT.md
+  s_f57e787c201cb7::t_d28d4eb7c1102f 286
+changelog.d/v0-pin-0-241-0-strict-dockerfile.fixed.md
+  s_f57e787c201cb7::t_1a1c86103fbcbb 1-5
+changelog.d/v0-pin-0-241-0.changed.md
+  s_f57e787c201cb7::t_1a1c86103fbcbb 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e5523f6d2752d2ccbaca301d8ef69716d2215df2",
+  "prompts": {},
+  "sessions": {
+    "s_f57e787c201cb7": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d81cf101effejMquPL6dyUXKVk",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+sdk-go/create_submit.go
+  s_208b876793a12d::t_d2799bb1218b96 63,66,70,76-80
+sdk-go/create_terminal_context_test.go
+  s_208b876793a12d::t_64e6e8f6490729 9,11,63,65-67,71-80,109,115
+  s_208b876793a12d::t_bfb4c0a0594027 106-108,110-114,116-130
+  s_833c1eb8994dda::t_f4ca80a6980a7f 131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b23a0ac5ed98ab8da6b58ce03e112b81a164138b",
+  "prompts": {},
+  "sessions": {
+    "s_208b876793a12d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d864f51abffeQ0NRD9IfXrK3dW",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_833c1eb8994dda": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_da0286099ffeYFSjpIyImYSekL",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

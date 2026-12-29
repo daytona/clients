@@ -1,0 +1,24 @@
+sdk-ruby/lib/daytona/util.rb
+  s_c5ce68ac930bf2::t_ab4b5c88d2e729 137-142,144-146
+  s_c5ce68ac930bf2::t_18103946ed0b12 122-125,130
+sdk-ruby/spec/daytona/path_ids_spec.rb
+  s_c5ce68ac930bf2::t_ec316130a4675a 327-328
+  s_c5ce68ac930bf2::t_18103946ed0b12 110-125,319-326,329
+  s_c5ce68ac930bf2::t_159d1848dbb120 330
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9a10bab3265437abbe656c9e6758c5ab41e6db6f",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

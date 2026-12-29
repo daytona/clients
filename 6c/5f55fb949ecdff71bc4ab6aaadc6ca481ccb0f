@@ -1,0 +1,45 @@
+artifacts/sdk-docs/python-sdk/sync/sandbox.mdx
+  s_af82d931f29ed8::t_fa8bb9135bbbb3 277-279
+artifacts/sdk-docs/typescript-sdk/sandbox.mdx
+  s_af82d931f29ed8::t_a1ed9614e033d2 412,414,416
+sdk-go/pkg/errors/errors_test.go
+  s_663c8076fab05e::t_ef760f26dbcf52 392-394
+sdk-python/src/daytona/_sync/sandbox.py
+  s_eeaf345411aeed::t_a16f87a63f4061 778-780
+sdk-ruby/spec/daytona/sandbox_get_metrics_spec.rb
+  s_663c8076fab05e::t_5b5a35d5ad071d 49-72
+sdk-typescript/src/Sandbox.ts
+  s_663c8076fab05e::t_885fa28f2beb38 578-580
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6c5f55fb949ecdff71bc4ab6aaadc6ca481ccb0f",
+  "prompts": {},
+  "sessions": {
+    "s_663c8076fab05e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3818086ffestSx7DrQaVOstx",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_af82d931f29ed8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc35f193fffeP5Ben2HfiA8t1M",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_eeaf345411aeed": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc36bb26fffeRbOKhKIQ72GVp9",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

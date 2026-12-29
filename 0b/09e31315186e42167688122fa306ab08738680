@@ -1,0 +1,14 @@
+scripts/ax-evals/evals.json
+  h_e7759ddd73fa65 24-30,40-46,56-62,72-78,88-108,112-119,123-138,142-152,345-359
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0b09e31315186e42167688122fa306ab08738680",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+changelog.d/mcp-resource-scope.added.md
+  s_08235cbfa3a29e::t_f8436ef56f983c 1-6
+changelog.d/mcp-resource-scope.changed.md
+  s_08235cbfa3a29e::t_83fd8386794b48 1-3
+changelog.d/mcp-sandbox-refusal-hint.fixed.md
+  s_08235cbfa3a29e::t_1861634e4fdc2c 1-3
+cli/README.md
+  s_08235cbfa3a29e::t_28dbdd3207c533 734-743
+cli/cmd/mcp_serve.go
+  s_08235cbfa3a29e::t_1a39441c91fdc3 256-258,260
+cli/cmd/mcp_serve_test.go
+  s_08235cbfa3a29e::t_5d5c7c89f3ac1a 8,11,13,198,207-210,227-230,235-267
+cli/internal/mcp/creds/oauth.go
+  s_08235cbfa3a29e::t_9d65d7368036ad 41-45,48,139-146
+cli/internal/mcp/creds/oauth_authenticator.go
+  s_08235cbfa3a29e::t_9d6a61d888b773 29-38,59-63,73-84,98-99,224-225
+cli/internal/mcp/creds/oauth_jwt.go
+  s_08235cbfa3a29e::t_a1cb32b5332b05 50-61
+cli/internal/mcp/creds/oauth_scope_test.go
+  s_08235cbfa3a29e::t_2aaaaa2379e4be 1-113
+cli/internal/mcp/httpserve/handler.go
+  s_08235cbfa3a29e::t_89e612852a11be 43-49,100,131-137,162,222-230
+cli/internal/mcp/httpserve/mcp.go
+  s_08235cbfa3a29e::t_bb6e9fcb92b60c 176-180
+cli/internal/mcp/httpserve/metadata.go
+  s_08235cbfa3a29e::t_1c2e849504419b 26-31
+cli/internal/mcp/httpserve/metadata_scope_test.go
+  s_08235cbfa3a29e::t_4df982a816900c 47-48
+cli/internal/mcp/httpserve/stepup_test.go
+  s_08235cbfa3a29e::t_423002f5c92d4a 1-155
+cli/internal/mcp/server/exchange_refusal_test.go
+  s_08235cbfa3a29e::t_ce2435e3374f9e 1-56
+cli/internal/mcp/server/middleware.go
+  s_08235cbfa3a29e::t_c508f543ee13c4 58-59,62-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9cbe4b2e2e87b774dba1954179b8055cbd65caf8",
+  "prompts": {},
+  "sessions": {
+    "s_08235cbfa3a29e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8c2bc542ffeIPnLjEZUXLdDf1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

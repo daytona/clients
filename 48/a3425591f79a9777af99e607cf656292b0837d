@@ -1,0 +1,20 @@
+sdk-typescript/tests/desktop-create.test.ts
+  s_23e8dea06bdbc8::t_fc2f6227f569c8 225
+  s_23e8dea06bdbc8::t_9359dd2ae36bcd 220-224,226-239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "48a3425591f79a9777af99e607cf656292b0837d",
+  "prompts": {},
+  "sessions": {
+    "s_23e8dea06bdbc8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99fe08c9ffeADUoKQbMgJCWcz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

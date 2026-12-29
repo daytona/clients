@@ -1,0 +1,57 @@
+sdk-typescript/tests/networkPolicyPassthrough.test.ts
+  s_48bd12deab9042::t_aa1e80bd06738c 1-87
+sdk-python/README.md
+  s_48bd12deab9042::t_22ad2910b41dd6 591-597
+cli/cmd/sandbox_create.go
+  s_48bd12deab9042::t_6c98595d4c0f7b 44,282
+sdk-go/network_policy.go
+  s_48bd12deab9042::t_de8e7226aae661 26-32,69-71,107,134-135
+  s_48bd12deab9042::t_57594d26b89a30 136
+sdk-python/tests/test_network_policy_passthrough.py
+  s_48bd12deab9042::t_1fb0e878dca777 1-88
+sdk-go/network_policy_parse.go
+  s_48bd12deab9042::t_de8e7226aae661 61,83
+  s_48bd12deab9042::t_bb6790f904521f 84-86
+cli/cmd/sandbox_create_helpers.go
+  s_48bd12deab9042::t_6c98595d4c0f7b 191-196,205,223-224
+  s_48bd12deab9042::t_2be72a89433862 225
+cli/cmd/sandbox_passthrough_domains_test.go
+  s_48bd12deab9042::t_874c0eb1614228 1-41
+changelog.d/network-policy-passthrough-domains.added.md
+  s_48bd12deab9042::t_22ad2910b41dd6 1-9
+sdk-python/src/daytona/v2/types.py
+  s_48bd12deab9042::t_29e6692c160271 593-598,621-623
+sdk-typescript/src/v2/types.ts
+  s_48bd12deab9042::t_ca179de0e6f526 401-408,445-446
+sdk-go/README.md
+  s_48bd12deab9042::t_22ad2910b41dd6 683-691
+cli/cmd/sandbox_settings.go
+  s_48bd12deab9042::t_6c98595d4c0f7b 420,434,471-473,495
+cli/README.md
+  s_48bd12deab9042::t_939d593fc3ad76 1540-1547
+sdk-go/network_policy_passthrough_test.go
+  s_48bd12deab9042::t_a862c1a577270e 1-82
+sdk-typescript/src/v2/NetworkPolicy.ts
+  s_48bd12deab9042::t_ca179de0e6f526 12,70-75,137
+sdk-typescript/README.md
+  s_48bd12deab9042::t_22ad2910b41dd6 546-552
+sdk-python/src/daytona/v2/network_policy.py
+  s_48bd12deab9042::t_29e6692c160271 16,82-90,177-182
+  s_48bd12deab9042::t_2a67657faa1bd3 183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "314cacacc6ddaf0350e7e0eace960849cd962629",
+  "prompts": {},
+  "sessions": {
+    "s_48bd12deab9042": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c3977e4ffeggn82prCBCS8yX",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

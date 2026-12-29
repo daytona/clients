@@ -1,0 +1,21 @@
+changelog.d/desktop-resolution.added.md
+  s_904d9544e4d3da::t_92c1e2310676da 7-8
+sdk-typescript/src/v2/ComputerUseNamespaces.ts
+  s_904d9544e4d3da::t_b22b0eb63bdcf2 113,115-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b1b0d1f240d651ed49112800737d76754c8a856b",
+  "prompts": {},
+  "sessions": {
+    "s_904d9544e4d3da": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbf92cdcaffeW7sBlf4YF3Uk7y",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

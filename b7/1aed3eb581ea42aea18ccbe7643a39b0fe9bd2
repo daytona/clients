@@ -1,0 +1,19 @@
+sdk-go/README.md
+  s_1f9c0011c2c8cf::t_07908415ca3bc3 611,613-615,617-619,622-625
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b71aed3eb581ea42aea18ccbe7643a39b0fe9bd2",
+  "prompts": {},
+  "sessions": {
+    "s_1f9c0011c2c8cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d76c88256ffezCTvjQGmOIVTbi",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

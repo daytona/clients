@@ -1,0 +1,44 @@
+sdk-go/sandbox_wait_events.go
+  s_4e3f9dcca99e0b::t_bc41c523f279d4 163-165
+  s_4e3f9dcca99e0b::t_7b7bc29c092fbd 170
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_9ccdf24bbaf75b 903-906
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_2d20574418b6da 1671-1674
+sdk-go/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_c48e847d2e69b9 356-358
+sdk-go/wait_request_budget_test.go
+  s_4e3f9dcca99e0b::t_bc41c523f279d4 671-719
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_c48e847d2e69b9 1660-1662
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_2d20574418b6da 3317-3342,3344-3360
+  s_4e3f9dcca99e0b::t_3fc2c7eecf97e6 3343
+  s_4e3f9dcca99e0b::t_7dd3604e39c32b 3316
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_c48e847d2e69b9 1591-1593
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_9ccdf24bbaf75b 1729-1766
+changelog.d/822.changed.md
+  s_4e3f9dcca99e0b::t_c48e847d2e69b9 49-50
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_c48e847d2e69b9 559-561
+AGENTS.md
+  s_4e3f9dcca99e0b::t_c48e847d2e69b9 1236-1240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ff0628b07e7eb99f66add5b1a12fc4e48c42f9be",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

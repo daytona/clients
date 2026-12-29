@@ -1,0 +1,18 @@
+changelog.d/py-bulk-read-header-unfold.fixed.md
+  h_e7759ddd73fa65 1-5
+sdk-python/src/daytona/v2/_core.py
+  h_e7759ddd73fa65 3214-3216,3219,3222-3226,3228,3232,3245-3250,3254-3255,3257-3263,3266-3269,3271-3272,3274-3277,3279,3282-3283
+sdk-python/tests/test_bulk_read_response.py
+  h_e7759ddd73fa65 287-292,299-314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "715950ba21e736abb0b90afb18084c018e9a7c60",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

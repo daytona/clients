@@ -1,0 +1,183 @@
+sdk-go/preview_links.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 15-17,44-70,72-73,88,90-91,93,96
+sdk-typescript/tests/wait-request-budget.test.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-147
+sdk-go/go.mod
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 9
+sdk-python/src/daytona/v2/sandbox.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 91,95,191-194,326-327,966-967,1115-1120,1131-1134,1145-1149,1155-1160,1174,1182,1188,1191-1192,1232-1236,1238,1293,1323-1326,1350,1357,1361-1367,1383,1389,1391,1401-1402,1412,1414,1418-1426,1430-1433,1439-1440,1451,1470,1474,1487-1501,1794-1800,1865,2323-2324,2327-2333,2340-2342,2346-2349,2353-2361,2476,2894-2920
+  s_885e27fe57b22c::t_b82c92816c483b 2921-2922
+.github/workflows/e2e.yaml
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 67
+sdk-python/README.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1474-1480,1489-1490
+AGENTS.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 804-811,1029-1043,1125-1135
+changelog.d/fork-wait-transitional-source.fixed.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-11
+sdk-go/process_handle.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 11-12,22-33,98-103
+sdk-python/gen/package.json
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 7
+sdk-python/pyproject.toml
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 58
+changelog.d/sandbox-token-refresh-pause.fixed.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-8
+cli/cmd/raw_output_test.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-28
+cli/cmd/raw_output.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 116,121-154,184
+sdk-go/sandbox_wait_probe.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 64-66,73-76,89
+sdk-go/sandbox_wait_probe_test.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 175-201
+sdk-typescript/src/v2/Ports.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 17,231-233,253-257,260-264,266,268-272
+sdk-go/sandbox_lifecycle_fork.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 9,31-35,86,93-116,184,192,205,224-225
+cli/cmd/secret_validation_test.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 18,39,47
+sdk-typescript/tests/wait-read-retries.test.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 98-100,104,240-253,334-376
+  s_885e27fe57b22c::t_553f225b4b47ae 377
+.github/workflows/upgrade-tool-ci.yaml
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 160
+sdk-go/DEVELOPMENT.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 237-238
+sdk-go/README.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 377-384,391-392
+cli/cmd/sandbox_logs.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 154-169
+sdk-python/tests/test_wait_request_budget.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-168
+sdk-go/process.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 61-65
+sdk-python/src/daytona/v2/_events.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 47,249,251,257-264,267-268,921-922,940,964-969
+sdk-typescript/README.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1412-1419,1428-1429
+sdk-typescript/src/v2/waitConstants.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 6-9,11-38
+sdk-typescript/tests/unit.test.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 50,3141-3142,3149-3151,3191-3192,3194,3197,3204,3207-3208,3248-3249,3255-3256,3259,3288,3291,3299-3301,3313-3314,3317,3320-3333,3372,5990-5991,5993,11183-11189,11198-11217
+  s_885e27fe57b22c::t_b626fb6c7567f6 11218
+changelog.d/cli-preview-url-expiry.added.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-5
+cli/cmd/cli_contract_test.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 956-957,963,983-986
+  s_885e27fe57b22c::t_40d80640c06762 987
+sdk-python/src/daytona/v2/_sync/process.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 152-156
+sdk-typescript/src/v2/sandboxWait.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 14,152-154,156,160,187-189,191-193,197-199,204-205,209,217-220,227,233-236,246-247,251-252,260,266-269,273-274,299-300,334,340-341,345,354-357,381,388,390,401-402
+sdk-go/preview_links_test.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 68-69,72,74-78
+sdk-python/src/daytona/v2/_sync/ports.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 110-112
+changelog.d/process-wait-record-reads.changed.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-10
+sdk-python/src/daytona/v2/ports.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 36,216-218,243-248,252-256,258-266
+cli/cmd/secret.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 9,40-42,83-85,87-91,93-103,105,108-110,112-115,124,208,211-216,218,221-222,225-235
+sdk-typescript/tests/process-wait-rounds.test.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 36,52,77-79,91,96-97,112-114,125-183
+sdk-go/sandbox_wait_read.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 23-24,47-48,62-79,87,95,135-149
+  s_885e27fe57b22c::t_4939a8b1c09a7a 150
+sdk-go/process_wait.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 27-33,83-84,104-110,119,123-130
+  s_885e27fe57b22c::t_534e1932680a87 131-132
+cli/cmd/preview_token.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-58
+sdk-go/wait_options.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 36,41-75,172-174,176-178
+changelog.d/cli-secret-set-create-race.fixed.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 2-5
+sdk-go/wait_request_budget_test.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-469
+sdk-typescript/src/v2/Sandbox.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 191-225,934-939,1061
+cli/cmd/search_first_test.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 229
+changelog.d/stop-wait-exact.changed.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-6
+cli/cmd/preview_token_test.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-102
+sdk-go/exec_run.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 52
+cli/go.mod
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 12
+sdk-typescript/src/v2/sandboxAuth.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 13,22-27,95-96,152,161-168,173-178,241
+sdk-python/tests/test_wait_read_retries.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 36,246-258,554-555,559,561,566-568,586-630
+  s_885e27fe57b22c::t_efabb1c0979f02 631-632
+changelog.d/cli-secret-set-update.fixed.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-10
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 16,62-66,80-84,94-96,170-175,197-212,220-222
+sdk-go/auth_sandbox.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 9,14-18,24-27,38-44,47,57-61,63-98
+cli/README.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 545-560,622-627,762-765
+cli/cmd/secret_registry_more_test.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 18,20,24-56,58-80,116,120-121,124,126-130,135,138,140,142,182,298-299,316,323-334
+changelog.d/wait-poll-spacing.changed.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-11
+changelog.d/cli-json-html-escape.fixed.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-3
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 300-306
+sdk-python/src/daytona/v2/_wait.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 6-9,11-40
+sdk-python/tests/test_sandbox_tokens.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 284-291,296-298,315-322,330-405,647-648,654-658,694,696-697,710,721,723,731-732,743,751-782
+changelog.d/536-acknowledgements.breaking.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 20-21
+sdk-typescript/src/v2/ProcessRun.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 50-53,81
+sdk-python/src/daytona/v2/process.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 13,264-268,282,287-288,297-301,325-344,366,718,721-722,821
+sdk-python/tests/test_process_wait_rounds.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 98-99,119,125-126,151-153,172-272
+changelog.d/preview-link-one-request.changed.md
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 1-6
+sdk-go/sandbox_wait.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 132,150-151,158
+sdk-python/tests/test_core.py
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 8488-8489,8491-8492
+sdk-typescript/src/v2/events.ts
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 30,450-462,464-465,1263-1264,1282,1308,1313,1328-1331
+  s_885e27fe57b22c::t_b06b5a915b7a04 1301-1307
+sdk-go/sandbox_wait_events.go
+  s_885e27fe57b22c::t_e06ce5fb7e15bd 168,176,222,234-236
+cli/go.sum
+  s_885e27fe57b22c::t_444293d270a1fd 66-67
+sdk-go/go.sum
+  s_885e27fe57b22c::t_709b6e072682b4 13-14
+sdk-python/gen/package-lock.json
+  s_885e27fe57b22c::t_59303825a1516f 10,216-218,236,420-422,771-773,785,1123-1125,1129,1461-1463,1492-1494,1500,1503-1504,1537-1539,1543,1550,1582-1584,1593,1665-1667,1736-1738
+sdk-python/uv.lock
+  s_885e27fe57b22c::t_846da773642ac8 290,677,685,687,692,697-837,908-928
+upgrade/python/uv.lock
+  s_885e27fe57b22c::t_28b076f9a199cc 938,940,942-958
+upgrade/typescript/package-lock.json
+  s_885e27fe57b22c::t_a6990f621740cd 30-66,68-70,95-117,130-132,148-150,166-168,184-186,202-204,220-222,238-240,259-261,280-282,301-303,322-324,343-345,364-366,381-400,402-404,420-422,438-440,456-467,851-853,858,860,879-881,1425-1427,1465-1467,1482-1497,1513-1515,1520,1531-1533,1576-1584,1628-1630,1707-1709,1714,1718,1722,1740-1741,1743-1745
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c79a6151c6e746710af96c0d90a5b7b5b5116c19",
+  "prompts": {},
+  "sessions": {
+    "s_885e27fe57b22c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd31292e7ffejHgpzR500jBD6k",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+sdk-typescript/DEVELOPMENT.md
+  s_cb9a10c5c019c1::t_dd2259f635a1b7 309-314
+sdk-typescript/README.md
+  s_cb9a10c5c019c1::t_dd2259f635a1b7 1223
+sdk-typescript/tests/unit.test.ts
+  s_cb9a10c5c019c1::t_b21631f1708211 152,6055-6058,6116,6131-6132,6155,6158-6195
+sdk-typescript/src/v2/http.ts
+  s_cb9a10c5c019c1::t_b21631f1708211 1673-1676
+  s_cb9a10c5c019c1::t_ef717f3e963d8f 322-323,325,346-349,351,359,361-363,1686-1687
+changelog.d/pty-attach-authorization-header.changed.md
+  s_cb9a10c5c019c1::t_dd2259f635a1b7 6-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "87196f53011ecc308eefc3c0d91f70faa063e20c",
+  "prompts": {},
+  "sessions": {
+    "s_cb9a10c5c019c1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d804d2ad5ffeFZW0W10VIuSO7V",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

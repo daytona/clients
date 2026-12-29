@@ -1,0 +1,31 @@
+examples/typescript/_common.ts
+  s_0497953b3a61e6::t_9048544ce5446a 46-64
+examples/python/computer_use.py
+  s_0497953b3a61e6::t_9048544ce5446a 30-33,35,43-44
+examples/python/test_examples.py
+  s_0497953b3a61e6::t_9048544ce5446a 1180,1433
+examples/typescript/computer-use/index.ts
+  s_0497953b3a61e6::t_9048544ce5446a 14
+examples/typescript/examples.test.ts
+  s_0497953b3a61e6::t_9048544ce5446a 453,558
+examples/volumes_share.py
+  s_0497953b3a61e6::t_9048544ce5446a 49-52,54,62-63
+examples/volumes_share.ts
+  s_0497953b3a61e6::t_9048544ce5446a 32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0015aa4b54f33f780a96cf25fdf969d2529f21ea",
+  "prompts": {},
+  "sessions": {
+    "s_0497953b3a61e6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd3126610ffeYvGPkQ60ISAq6v",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

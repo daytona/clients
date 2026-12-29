@@ -1,0 +1,21 @@
+sdk-typescript/src/v2/SandboxMcp.ts
+  s_919ff02463a899::t_e6b87507f2cbad 84-86
+sdk-typescript/tests/sandbox-mcp.test.ts
+  s_919ff02463a899::t_1e953aa95563f5 182-185,190-192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9059546f18b28443561a9176c24e51e19dd1e7a3",
+  "prompts": {},
+  "sessions": {
+    "s_919ff02463a899": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcabbe7eeffeBcN3xCDC18Y6yq",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

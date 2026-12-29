@@ -1,0 +1,74 @@
+sdk-go/gpu_create_test.go
+  s_68272adede260f::t_26b00383830699 56
+sdk-go/create_hold_test.go
+  s_68272adede260f::t_26b00383830699 21
+sdk-go/sandbox_capacity_budget_test.go
+  s_68272adede260f::t_81657928d62560 25,28-29
+  s_68272adede260f::t_fffd5097a2bcd7 1-12,14-24,26-27,30-169,171-190
+  s_68272adede260f::t_e8b5cca11a3034 13,170
+sdk-go/create_wire_test.go
+  s_68272adede260f::t_2803ab9fd6ff7c 142
+  s_68272adede260f::t_26b00383830699 91
+sdk-go/sandbox_capacity_outcome_test.go
+  s_68272adede260f::t_493a92caeafaa4 15,49,141
+  s_68272adede260f::t_1df2f1d0dbbb1b 133-140,142-165
+  s_68272adede260f::t_c1fdb0b1aff6ee 1-14,16-48,50-132
+sdk-go/sandbox_lifecycle.go
+  s_68272adede260f::t_b22ed226cb3961 56-58,219-220,249-250
+  s_68272adede260f::t_cf43d55bce5c11 201
+  s_68272adede260f::t_da7f5645625130 199-200,202-205,211-213
+sdk-go/sandbox_lifecycle_start.go
+  s_68272adede260f::t_da7f5645625130 50
+  s_68272adede260f::t_493a92caeafaa4 51-52
+  s_68272adede260f::t_b22ed226cb3961 12,18-23
+sdk-go/create_wait_test.go
+  s_68272adede260f::t_26b00383830699 62,67-72,85-86
+  s_68272adede260f::t_b89eb9efc886d5 64-65
+sdk-go/sandbox_capacity_policy_test.go
+  s_68272adede260f::t_5cd84da972d55b 133-135
+  s_68272adede260f::t_493a92caeafaa4 33-46,48-51
+  s_68272adede260f::t_56be8cefae08be 1-32,47,52-104,106-132,136-170
+  s_68272adede260f::t_fc4b863bddaa69 105
+sdk-go/create_response_context_test.go
+  s_68272adede260f::t_2803ab9fd6ff7c 26,53,56,58-59
+sdk-go/create_prepare.go
+  s_68272adede260f::t_cf43d55bce5c11 29-31
+sdk-go/sandbox_lifecycle_review_test.go
+  s_68272adede260f::t_2803ab9fd6ff7c 15,21,42,44-48
+sdk-go/create_submit.go
+  s_68272adede260f::t_9c437fee0d6ab2 22,24,29
+  s_68272adede260f::t_f4aaf98174022c 58-59
+  s_68272adede260f::t_cf43d55bce5c11 23,25-26,34,46,104,107,111,114,151
+  s_68272adede260f::t_da7f5645625130 21,30,47
+sdk-go/sandbox_capacity.go
+  s_68272adede260f::t_5cd84da972d55b 21-23,38,49-51
+  s_68272adede260f::t_123a6307915c51 25,43
+  s_68272adede260f::t_493a92caeafaa4 26-34
+  s_68272adede260f::t_da7f5645625130 1-15,18-20,24,36-37,39-42,44,46-47,52-53,55-57
+  s_68272adede260f::t_cf43d55bce5c11 16-17,35,45,48,54
+sdk-go/sandbox_capacity_test.go
+  s_68272adede260f::t_493a92caeafaa4 14,85,90
+  s_68272adede260f::t_ccae95749e5fb8 1-13,15-84,92-113,115-119
+  s_68272adede260f::t_cf43d55bce5c11 114
+  s_68272adede260f::t_e7aa0e51f753b4 86-89,91
+sdk-go/create_from_build_test.go
+  s_68272adede260f::t_26b00383830699 83
+  s_68272adede260f::t_9950ef951c2a0d 209-211,219
+  s_68272adede260f::t_2803ab9fd6ff7c 230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "240275aefd04914f5e9701f1d0b2bedd96f78274",
+  "prompts": {},
+  "sessions": {
+    "s_68272adede260f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae9dc3ffegrI9T4HoA15cBq",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

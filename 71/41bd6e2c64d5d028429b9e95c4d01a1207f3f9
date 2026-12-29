@@ -1,0 +1,21 @@
+sdk-typescript/src/v2/types.ts
+  s_23e8dea06bdbc8::t_da4f3cd1ffbd39 195-200,659-662,859-861
+sdk-go/sandbox_json_types.go
+  s_23e8dea06bdbc8::t_da4f3cd1ffbd39 45-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7141bd6e2c64d5d028429b9e95c4d01a1207f3f9",
+  "prompts": {},
+  "sessions": {
+    "s_23e8dea06bdbc8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99fe08c9ffeADUoKQbMgJCWcz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

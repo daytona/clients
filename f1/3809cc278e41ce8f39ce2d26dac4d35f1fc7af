@@ -1,0 +1,30 @@
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_2e30e1d68de2f9 605-606,2864,2866-2868,2936-2938,2940
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_87a7e4fa739dfd 3128-3156,3158-3159,3161,3163-3169
+  s_4e3f9dcca99e0b::t_1eab5026b53592 3157,3160,3162
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_cffdb7a67e3591 2585,2588-2589,2662-2664
+  s_4e3f9dcca99e0b::t_4cbb9afbba7e10 2665
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_cffdb7a67e3591 4140-4182
+  s_4e3f9dcca99e0b::t_69a96d2efea92f 4139
+AGENTS.md
+  s_4e3f9dcca99e0b::t_94755bef91471a 1056-1057
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f13809cc278e41ce8f39ce2d26dac4d35f1fc7af",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": null
+    }
+  }
+}

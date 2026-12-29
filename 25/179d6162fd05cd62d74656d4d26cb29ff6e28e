@@ -1,0 +1,19 @@
+sdk-go/pty_live_test.go
+  s_8247ab20aef6a4::t_b4f6e665c053ba 28-33,35-41,43-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "25179d6162fd05cd62d74656d4d26cb29ff6e28e",
+  "prompts": {},
+  "sessions": {
+    "s_8247ab20aef6a4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4ec437affeaW61R0kSdKVWiu",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+sdk-python/gen/package.json
+  s_93531f78965e2d::t_f22a73761cb5dc 8-10
+sdk-python/gen/package-lock.json
+  s_93531f78965e2d::t_5460a895e48902 1138-1140,1144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "513ac7211d38c46bf36e9a3596e19fe6e8673342",
+  "prompts": {},
+  "sessions": {
+    "s_93531f78965e2d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daaf38592ffe5kX2RB5g6bKkFY",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+cli/cmd/sandbox_restart_test.go
+  s_fde21ccf5b6ab2::t_c3a425bfa3758c 86-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "31cc9da0634bb4ddec725e82ab62f7b3fdde7c4c",
+  "prompts": {},
+  "sessions": {
+    "s_fde21ccf5b6ab2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd7300a0fffeT5Gql85ZhyFQ19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

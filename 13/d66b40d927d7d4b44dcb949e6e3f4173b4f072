@@ -1,0 +1,266 @@
+sdk-go/sandbox_mib_test.go
+  s_6bda8560782375::t_a3a7cde6d71156 1-111,113-114,116-125
+  s_6bda8560782375::t_4a76272f0ab117 112,115
+sdk-typescript/src/v2/Sandbox.ts
+  s_481fa18ba32998::t_34a9bec065352b 348-355
+  s_481fa18ba32998::t_f61aa813d9ca23 356,358,360,362
+  s_481fa18ba32998::t_f534fb17995446 7
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_47c777c1ec5146::t_b6b8c7738f2dc0 810,815,818-827,905,910
+  s_f788fe16ea74ee::t_595a07d428dc4a 913-922
+sdk-go/macos_options.go
+  s_6bda8560782375::t_8ae52307901082 14-16,18
+  s_6bda8560782375::t_f8492d7499ecc4 10,19-21
+sdk-go/sandbox_wait_read.go
+  s_6bda8560782375::t_8ae52307901082 211,215,219,223
+sdk-typescript/tests/resources-mib-reads.test.ts
+  s_481fa18ba32998::t_5ad586a2c24699 1-83,88-89,91-101
+  s_481fa18ba32998::t_6ab5deef052436 84-87,90
+sdk-go/sandbox_json.go
+  s_6bda8560782375::t_8ae52307901082 17,58
+sdk-typescript/src/v2/sandboxMetadata.ts
+  s_481fa18ba32998::t_34a9bec065352b 11,21,228-231
+sdk-go/DEVELOPMENT.md
+  s_6bda8560782375::t_86ff5de02e7411 63,65-66
+  s_6bda8560782375::t_f8492d7499ecc4 67-68,82
+sdk-go/create_wire_test.go
+  s_6bda8560782375::t_86ff5de02e7411 22-23,31-32,110
+sdk-typescript/tests/resources-mib.test.ts
+  s_481fa18ba32998::t_6ab5deef052436 11,21-24,39
+  s_481fa18ba32998::t_5ad586a2c24699 259-268
+  s_481fa18ba32998::t_f534fb17995446 1-10,12-20,25-38,40-68,70-158,160-167,169-258,269-270
+  s_481fa18ba32998::t_fc1c9eeadbfeae 69,159,168
+sdk-typescript/src/v2/desktop.ts
+  s_481fa18ba32998::t_34a9bec065352b 37-38
+sdk-go/sandbox_json_presence_test.go
+  s_6bda8560782375::t_86ff5de02e7411 43
+sdk-typescript/DEVELOPMENT.md
+  s_ebc8c2a02e55f1::t_ea93a02bb8c2f4 182
+  s_481fa18ba32998::t_f61aa813d9ca23 174-181
+sdk-go/sandbox_json_test.go
+  s_6bda8560782375::t_4767fc24c1216f 59-60,84-95,100-110
+  s_6bda8560782375::t_acb6755cf0e30b 96-99
+sdk-go/sandbox_info.go
+  s_6bda8560782375::t_8ae52307901082 127-128,135-142
+  s_6bda8560782375::t_f8492d7499ecc4 129,143,145,147,149
+sdk-go/gpu_create.go
+  s_6bda8560782375::t_86ff5de02e7411 66
+sdk-typescript/README.md
+  s_ebc8c2a02e55f1::t_cec808e516e473 773
+  s_ebc8c2a02e55f1::t_08774a84c25b8d 888-893
+  s_ebc8c2a02e55f1::t_8a7e4ef82e47b0 558
+  s_ebc8c2a02e55f1::t_7246a2e87a1aa6 575
+  s_ebc8c2a02e55f1::t_78d401c148afc6 851,854-855
+  s_ebc8c2a02e55f1::t_419cc3a5c29d21 745,751
+  s_481fa18ba32998::t_f61aa813d9ca23 559,852-853,886-887,894
+  s_ebc8c2a02e55f1::t_ffceab925cda82 919
+sdk-python/src/daytona/v2/sandbox.py
+  s_47c777c1ec5146::t_57da40c9a2daf3 494,499,504,509
+  s_47c777c1ec5146::t_8487766ab12fdd 512-531,953,956,959,962
+sdk-typescript/tests/null-options.test.ts
+  s_481fa18ba32998::t_6ab5deef052436 86,95
+  s_481fa18ba32998::t_5ad586a2c24699 87-93
+examples/typescript/test-support/fake-sdk.ts
+  s_ebc8c2a02e55f1::t_e3d29e4a2ef4c5 260
+sdk-typescript/src/v2/Daytona.ts
+  s_481fa18ba32998::t_f61aa813d9ca23 278-279,281-282
+sdk-go/gpu_create_test.go
+  s_6bda8560782375::t_86ff5de02e7411 171
+sdk-go/desktop.go
+  s_6bda8560782375::t_86ff5de02e7411 41-42
+examples/typescript/lifecycle/index.ts
+  s_ebc8c2a02e55f1::t_9548bf0d9ab3dd 16
+sdk-python/src/daytona/v2/types.py
+  s_47c777c1ec5146::t_d7acdd63d5d8b7 8,59-68,484,486-487,489,494,507-514,522-523,525,534-539,707-721,774-777
+  s_47c777c1ec5146::t_c238cd7f7bfbd9 17
+  s_47c777c1ec5146::t_57da40c9a2daf3 499,501,503,505,530,532,675,677,679,681,766,768,770,772
+  s_f788fe16ea74ee::t_69eda061100ced 722
+sdk-go/create_from_build_test.go
+  s_6bda8560782375::t_740301b6fd8066 40,44-47,88-89
+cli/README.md
+  s_47c777c1ec5146::t_9a93992ed9c953 1082-1084
+sdk-python/src/daytona/v2/desktop.py
+  s_47c777c1ec5146::t_57da40c9a2daf3 61
+  s_47c777c1ec5146::t_2404e1ac58da84 60
+sdk-typescript/src/v2/resourceSizing.ts
+  s_481fa18ba32998::t_34a9bec065352b 1-10,12-14,16-19,23-25,29-49
+  s_481fa18ba32998::t_fc1c9eeadbfeae 11,15,20-22,26-28
+  s_f788fe16ea74ee::t_db21e6bf0deb35 50-60
+sdk-python/tests/test_resource_mib.py
+  s_47c777c1ec5146::t_c7dae0ba9fadc4 6,73-74,131-132
+  s_47c777c1ec5146::t_74542e62b55f99 43-64
+  s_47c777c1ec5146::t_aabcbfff48a9c8 1-5,7-16,18-42,65-72,79-85,87-104,106-121,123,125-130,133-159,161-163,165-169,173-175
+  s_47c777c1ec5146::t_9fa2287a3049e4 75-78,122,124,160,164,170-172
+  s_47c777c1ec5146::t_c238cd7f7bfbd9 86,105
+  s_47c777c1ec5146::t_da6a2f3ac7270e 17,176-207
+  s_f788fe16ea74ee::t_2732d0d41fe28a 208-280
+sdk-python/tests/test_gpu_create.py
+  s_47c777c1ec5146::t_0c1657912a53bb 144
+sdk-python/tests/fixtures/sandbox-handle-json.json
+  s_47c777c1ec5146::t_561cd8b398dfd7 59-60,118-119
+examples/python/test_examples.py
+  s_47c777c1ec5146::t_0c1657912a53bb 441
+  s_47c777c1ec5146::t_ed5db4fcbd2dbc 47-48,64-66
+sdk-go/create_options.go
+  s_6bda8560782375::t_86ff5de02e7411 35,59
+  s_6bda8560782375::t_f8492d7499ecc4 60-61
+sdk-go/README.md
+  s_6bda8560782375::t_f8492d7499ecc4 81,83
+  s_6bda8560782375::t_86ff5de02e7411 73-80,82,84,91,95,101
+sdk-go/create_resources.go
+  s_6bda8560782375::t_4767fc24c1216f 35-38,92-95
+  s_6bda8560782375::t_8ae52307901082 6-9,32,39,41,45-48,51,54-55,57,61-62,86,89-91,96,98,102-105,110-156,158
+  s_f788fe16ea74ee::t_6d5034d2b4fa0f 157
+sdk-python/tests/test_null_options.py
+  s_47c777c1ec5146::t_0c1657912a53bb 111-112,124-125,136-144
+  s_f788fe16ea74ee::t_bbc1af70f1112c 145
+sdk-python/tests/test_resource_mib_reads.py
+  s_47c777c1ec5146::t_9fa2287a3049e4 86-92,94-95,131-134,145-150,162-165
+  s_47c777c1ec5146::t_74542e62b55f99 106-109,111-115,117-120,151
+  s_47c777c1ec5146::t_c7dae0ba9fadc4 1-22,24-26,28-34,38-57,61-72,75-85,93,96-105,121-130,135-144,152-161,166
+  s_47c777c1ec5146::t_04f5f865eddcb4 27
+  s_47c777c1ec5146::t_0c1657912a53bb 23,73-74
+  s_47c777c1ec5146::t_c238cd7f7bfbd9 35-37,58-60
+  s_6bda8560782375::t_e2a579fdf6e77e 110,116
+sdk-python/tests/test_core.py
+  s_47c777c1ec5146::t_96bf621f0b8eaf 4986-4987,4989,4995,5007,13614-13615,13617,13620
+  s_47c777c1ec5146::t_c238cd7f7bfbd9 4988
+  s_47c777c1ec5146::t_04f5f865eddcb4 13616,13618
+  s_47c777c1ec5146::t_0c1657912a53bb 5019-5021,6558,11429-11432,13553,13557,13559-13560
+sdk-typescript/src/v2/clientCreateRequests.ts
+  s_481fa18ba32998::t_34a9bec065352b 12-13,52-53,96,133-135,161,180,184-187
+  s_f788fe16ea74ee::t_05c04d2500ebb7 242
+sdk-go/create_mib_validation_test.go
+  s_6bda8560782375::t_a3a7cde6d71156 1-66
+sdk-python/README.md
+  s_47c777c1ec5146::t_57da40c9a2daf3 1035-1036,1140
+  s_47c777c1ec5146::t_74542e62b55f99 923
+  s_47c777c1ec5146::t_2404e1ac58da84 610-612,974,1032-1034,1038-1039,1135,1137-1138,1141-1143,1172
+  s_47c777c1ec5146::t_04f5f865eddcb4 915
+sdk-typescript/tests/unit.test.ts
+  s_481fa18ba32998::t_6ab5deef052436 915,956,1150,1162,3574
+sdk-go/create_mib_test.go
+  s_6bda8560782375::t_193aa6662c2901 1-9,11-17,19-24,58-87,89-170,172-195
+  s_6bda8560782375::t_8fae419df5400a 30-57
+  s_6bda8560782375::t_740301b6fd8066 18,25-29
+  s_6bda8560782375::t_a3a7cde6d71156 10,88,171
+  s_833c1eb8994dda::t_f481e79c6aa5af 196-210
+sdk-go/sandbox.go
+  s_6bda8560782375::t_8ae52307901082 176-177
+sdk-python/src/daytona/v2/daytona.py
+  s_47c777c1ec5146::t_8487766ab12fdd 671-676,679-684,687-691,1079,2052-2076,2130-2149,2334-2338,2340,2348-2350
+  s_47c777c1ec5146::t_74542e62b55f99 348
+  s_47c777c1ec5146::t_57da40c9a2daf3 605,607-608
+  s_47c777c1ec5146::t_2404e1ac58da84 347,378,385,388,398,604
+sdk-python/DEVELOPMENT.md
+  s_47c777c1ec5146::t_2404e1ac58da84 414,417
+  s_47c777c1ec5146::t_57da40c9a2daf3 413,415-416
+examples/python/lifecycle.py
+  s_47c777c1ec5146::t_0c1657912a53bb 21
+sdk-typescript/src/v2/resources.ts
+  s_481fa18ba32998::t_34a9bec065352b 24-28
+sdk-python/tests/test_argument_checks.py
+  s_47c777c1ec5146::t_96bf621f0b8eaf 324-326
+sdk-python/tests/test_client_lifecycle_contract.py
+  s_47c777c1ec5146::t_0c1657912a53bb 214-216,241-244,260,266
+  s_47c777c1ec5146::t_d6b3bc877eb93b 245
+  s_47c777c1ec5146::t_c238cd7f7bfbd9 261-265
+sdk-go/sandbox_info_parse.go
+  s_6bda8560782375::t_8ae52307901082 155,159,161-162,173
+sdk-go/sandbox_json_types.go
+  s_6bda8560782375::t_f8492d7499ecc4 39,41,43,45
+  s_6bda8560782375::t_8ae52307901082 8,31-38
+sdk-go/sandbox_create_example_test.go
+  s_6bda8560782375::t_86ff5de02e7411 51
+sdk-typescript/tests/gpu-create.test.ts
+  s_481fa18ba32998::t_6ab5deef052436 120
+sdk-typescript/src/v2/clientOptionKeys.ts
+  s_481fa18ba32998::t_34a9bec065352b 49-50
+sdk-typescript/src/v2/types.ts
+  s_481fa18ba32998::t_34a9bec065352b 182-189,320-322,324,327,335-342,355-358,664,666,687-688,725
+  s_481fa18ba32998::t_f61aa813d9ca23 190,192,194,196,328,343,345,347,349,359,361
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_47c777c1ec5146::t_31bf6e2e9ba372 161
+  s_47c777c1ec5146::t_b6b8c7738f2dc0 554,556-557
+  s_f788fe16ea74ee::t_85a4f07416a939 160,191,198,201,211,553
+changelog.d/sdk-resources-mib.added.md
+  s_371b392891596f::t_037607d9d5c951 1-8
+sdk-go/create_submit.go
+  s_f788fe16ea74ee::t_24af9ae11851be 20-22
+sdk-go/create_wire.go
+  s_f788fe16ea74ee::t_07d91f486ef279 21-24
+sdk-typescript/src/v2/clientCreate.ts
+  s_f788fe16ea74ee::t_ba7f4a06a03b2d 53
+upgrade/MIGRATION.md
+  s_f788fe16ea74ee::t_1fb79a13305344 117,119,130,132
+upgrade/mapping/mapping.json
+  s_f788fe16ea74ee::t_84eba7bcac8d5d 3892,3903,3952,3962
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_f788fe16ea74ee::t_4a11d2809ec99d 3892,3903,3952,3962
+upgrade/typescript/src/mapping.json
+  s_f788fe16ea74ee::t_fca4cf2891bbf4 3892,3903,3952,3962
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "13d66b40d927d7d4b44dcb949e6e3f4173b4f072",
+  "prompts": {},
+  "sessions": {
+    "s_371b392891596f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8656710effeUpB4jk1B7TeqEC",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_47c777c1ec5146": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85e89b59ffeiIF69tBL0BtSes",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_481fa18ba32998": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85e89233ffefyA2q4xJPt3pQY",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_6bda8560782375": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85e886a8ffe6o1LNwMFVs35wt",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_833c1eb8994dda": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_da0286099ffeYFSjpIyImYSekL",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_ebc8c2a02e55f1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85e7fc7dffeAZILMIOZ44hKaK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_f788fe16ea74ee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d861e8beaffekNDmmlFdXDhnS9",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

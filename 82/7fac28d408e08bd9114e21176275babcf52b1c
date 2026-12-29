@@ -1,0 +1,14 @@
+changelog.d/mcp-sandbox-hosted-settings.changed.md
+  h_e7759ddd73fa65 3-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "827fac28d408e08bd9114e21176275babcf52b1c",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

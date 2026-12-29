@@ -1,0 +1,14 @@
+changelog.d/v0-pin-0-238-0-get-metrics-errors.changed.md
+  h_e7759ddd73fa65 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "778c4eab8ec9c4cd1909d9347b1ca5eb59520944",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

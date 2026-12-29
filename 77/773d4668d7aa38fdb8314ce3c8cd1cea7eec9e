@@ -1,0 +1,60 @@
+cli/cmd/role_test.go
+  s_992d527d5736db::t_9a4da9510443a8 226-233,236-238,240-247
+cli/cmd/org_region.go
+  s_992d527d5736db::t_660777b68dc4ab 557
+cli/internal/mgmt/client_members.go
+  s_992d527d5736db::t_5f3522a6c5d444 31,40,48,55,65,77,84
+cli/internal/mgmt/client_regions.go
+  s_992d527d5736db::t_5f3522a6c5d444 30,38,49,56,61,75,82,93,101,108,122,129,139
+changelog.d/cli-org-regions.added.md
+  s_992d527d5736db::t_660777b68dc4ab 7-9
+cli/cmd/login_only_test.go
+  s_992d527d5736db::t_660777b68dc4ab 294
+cli/internal/mgmt/client.go
+  s_992d527d5736db::t_5f3522a6c5d444 24,56,96-121,137
+cli/README.md
+  s_992d527d5736db::t_660777b68dc4ab 439-445,467-468,539-540
+changelog.d/cli-custom-roles.added.md
+  s_992d527d5736db::t_660777b68dc4ab 2-3,7-8
+cli/cmd/root.go
+  s_992d527d5736db::t_660777b68dc4ab 135
+cli/cmd/role.go
+  s_992d527d5736db::t_6e6a709cddece3 411-416,428,430,437-445,456-486
+cli/internal/mgmt/client_paths_test.go
+  s_992d527d5736db::t_9a4da9510443a8 1-64
+cli/internal/mgmt/client_keys.go
+  s_992d527d5736db::t_5f3522a6c5d444 17,29,34,46
+cli/cmd/config.go
+  s_992d527d5736db::t_660777b68dc4ab 41
+cli/internal/mgmt/client_limits.go
+  s_992d527d5736db::t_5f3522a6c5d444 26,46
+cli/cmd/contract_fixtures_test.go
+  s_992d527d5736db::t_660777b68dc4ab 6-9,48,50-51
+cli/internal/mgmt/client_budgets.go
+  s_992d527d5736db::t_5f3522a6c5d444 24,34,42
+cli/internal/mgmt/client_service_accounts.go
+  s_992d527d5736db::t_5f3522a6c5d444 17,38,46,53,63,70
+cli/internal/mgmt/client_roles.go
+  s_992d527d5736db::t_5f3522a6c5d444 36,54,62,70,78,85
+cli/cmd/org_region_test.go
+  s_992d527d5736db::t_2a4ad8182e05c2 353
+  s_992d527d5736db::t_9a4da9510443a8 367-378
+cli/internal/mgmt/client_invites.go
+  s_992d527d5736db::t_5f3522a6c5d444 17,29,37,45,52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "77773d4668d7aa38fdb8314ce3c8cd1cea7eec9e",
+  "prompts": {},
+  "sessions": {
+    "s_992d527d5736db": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd8adaf1ffefGoGjXPxgf712h",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

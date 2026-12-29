@@ -1,0 +1,26 @@
+sdk-python/tests/test_gpu_create.py
+  s_1440d40b492e34::t_8545059a53b772 27
+  s_1440d40b492e34::t_6a1795d32cc784 267-278
+sdk-typescript/tests/gpu-create.test.ts
+  s_1440d40b492e34::t_8545059a53b772 17
+  s_1440d40b492e34::t_6a1795d32cc784 191-197
+sdk-go/gpu_create_test.go
+  s_1440d40b492e34::t_6a1795d32cc784 8,271-285
+  s_1440d40b492e34::t_daee0e9f72873f 286-288
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "565fb3667b8bda88b841dea95ce7035620cd3627",
+  "prompts": {},
+  "sessions": {
+    "s_1440d40b492e34": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9ace88b4ffeALfBK52apeet43",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

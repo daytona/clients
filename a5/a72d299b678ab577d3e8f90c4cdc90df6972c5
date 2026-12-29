@@ -1,0 +1,118 @@
+sdk-go/image_resource_lists_test.go
+  s_ae39ced272d809::t_f5f0d78643f6a6 93-102
+  s_ae39ced272d809::t_7508c77ec8d357 164-210,218-295
+  s_45145ad3be73b5::t_30695800730bc1 211-217
+cli/internal/api/error_hints.go
+  s_45145ad3be73b5::t_9fab0bfb3025ea 59-61,64-66
+cli/internal/api/error_hints_test.go
+  s_45145ad3be73b5::t_6591782ffe9eda 182-199
+sdk-go/snapshots.go
+  s_ae39ced272d809::t_6881bdfda598d2 10,30-36,40-41,54-70,89
+cli/README.md
+  s_f1c3ee037888ce::t_a99090dd05a09d 653-656,661
+  s_f1c3ee037888ce::t_dc88b7601837c8 680-681
+  s_f1c3ee037888ce::t_d41a6fe87f073e 262-264
+  s_f1c3ee037888ce::t_48256dd41cd455 577-578
+changelog.d/snapshot-list-region.added.md
+  s_f1c3ee037888ce::t_269142a16f677d 1-7
+cli/cmd/search_first_test.go
+  s_f1c3ee037888ce::t_a6968f2ddfed25 65-97
+sdk-typescript/src/v2/Snapshots.ts
+  s_6c914efcb819aa::t_bf999f4b22dd23 10-11,33-39,42,60,64-67,71-78,85-86
+  s_6c914efcb819aa::t_9b5b92e4ed1ba1 68-70
+sdk-typescript/tests/search-first-lists.test.ts
+  s_6c914efcb819aa::t_515cdc3ed4fd4b 6-7
+  s_6c914efcb819aa::t_9606d9991f29a8 331-511
+sdk-typescript/tests/artifact-options.test.ts
+  s_6c914efcb819aa::t_4baec15c216ba6 86,89,93-98
+  s_6c914efcb819aa::t_887e24aa8be71d 99-100
+cli/cmd/snapshot.go
+  s_f1c3ee037888ce::t_979f8958f818f7 92,101-102,109-110,120-122,127-129,155,161-176,180-185,187-190,194,196-199
+  s_45145ad3be73b5::t_785408b06e0da2 177-179,186,191-193,195
+  s_45145ad3be73b5::t_29b14631974907 99-100,107-108
+  s_f1c3ee037888ce::t_d33c7310f82f7e 200
+sdk-typescript/src/v2/clientSearch.ts
+  s_6c914efcb819aa::t_93c64685ecd090 75-85
+  s_6c914efcb819aa::t_098fca86376501 148
+sdk-typescript/src/v2/searchFirst.ts
+  s_6c914efcb819aa::t_6f096553723a73 68-86
+sdk-go/snapshots_test.go
+  s_ae39ced272d809::t_f121b3cbcf2f7d 171-294
+cli/cmd/cli_contract_test.go
+  s_f1c3ee037888ce::t_91fee1d0408dc3 80-81
+  s_f1c3ee037888ce::t_b4730c41a50dc3 378
+sdk-typescript/tests/argument-checks.test.ts
+  s_6c914efcb819aa::t_494aabe0a945d3 130-139
+  s_45145ad3be73b5::t_0c43f2ed877ef0 140-141
+  s_6c914efcb819aa::t_14cfadda1d4d14 257
+cli/cmd/command_flags.go
+  s_f1c3ee037888ce::t_1b0fb16d07aae7 179
+sdk-python/src/daytona/v2/services.py
+  s_059a5e5c8d6f68::t_4166aa34d858ff 772,782-787,794-805,816,820-824,829
+  s_059a5e5c8d6f68::t_9732d976ac7db4 60
+  s_059a5e5c8d6f68::t_51acc9234b5729 554-577
+cli/cmd/snapshot_test.go
+  s_f1c3ee037888ce::t_9ebb3982c0c470 112-152,187-213
+  s_45145ad3be73b5::t_bc25b279c8fa13 153-186
+sdk-python/tests/test_argument_checks.py
+  s_059a5e5c8d6f68::t_b11698174352c8 1276-1310
+sdk-go/sandbox_search_query.go
+  s_ae39ced272d809::t_a0962c774171dc 96-108,111
+sdk-python/tests/test_search_first_lists.py
+  s_059a5e5c8d6f68::t_95592ff2386e53 595-700,716-809
+  s_059a5e5c8d6f68::t_f31e21f4e757ae 22-28
+  s_45145ad3be73b5::t_0f6ebd12699dc7 701-715
+sdk-go/image_list.go
+  s_ae39ced272d809::t_03d3bbacec3f43 35,42-43
+  s_ae39ced272d809::t_63c246a57b5e56 44-45
+sdk-python/src/daytona/v2/_sync/services.py
+  s_059a5e5c8d6f68::t_15972d8b982bc3 372,377,385,395-400,403-405
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a5a72d299b678ab577d3e8f90c4cdc90df6972c5",
+  "prompts": {},
+  "sessions": {
+    "s_059a5e5c8d6f68": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "00cd61dc-92ba-4821-8c07-6e9f76e98ba4",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    },
+    "s_45145ad3be73b5": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "fc1c9af4-279e-4d6d-aed7-cdd3eb4542e0",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    },
+    "s_6c914efcb819aa": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "71c22af5-9f25-4c7c-9ab3-f62837c775ef",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    },
+    "s_ae39ced272d809": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "bd4f7f00-53d3-468b-919a-75da42c2af54",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    },
+    "s_f1c3ee037888ce": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "44aae807-1578-4f05-8a60-d274582ae97f",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}

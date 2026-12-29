@@ -1,0 +1,23 @@
+sdk-java/src/test/java/io/daytona/sdk/ProcessPathIdsTest.java
+  s_c5ce68ac930bf2::t_af578eb9b90655 1-194
+sdk-java/src/main/java/io/daytona/sdk/PathSegment.java
+  s_c5ce68ac930bf2::t_cf33da2a5ee744 1-62
+sdk-java/src/main/java/io/daytona/sdk/Process.java
+  s_c5ce68ac930bf2::t_e2e26b7315c5fa 253-254,256,482,489
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "567d35c43f2ad6620a80cd8dd2538641437c0ead",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,44 @@
+sdk-go/api_supplied_url_test.go
+  s_1b9c879b8bedff::t_fa4c379b689243 107-109,180-182
+  s_1b9c879b8bedff::t_70206328f09061 19-27
+sdk-typescript/src/v2/Sandbox.ts
+  s_1b9c879b8bedff::t_1c2b4bb33d2214 54,539
+sdk-go/context_upload_response.go
+  s_1b9c879b8bedff::t_1c2b4bb33d2214 127
+sdk-python/src/daytona/v2/_context_upload.py
+  s_1b9c879b8bedff::t_6e8a3f73bdd6e6 415
+sdk-go/api_supplied_url.go
+  s_1b9c879b8bedff::t_1c2b4bb33d2214 11,13,16,18
+sdk-python/src/daytona/v2/build_logs.py
+  s_1b9c879b8bedff::t_6e8a3f73bdd6e6 670-671
+sdk-go/toolbox_transport.go
+  s_1b9c879b8bedff::t_1c2b4bb33d2214 39
+sdk-typescript/src/v2/contextUpload.ts
+  s_1b9c879b8bedff::t_1c2b4bb33d2214 14,273
+sdk-python/src/daytona/v2/sandbox.py
+  s_1b9c879b8bedff::t_6e8a3f73bdd6e6 3093
+  s_1b9c879b8bedff::t_1c2b4bb33d2214 3092,3105
+sdk-typescript/src/v2/apiSuppliedUrl.ts
+  s_1b9c879b8bedff::t_1c2b4bb33d2214 63,67
+  s_1b9c879b8bedff::t_6e8a3f73bdd6e6 64,68
+sdk-python/tests/test_api_supplied_urls.py
+  s_1b9c879b8bedff::t_4e84667a58148b 85-96,99,246
+sdk-typescript/tests/api-supplied-urls.test.ts
+  s_1b9c879b8bedff::t_8e44a31bf913d7 90-94,98,145,149,152,171-172,205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4c5f988cfff0922dc12d69fc7219c6392e839088",
+  "prompts": {},
+  "sessions": {
+    "s_1b9c879b8bedff": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c831876ffei4oZnRkeC3ZjPV",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

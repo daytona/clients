@@ -1,0 +1,38 @@
+sdk-go/README.md
+  s_99cfbf94949a4c::t_cbf996aef083bf 302-305,307-313
+changelog.d/kernel-first-run-offline.changed.md
+  s_99cfbf94949a4c::t_cbf996aef083bf 5-15
+sdk-typescript/src/v2/Interpreter.ts
+  s_99cfbf94949a4c::t_2a0b74bc43355f 719-720
+  s_99cfbf94949a4c::t_cbf996aef083bf 705-712,717-718
+sdk-go/run_code.go
+  s_99cfbf94949a4c::t_5b322a4f23919c 112-128
+  s_99cfbf94949a4c::t_cbf996aef083bf 106-108,110-111
+sdk-python/src/daytona/v2/_sync/interpreter.py
+  s_99cfbf94949a4c::t_2a0b74bc43355f 189-192,194-196,201-204
+changelog.d/755-interpreter-setup-failure.fixed.md
+  s_99cfbf94949a4c::t_cbf996aef083bf 3
+sdk-python/README.md
+  s_99cfbf94949a4c::t_cbf996aef083bf 1838-1846,1853-1855
+sdk-python/src/daytona/v2/interpreter.py
+  s_99cfbf94949a4c::t_2a0b74bc43355f 490-492
+  s_99cfbf94949a4c::t_cbf996aef083bf 477-480,482-484,489
+sdk-typescript/README.md
+  s_99cfbf94949a4c::t_cbf996aef083bf 1563-1571,1578-1580
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0063a0b12cc49b54dd7e54f7a40918db7c7701a8",
+  "prompts": {},
+  "sessions": {
+    "s_99cfbf94949a4c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5dde6ae3ffeCWdnEegvdW13l4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

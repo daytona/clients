@@ -1,0 +1,39 @@
+sdk-go/README.md
+  s_53922531801f39::t_ff1ff87cf8c985 138-143
+sdk-python/src/daytona/v2/daytona.py
+  s_53922531801f39::t_7aff6fd8c66326 1193-1197
+cli/cmd/sandbox_search.go
+  s_53922531801f39::t_cfcd364624e08c 64
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_53922531801f39::t_4a4478cafb2e1c 645-649
+sdk-go/sandbox_search_options.go
+  s_53922531801f39::t_7aff6fd8c66326 13-17
+sdk-typescript/README.md
+  s_53922531801f39::t_7aff6fd8c66326 426-431
+changelog.d/docs-search-free-text.changed.md
+  s_53922531801f39::t_43ab843fda9454 1-6
+sdk-go/sandbox_search.go
+  s_53922531801f39::t_7aff6fd8c66326 19-21
+sdk-python/README.md
+  s_53922531801f39::t_7aff6fd8c66326 470-475
+sdk-typescript/src/v2/Daytona.ts
+  s_53922531801f39::t_7aff6fd8c66326 361-365
+sdk-typescript/src/v2/types.ts
+  s_53922531801f39::t_7aff6fd8c66326 848-854
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "682a976f16e4b130c0ed20440eb0d1e002fc71f1",
+  "prompts": {},
+  "sessions": {
+    "s_53922531801f39": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3a072f6ffeEyW0bRhnKUl2Yb",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+mcp/sandboxtest/process_stream.go
+  h_e7759ddd73fa65 7,95-97,99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bf6801c49545b7fedb87ee24896691eb1dc9d714",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

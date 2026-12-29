@@ -1,0 +1,65 @@
+cli/hack/mcpgen/index.go
+  s_cc7d74db8f6dd6::t_56eb6c9528049d 145,149-176
+  s_cc7d74db8f6dd6::t_57c5330f3b4021 17-18,20-21
+  s_cc7d74db8f6dd6::t_989ecfd70ac0aa 22-23
+  s_cc7d74db8f6dd6::t_00408a5dc78434 86-87
+  s_cc7d74db8f6dd6::t_f508af4bfbb086 177-178
+changelog.d/mcp-api-index-retired-reads.changed.md
+  s_cc7d74db8f6dd6::t_22f80dbc60278d 1-9
+cli/hack/mcpgen/README.md
+  s_cc7d74db8f6dd6::t_eb9aee6fd2d20b 25-31
+  s_cc7d74db8f6dd6::t_b9e7eeec4f3151 70-72
+  s_cc7d74db8f6dd6::t_a101062de31466 83-89
+cli/hack/mcpgen/testdata/contract.json
+  s_cc7d74db8f6dd6::t_cc991482bfc2d9 48-51
+cli/internal/mcp/apitools/execute.go
+  s_cc7d74db8f6dd6::t_06ee63541eb51a 156-179
+  s_cc7d74db8f6dd6::t_543ee2daef5b92 142-143
+cli/hack/mcpgen/deprecation_test.go
+  s_cc7d74db8f6dd6::t_ec0f16618a4d63 54
+  s_cc7d74db8f6dd6::t_7ff1ee0b45571b 1-53,55-85
+cli/hack/mcpgen/contract.go
+  s_cc7d74db8f6dd6::t_39130c310f6dbd 69
+cli/hack/mcpgen/generator_test.go
+  s_cc7d74db8f6dd6::t_6b0f1c21c46d95 25
+cli/internal/mcp/apitools/search.go
+  s_cc7d74db8f6dd6::t_d5b96b372f89f3 19-20
+  s_cc7d74db8f6dd6::t_56fa696d9c247d 121
+  s_cc7d74db8f6dd6::t_a7f67641df7f08 133
+  s_cc7d74db8f6dd6::t_02e27366e4e6e2 28
+  s_cc7d74db8f6dd6::t_a6400632c3c6e4 62,65-66,68-81
+  s_cc7d74db8f6dd6::t_e6c964cfa6dd55 96,99-108,115-120
+  s_cc7d74db8f6dd6::t_0a402ec528a58d 59-61,63-64,67
+  s_cc7d74db8f6dd6::t_2677e0194cce3c 134
+cli/internal/mcp/apitools/integration_discovery_test.go
+  s_cc7d74db8f6dd6::t_486748d3a727dc 118
+  s_cc7d74db8f6dd6::t_4edec7ffd06772 17
+cli/hack/mcpgen/model.go
+  s_cc7d74db8f6dd6::t_5dc03b9e328758 11-13
+  s_cc7d74db8f6dd6::t_06bd03954d9c60 24-25
+cli/internal/mcp/apitools/integration_deprecation_test.go
+  s_cc7d74db8f6dd6::t_801ebd4d2611c8 1-153
+cli/hack/mcpgen/classification.json
+  s_cc7d74db8f6dd6::t_de33d3b4896853 64-69
+  s_cc7d74db8f6dd6::t_bf3068a802bdd8 52
+cli/gen/mcp/apiindex/index.json
+  s_cc7d74db8f6dd6::t_4f4f1fe5b92ce8 3626-3627,3957-3958,4007-4008,4118-4119,6075
+cli/gen/mcp/apiindex/types.gen.go
+  s_cc7d74db8f6dd6::t_8c9dfca0c14aee 12-14,25-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "06c5b02368c52ecef9e44c6fa8356184c6d650bb",
+  "prompts": {},
+  "sessions": {
+    "s_cc7d74db8f6dd6": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "d6e290aa-1232-481f-b1c3-f267d876b239",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}

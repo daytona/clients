@@ -1,0 +1,14 @@
+changelog.d/cli-archive-replaced-entry.changed.md
+  h_e7759ddd73fa65 12-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5f15fedf22f0ba7d848b5481fee8bfc8304699a6",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

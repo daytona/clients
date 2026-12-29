@@ -1,0 +1,23 @@
+changelog.d/cli-org-regions.added.md
+  s_992d527d5736db::t_281d9bae8dd940 8
+cli/cmd/role.go
+  s_992d527d5736db::t_281d9bae8dd940 472-476
+cli/cmd/role_test.go
+  s_992d527d5736db::t_93f0984ca4dc1b 272-285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "acbc013265ae957edb1bd585b22edcb56bc4ffeb",
+  "prompts": {},
+  "sessions": {
+    "s_992d527d5736db": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd8adaf1ffefGoGjXPxgf712h",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

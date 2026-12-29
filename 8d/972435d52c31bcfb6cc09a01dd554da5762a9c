@@ -1,0 +1,47 @@
+sdk-typescript/src/v0-unbundled.ts
+  s_e895fceeef4b16::t_486e9c6a355f57 25
+sdk-python/tests/test_root_client.py
+  s_e895fceeef4b16::t_486e9c6a355f57 1031,1056
+sdk-python/DEVELOPMENT.md
+  s_e895fceeef4b16::t_486e9c6a355f57 71
+upgrade/python/DEVELOPMENT.md
+  s_e895fceeef4b16::t_486e9c6a355f57 184
+AGENTS.md
+  s_e895fceeef4b16::t_3cace66320aef1 315-320
+changelog.d/v0-pin-0-238-0.changed.md
+  s_e895fceeef4b16::t_6f582c213ce365 1-8,15-17
+  s_e895fceeef4b16::t_0469f5b1f4c015 12-14
+  s_e895fceeef4b16::t_8572a54d43b7a1 9-11
+scripts/check-no-bundled-v0.sh
+  s_e895fceeef4b16::t_486e9c6a355f57 49
+scripts/v0-sdk-version
+  s_e895fceeef4b16::t_486e9c6a355f57 1-2
+sdk-typescript/DEVELOPMENT.md
+  s_e895fceeef4b16::t_486e9c6a355f57 163
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_e895fceeef4b16::t_395123d8e9bb59 7
+upgrade/mapping/mapping.json
+  s_e895fceeef4b16::t_0c440b36b0e0c6 7
+sdk-typescript/src/Daytona.ts
+  s_e895fceeef4b16::t_486e9c6a355f57 292
+sdk-typescript/scripts/bundle-v0.mjs
+  s_e895fceeef4b16::t_4250f37fa5eca1 348-351
+upgrade/typescript/src/mapping.json
+  s_e895fceeef4b16::t_395123d8e9bb59 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d972435d52c31bcfb6cc09a01dd554da5762a9c",
+  "prompts": {},
+  "sessions": {
+    "s_e895fceeef4b16": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_db584f16affeLWc2mkQ4bAO62p",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

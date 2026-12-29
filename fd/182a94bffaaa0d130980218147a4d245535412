@@ -1,0 +1,27 @@
+sdk-go/computer_use_status.go
+  s_22c385da9a60a8::t_631593b6b975dd 103-104
+changelog.d/desktop-resolution-status.added.md
+  s_22c385da9a60a8::t_631593b6b975dd 5-9
+sdk-python/tests/test_desktop_environment.py
+  s_22c385da9a60a8::t_631593b6b975dd 14
+sdk-python/src/daytona/v2/computer_use_types.py
+  s_22c385da9a60a8::t_631593b6b975dd 97-98,116-117,135-136,154-155,181-182
+sdk-typescript/src/v2/ComputerUseTypes.ts
+  s_22c385da9a60a8::t_631593b6b975dd 36-37,59-60,82-83,105-106,136-137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd182a94bffaaa0d130980218147a4d245535412",
+  "prompts": {},
+  "sessions": {
+    "s_22c385da9a60a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb7f528ffetVZJUeyKUkXdpe",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

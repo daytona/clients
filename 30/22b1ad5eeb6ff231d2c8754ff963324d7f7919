@@ -1,0 +1,53 @@
+sdk-java/src/main/java/io/daytona/sdk/SandboxNode.java
+  s_db0f7d011e326c::t_ad6ad04d162444 39
+sdk-java/src/test/java/io/daytona/sdk/internal/EventDispatcherTest.java
+  s_db0f7d011e326c::t_41dd580afeaf81 47-73
+  s_99cfbf94949a4c::t_8a1983ed14dc7a 46
+sdk-java/src/main/java/io/daytona/sdk/internal/EventDispatcher.java
+  s_db0f7d011e326c::t_085ef1e0e42d61 107-114,220-223
+  s_db0f7d011e326c::t_955cb2f77f8519 14
+sdk-java/src/main/java/io/daytona/sdk/SnapshotService.java
+  s_db0f7d011e326c::t_786bb885131966 66-71
+  s_db0f7d011e326c::t_dba2b0b392a170 229
+sdk-java/src/test/java/io/daytona/sdk/ApiSuppliedUrlTest.java
+  s_db0f7d011e326c::t_c560bbf084b76a 1-109,111-307
+  s_db0f7d011e326c::t_fbf2d294261be0 110
+sdk-java/src/main/java/io/daytona/sdk/Daytona.java
+  s_db0f7d011e326c::t_dba2b0b392a170 796-797
+  s_db0f7d011e326c::t_ad6ad04d162444 690
+sdk-java/src/test/java/io/daytona/sdk/BuildLogStreamerTest.java
+  s_db0f7d011e326c::t_34f895ade29f92 28,40,51,64,73
+sdk-java/src/main/java/io/daytona/sdk/ApiSuppliedUrl.java
+  s_db0f7d011e326c::t_b9dcf9a0c75494 1-193
+sdk-java/src/main/java/io/daytona/sdk/BuildLogStreamer.java
+  s_db0f7d011e326c::t_dba2b0b392a170 22,24-28,31-32,35,39-50,57-59
+sdk-java/src/main/java/io/daytona/sdk/Sandbox.java
+  s_db0f7d011e326c::t_c8d7d1737e8eb1 2103-2104
+  s_db0f7d011e326c::t_ad6ad04d162444 290-291,694-696,712,843,885,2095-2101
+sdk-java/src/main/java/io/daytona/sdk/ExceptionMapper.java
+  s_db0f7d011e326c::t_ad6ad04d162444 126-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3022b1ad5eeb6ff231d2c8754ff963324d7f7919",
+  "prompts": {},
+  "sessions": {
+    "s_99cfbf94949a4c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5dde6ae3ffeCWdnEegvdW13l4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_db0f7d011e326c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5de8386cffeWwq6qGB5Ox2RQh",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

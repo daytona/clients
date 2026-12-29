@@ -1,0 +1,26 @@
+sdk-go/exec.go
+  s_c116763a0a6931::t_f60f57a5b5e6e3 53-56
+AGENTS.md
+  s_c116763a0a6931::t_3b5fbe97c75d9c 800-802
+sdk-go/run_code.go
+  s_c116763a0a6931::t_f60f57a5b5e6e3 24-27,29-30
+  s_c116763a0a6931::t_3b5fbe97c75d9c 28
+sdk-go/README.md
+  s_c116763a0a6931::t_f60f57a5b5e6e3 348-354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "74a61b48709114f78ed1bb9bb63ed56f8182b1a2",
+  "prompts": {},
+  "sessions": {
+    "s_c116763a0a6931": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f0d9ffeOsW7dq2P7md87s",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

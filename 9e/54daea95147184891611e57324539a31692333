@@ -1,0 +1,60 @@
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_69b2f018761e4d 167-169
+sdk-go/internal/events/subscriptions.go
+  s_4e3f9dcca99e0b::t_9fea1c1446269e 94,140
+  s_4e3f9dcca99e0b::t_79df57edb22825 14-17,95-98,101-107,121
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_96aedf9740c685 435-440
+sdk-go/internal/events/timers_test.go
+  s_4e3f9dcca99e0b::t_bca2f133f1621f 457
+  s_4e3f9dcca99e0b::t_79df57edb22825 572-573,575
+  s_4e3f9dcca99e0b::t_7fbe2858158c8d 452-456,458-463,550,552-571,574,576-580
+  s_4e3f9dcca99e0b::t_ed26b53a6550f2 551
+  s_4e3f9dcca99e0b::t_a08e18f2316499 581
+sdk-go/sandbox_wait_confirm.go
+  s_4e3f9dcca99e0b::t_9a15e6c45cde76 302-304,311-314
+  s_4e3f9dcca99e0b::t_b0ec17e2e9304a 315
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_96aedf9740c685 1494-1499
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_96aedf9740c685 1425-1430
+changelog.d/539-lifecycle-waits.breaking.md
+  s_4e3f9dcca99e0b::t_b54c7c649a7d39 22-26
+sdk-go/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_697c116b9a41c3 281-283,292-293
+sdk-go/internal/events/hub.go
+  s_4e3f9dcca99e0b::t_9fea1c1446269e 104-107,209-210
+  s_4e3f9dcca99e0b::t_bca2f133f1621f 80-81
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_92677139f65da6 623-626,2587-2596,2607-2617,2619-2620,2677-2678
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_6675c7c6263102 167-168
+  s_4e3f9dcca99e0b::t_cec614f9910b14 1153-1154,1168-1169,1171,1174
+  s_4e3f9dcca99e0b::t_69b2f018761e4d 165-166
+  s_4e3f9dcca99e0b::t_6eef2decd0bac5 2252-2297
+  s_4e3f9dcca99e0b::t_01de6740f19c29 18,1599-1602,1606-1619,1632-1633,1635-1637
+AGENTS.md
+  s_4e3f9dcca99e0b::t_b54c7c649a7d39 1021-1023,1091-1092
+sdk-go/sandbox_wait_events_test.go
+  s_4e3f9dcca99e0b::t_57f2f1d2f2e8e8 882-883,885
+  s_4e3f9dcca99e0b::t_93c2b78a9c3bce 572-573,578
+  s_4e3f9dcca99e0b::t_9a15e6c45cde76 840-881,884,886-892
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_697c116b9a41c3 218-223,225-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9e54daea95147184891611e57324539a31692333",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

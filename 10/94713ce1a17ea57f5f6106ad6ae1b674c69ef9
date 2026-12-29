@@ -1,0 +1,22 @@
+.github/workflows/pr_checks.yaml
+  h_e7759ddd73fa65 174-176,207
+hack/python-client/openapi-templates/pyproject.mustache
+  h_e7759ddd73fa65 67
+hack/python-floors-check.py
+  h_e7759ddd73fa65 6,17,35,38,48-49,51,54-60,65,78,82
+poetry.lock
+  h_e7759ddd73fa65 1093
+sdk-python/pyproject.toml
+  h_e7759ddd73fa65 15,24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1094713ce1a17ea57f5f6106ad6ae1b674c69ef9",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+sdk-python/tests/test_build_create_budget.py
+  s_8898cd8a2a49aa::t_e90f022151516d 101-129,162-165
+  s_8898cd8a2a49aa::t_f1d39ded845c44 18,27,69,135,169-189
+  s_8898cd8a2a49aa::t_e34f6c3189f41e 1-12,14-17,19-26,28-45,47-61,63-68,70-74,89-100,130-134,136-142,159-161,166-168
+  s_8898cd8a2a49aa::t_e8bd452b38fd90 62
+  s_8898cd8a2a49aa::t_6804af86dddf0b 75-88,143-158
+  s_8898cd8a2a49aa::t_de4df0cf33b19c 13,46
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_8898cd8a2a49aa::t_e90f022151516d 323-327
+sdk-python/tests/test_build_create_budget_errors.py
+  s_8898cd8a2a49aa::t_e8bd452b38fd90 1-21,28-84
+  s_8898cd8a2a49aa::t_c1c006b6854ae2 22-27
+sdk-python/src/daytona/v2/_build_budget.py
+  s_8898cd8a2a49aa::t_bb7222ae825fdf 1-47
+sdk-python/src/daytona/v2/services.py
+  s_8898cd8a2a49aa::t_bb7222ae825fdf 686-687,726,729,758,760,766,771,773-774,779-780
+  s_8898cd8a2a49aa::t_e90f022151516d 257,1316-1318,1389-1391
+  s_8898cd8a2a49aa::t_0da4c3b75356c6 263
+  s_8898cd8a2a49aa::t_ce34ef6aef8e1d 44,258-262,264-266
+  s_8898cd8a2a49aa::t_305325e1acd91d 717,720-721,727-728,772
+  s_b0580a62936daf::t_9b31f2cd1f1727 267
+sdk-python/src/daytona/v2/daytona.py
+  s_8898cd8a2a49aa::t_ce34ef6aef8e1d 47,819-823,892-898,908-912,914-915,943-946,966
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "78b3694fb9681b24580f6ca005d8df92988841ba",
+  "prompts": {},
+  "sessions": {
+    "s_8898cd8a2a49aa": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af5bcdffeKEqq0Dk3PUmsea",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_b0580a62936daf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae6293ffecoYXBuZTBctAUh",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+cli/README.md
+  h_5fc330b445be98 696-697
+sdk-python/README.md
+  h_5fc330b445be98 1467-1471
+sdk-python/src/daytona/v2/_sync/daytona.py
+  h_5fc330b445be98 653-657
+sdk-python/src/daytona/v2/daytona.py
+  h_5fc330b445be98 697-701
+sdk-typescript/README.md
+  h_5fc330b445be98 1108-1112
+sdk-typescript/src/v2/Daytona.ts
+  h_5fc330b445be98 309-311
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2cc17db36f224e84be05a9a99300b98fd55fbcf8",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

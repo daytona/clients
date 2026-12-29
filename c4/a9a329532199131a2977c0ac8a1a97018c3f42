@@ -1,0 +1,25 @@
+sdk-typescript/tests/image-region.test.ts
+  s_97d5e889302da1::t_8e1ce21edabee4 6-8,142-156,158-159,162-163,166-171
+  s_97d5e889302da1::t_44bdd72b0e0345 157,160-161,164-165
+  s_97d5e889302da1::t_28fc38ffaba0bc 172-173
+sdk-typescript/src/v2/imageRegion.ts
+  s_97d5e889302da1::t_8e1ce21edabee4 53-61
+sdk-typescript/src/v2/Images.ts
+  s_97d5e889302da1::t_8e1ce21edabee4 35,168,173,202,206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c4a9a329532199131a2977c0ac8a1a97018c3f42",
+  "prompts": {},
+  "sessions": {
+    "s_97d5e889302da1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d40f4ab53ffeq6645L7iUf5zeM",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

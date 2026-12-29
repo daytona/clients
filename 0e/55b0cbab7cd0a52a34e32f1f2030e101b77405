@@ -1,0 +1,23 @@
+cli/internal/mcp/apitools/integration_deprecation_test.go
+  s_cc7d74db8f6dd6::t_16fd992dfe4100 51-71
+cli/internal/mcp/apitools/execute.go
+  s_cc7d74db8f6dd6::t_235891999ad53a 157-159,172-175
+cli/hack/mcpgen/README.md
+  s_cc7d74db8f6dd6::t_17c5b463668a19 86-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0e55b0cbab7cd0a52a34e32f1f2030e101b77405",
+  "prompts": {},
+  "sessions": {
+    "s_cc7d74db8f6dd6": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "d6e290aa-1232-481f-b1c3-f267d876b239",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}

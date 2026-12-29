@@ -1,0 +1,21 @@
+cli/cmd/version_test.go
+  s_66021aee934a38::t_a7ccdda8afd8d3 240-241
+cli/cmd/version.go
+  s_66021aee934a38::t_a7ccdda8afd8d3 193-194,196-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40b3183f6c1be57c08695142e4fc6a41588b23d9",
+  "prompts": {},
+  "sessions": {
+    "s_66021aee934a38": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f4adffeAf7eDrpsYTIS1k",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

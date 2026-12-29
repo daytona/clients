@@ -1,0 +1,21 @@
+changelog.d/docs-search-free-text.changed.md
+  s_53922531801f39::t_4892c71d77a25e 7-8
+sdk-go/sandbox_search.go
+  s_53922531801f39::t_bb553fce23a28c 21-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7591cd7bfd4db92815488a93bb3eafb973d22e6",
+  "prompts": {},
+  "sessions": {
+    "s_53922531801f39": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3a072f6ffeEyW0bRhnKUl2Yb",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

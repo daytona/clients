@@ -1,0 +1,30 @@
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_62bf9745b28a54 1813-1819
+sdk-go/sandbox_wait_socket_only_test.go
+  s_4e3f9dcca99e0b::t_5a14b3a260e118 1683-1690,1693-1701
+  s_4e3f9dcca99e0b::t_7f77aa01ccf4fa 1691-1692
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_2342e20563e81d 3115-3139
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_e8518193ac49aa 2397-2415
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_62bf9745b28a54 2121-2126
+sdk-go/batch_reads.go
+  s_4e3f9dcca99e0b::t_62bf9745b28a54 684-691
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4359765d7ff64e3f47f44944d5411185e9ebb7a2",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

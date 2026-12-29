@@ -1,0 +1,54 @@
+mcp/internal/compatcheck/schema.go
+  s_f165ae265d3292::t_e342d9e3edb1bc 109-111
+  s_f165ae265d3292::t_2cfc39c384ddf8 102,106-108,112-115
+  s_f165ae265d3292::t_026e432c6a1cf1 20-22
+  s_f165ae265d3292::t_3d902ca314864b 116-117
+changelog.d/mcp-path-schema.fixed.md
+  s_f165ae265d3292::t_3284f76f92e514 1-6
+cli/internal/mcp/tools/list_test.go
+  s_f165ae265d3292::t_b4ff082d6522f5 153-155,161-172
+  s_f165ae265d3292::t_07872e97ea1e0a 134,137-138,141-142
+  s_f165ae265d3292::t_4a9c10c2eb7f14 122
+mcp/internal/compatcheck/schema_test.go
+  s_f165ae265d3292::t_8711cddd214d2e 52-53,55
+  s_f165ae265d3292::t_b38292983ddd8d 54
+mcp/sandboxtools/contract_schema_test.go
+  s_f165ae265d3292::t_319341a9ccb7fd 126-138
+  s_f165ae265d3292::t_feec2ae44fd019 83-84
+  s_f165ae265d3292::t_54b7cc4bf6c5cb 115-117
+mcp/sandboxtools/definitions_schema.go
+  s_f165ae265d3292::t_4db1526b2196bd 45-47,54
+mcp/internal/compatcheck/output_test.go
+  s_f165ae265d3292::t_df500eb2ebfc0b 34-36
+  s_f165ae265d3292::t_9fb1b350316bcf 33
+cli/internal/mcp/tools/register.go
+  s_f165ae265d3292::t_7d3bd2088e01f0 69-71
+cli/internal/mcp/tools/links.go
+  s_f165ae265d3292::t_b1990099c22d98 33
+cli/internal/mcp/server/testdata/one-sandbox.json
+  s_f165ae265d3292::t_8a1c10a19292f2 24,629
+cli/internal/mcp/server/testdata/project-no-api.json
+  s_f165ae265d3292::t_b52870a10add81 183,903
+cli/internal/mcp/server/testdata/project-tools.json
+  s_f165ae265d3292::t_de1e04dd5029c9 369,522
+cli/internal/mcp/server/testdata/project-writes.json
+  s_f165ae265d3292::t_af1c4f1603fa54 369,1089
+cli/internal/mcp/server/testdata/project.json
+  s_f165ae265d3292::t_1a12bfdc4bcedf 293,1013
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a083ea051bd1ac94231edf895e8137d54ceb60c",
+  "prompts": {},
+  "sessions": {
+    "s_f165ae265d3292": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37aa1b6ffe7m3zHh7yL0raqA",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}

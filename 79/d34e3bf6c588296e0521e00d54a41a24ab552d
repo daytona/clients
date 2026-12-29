@@ -1,0 +1,57 @@
+sdk-python/src/daytona/v2/_gen/api/models/sandbox.py
+  s_b6f582e1b85723::t_18a576a1cc4163 26,61,323
+  s_b6f582e1b85723::t_6b590cd4b3a54e 91
+cli/gen/mcp/apiindex/index.json
+  s_b6f582e1b85723::t_6b590cd4b3a54e 122-137,140-163,2503,5257,7030,7032,7034-7046,7048,7050-7065,7563,7565,7567,7569-7590,7593,7595-7597,7681-7697,7805-8546,8548-8641,8643-8686,8688,8690,8692-8693,8696-8702,8704-8709,8712-8714,8716,8718-8719,8721-8763,8766-8800,8804-8813,8819
+cli/internal/input/request_fields_test.go
+  s_b6f582e1b85723::t_9701d17105ab07 193,248-268
+  s_b6f582e1b85723::t_050fefbc25030b 269-270
+sdk-python/pyproject.toml
+  s_b6f582e1b85723::t_aedf7d9aaf209f 95-96,100
+sdk-typescript/src/v2/gen/api.ts
+  s_b6f582e1b85723::t_6b590cd4b3a54e 5266-5267,5269,7864-7865
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_list_item.py
+  s_b6f582e1b85723::t_18a576a1cc4163 26,61,324
+  s_b6f582e1b85723::t_6b590cd4b3a54e 92
+sdk-typescript/src/v2/gen/api-enums.ts
+  s_b6f582e1b85723::t_6b590cd4b3a54e 16
+sdk-python/src/daytona/v2/_gen/api/models/gpu_type_selector.py
+  s_b6f582e1b85723::t_18a576a1cc4163 21,26,32-37,81-83,86,94,97,112,114,118,130,133,147
+  s_b6f582e1b85723::t_6b590cd4b3a54e 84
+sdk-python/src/daytona/v2/_gen/api/models/gpu_type.py
+  s_b6f582e1b85723::t_6b590cd4b3a54e 1-55
+contract/api-openapi.json
+  s_b6f582e1b85723::t_8f62ff05aac0c9 4030-4038,4043-4052,4055-4072,9239-9248
+  s_b6f582e1b85723::t_0ef7cdb08e8dce 9249
+sdk-python/src/daytona/v2/_gen/api/__init__.py
+  s_b6f582e1b85723::t_6b590cd4b3a54e 105
+sdk-python/gen-contract.sh
+  s_b6f582e1b85723::t_18a576a1cc4163 92
+sdk-go/internal/gen/api/models.gen.go
+  s_b6f582e1b85723::t_6b590cd4b3a54e 977-994,3945-3947,3953-3956,3958-3970,6661-6663,6756-6763,6934-6936,7029-7036,10000-10123,10300-10422
+  s_b6f582e1b85723::t_9d206b96349e56 10423
+cli/gen/api/types.gen.go
+  s_b6f582e1b85723::t_6b590cd4b3a54e 977-994,3945-3947,3953-3956,3958-3970,6661-6663,6756-6763,6934-6936,7029-7036,10000-10123,10300-10422
+  s_b6f582e1b85723::t_cfc77526a5c507 10423
+sdk-python/gen/open_enum_unions.py
+  s_b6f582e1b85723::t_6c7c8c657da3d1 1-114
+sdk-python/tests/test_generated_open_enum_unions.py
+  s_b6f582e1b85723::t_e5ff662aa242b7 1-73,78-92
+  s_b6f582e1b85723::t_aedf7d9aaf209f 74-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "79d34e3bf6c588296e0521e00d54a41a24ab552d",
+  "prompts": {},
+  "sessions": {
+    "s_b6f582e1b85723": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d865461f8ffeKYbYO4QYollM4u",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

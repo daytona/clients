@@ -1,0 +1,14 @@
+AGENTS.md
+  h_e7759ddd73fa65 1207-1208,1226-1228
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7356fbc4d59ba61c2c69a2de1bf79b9513919ed6",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

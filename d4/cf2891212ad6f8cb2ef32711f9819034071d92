@@ -1,0 +1,23 @@
+sdk-go/batch_reads.go
+  s_4e3f9dcca99e0b::t_9de986721d34f4 76-79,81,204,210,623,688,695,698,789,812
+sdk-go/sandbox_wait_socket_only_test.go
+  s_4e3f9dcca99e0b::t_9de986721d34f4 1319
+sdk-go/sandbox_wait_events.go
+  s_4e3f9dcca99e0b::t_9de986721d34f4 272,554
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d4cf2891212ad6f8cb2ef32711f9819034071d92",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

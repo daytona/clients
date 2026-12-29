@@ -1,0 +1,59 @@
+hack/python-floors-check.py
+  s_a6ad4cd98ad15d::t_8b94f4b8cc56cf 1-90
+.github/workflows/pr_checks.yaml
+  s_8fbde9be3292ed::t_a6860bd7b2ced1 171-212
+analytics-api-client-python-async/pyproject.toml
+  s_8fbde9be3292ed::t_3d217408148be4 13-17
+analytics-api-client-python/pyproject.toml
+  s_8fbde9be3292ed::t_a17a7c248b8b08 14-16
+api-client-python-async/pyproject.toml
+  s_8fbde9be3292ed::t_13442dd6a07f78 14-18
+api-client-python/pyproject.toml
+  s_8fbde9be3292ed::t_761bc27b8932a5 15-17
+hack/python-client/openapi-templates/pyproject.mustache
+  s_8fbde9be3292ed::t_2b175153663d5a 46,48-49,61-62,67,75,80-81,90-91
+package.json
+  s_4e3f9dcca99e0b::t_4b2409a9cb6946 31-32
+poetry.lock
+  s_8fbde9be3292ed::t_da9382bab65003 1090-1093,1095-1099,1105,1124-1126,1144-1148,1165-1167,1185-1189,1206-1208,1226-1230
+sdk-python/pyproject.toml
+  s_8fbde9be3292ed::t_5947794f2ea7f0 14-19,23-24,26,28,30,32-36
+toolbox-api-client-python-async/pyproject.toml
+  s_8fbde9be3292ed::t_4e6eb8cdc4f9a3 14-18
+toolbox-api-client-python/pyproject.toml
+  s_8fbde9be3292ed::t_b21f0511f99a60 15-17
+yarn.lock
+  s_4e3f9dcca99e0b::t_36f5f68865dd67 3712,3764,6810-6811
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d7a9a7cdf6601d1e17703f013419fcad6b3c8aa",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_8fbde9be3292ed": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_df1bf4b86ffefEbsRBSBnZm8CD",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_a6ad4cd98ad15d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dca8fdc55ffeZmnl50Aj259xv3",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

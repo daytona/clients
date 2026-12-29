@@ -1,0 +1,39 @@
+sdk-typescript/tests/pty-attach.test.ts
+  s_cb9a10c5c019c1::t_64043afe756064 24,113-150
+  s_cb9a10c5c019c1::t_2ed959d5986b34 151
+sdk-typescript/tests/unit.test.ts
+  s_cb9a10c5c019c1::t_cb9c8f86cdf86d 152
+  s_cb9a10c5c019c1::t_19c53c5e4203d1 50,6011-6016,6021-6022,6028,6030,6033,6036-6042,6044-6045,6047,6051-6103,6105-6137
+sdk-typescript/src/v2/http.ts
+  s_cb9a10c5c019c1::t_57c6ee95ae0e1b 294-324,1553-1554,1629-1646
+  s_cb9a10c5c019c1::t_c75ad0e56a6c05 1647
+sdk-typescript/DEVELOPMENT.md
+  s_cb9a10c5c019c1::t_5b25cfe88575d4 302-307
+sdk-typescript/src/v2/sandboxAuth.ts
+  s_cb9a10c5c019c1::t_42e172b09cbca9 159-161
+  s_cb9a10c5c019c1::t_df83eb9a6b68c8 23-26,112-118,154-158
+  s_cb9a10c5c019c1::t_4963b43fab15a9 22,162-163
+changelog.d/pty-attach-authorization-header.changed.md
+  s_cb9a10c5c019c1::t_e19e607ef2ea26 1-9
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_cb9a10c5c019c1::t_be4189b891328b 6,41,333-346,412-414
+  s_cb9a10c5c019c1::t_25ac74145e5a2e 415
+sdk-typescript/README.md
+  s_cb9a10c5c019c1::t_554bc3f742e076 1220-1226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "162dd9c7f3ad4b2cebf32f196b68cbc87417b062",
+  "prompts": {},
+  "sessions": {
+    "s_cb9a10c5c019c1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d804d2ad5ffeFZW0W10VIuSO7V",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

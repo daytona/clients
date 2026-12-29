@@ -1,0 +1,28 @@
+cli/README.md
+  s_66021aee934a38::t_28ad5f0a5aca7f 192-194
+cli/cmd/version_test.go
+  s_66021aee934a38::t_c6468d08e54da9 198-222
+  s_66021aee934a38::t_4e07655bcf3e63 236-240
+cli/cmd/version.go
+  s_66021aee934a38::t_c6468d08e54da9 173-174
+  s_66021aee934a38::t_10dafeb00baa00 193-197
+  s_66021aee934a38::t_7c79f633df3bd9 157-161
+changelog.d/cli-version-skew-prerelease-api.fixed.md
+  s_66021aee934a38::t_0c1af4d93cc19b 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b0d0b60caec55cebf427c5072b24f97e8a97d9e7",
+  "prompts": {},
+  "sessions": {
+    "s_66021aee934a38": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f4adffeAf7eDrpsYTIS1k",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

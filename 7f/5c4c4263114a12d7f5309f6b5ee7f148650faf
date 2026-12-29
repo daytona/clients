@@ -1,0 +1,34 @@
+changelog.d/windows-sandboxes.added.md
+  h_5fc330b445be98 4-6
+e2e/run.sh
+  h_5fc330b445be98 49
+sdk-go/README.md
+  h_5fc330b445be98 758-764
+sdk-go/create_wire_test.go
+  h_5fc330b445be98 183-185
+sdk-go/e2e/windows_test.go
+  h_5fc330b445be98 9,25-27
+sdk-go/windows_create.go
+  h_5fc330b445be98 43-44
+sdk-python/README.md
+  h_5fc330b445be98 612-614,2595
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  h_5fc330b445be98 361-362
+sdk-python/src/daytona/v2/sandbox.py
+  h_5fc330b445be98 2497-2498
+sdk-typescript/README.md
+  h_5fc330b445be98 499-501,2507
+sdk-typescript/src/v2/Sandbox.ts
+  h_5fc330b445be98 255-256
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7f5c4c4263114a12d7f5309f6b5ee7f148650faf",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

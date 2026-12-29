@@ -1,0 +1,44 @@
+cli/internal/mcp/httpserve/handler.go
+  s_f165ae265d3292::t_34aea0bcd59dbd 85-88
+  s_f165ae265d3292::t_15dd08493cf964 186-192
+cli/README.md
+  s_f165ae265d3292::t_8eb3a5ab828238 998-999
+  s_f165ae265d3292::t_82ce9ccf75682d 845-846,848
+  s_f165ae265d3292::t_1b4de518f729ee 843-844,847
+changelog.d/mcp-serve-openai-apps-challenge.added.md
+  s_f165ae265d3292::t_00ae5e784ac249 1
+  s_f165ae265d3292::t_58e5aaae9ff4c7 2-7
+cli/internal/mcp/httpserve/config.go
+  s_f165ae265d3292::t_b269a0f2319125 46-50,55-70
+  s_f165ae265d3292::t_5efb627c00d270 71
+cli/cmd/mcp_serve.go
+  s_f165ae265d3292::t_366bd91460f1d0 32
+  s_f165ae265d3292::t_4a27a1c2380755 139
+  s_f165ae265d3292::t_3fb44be300c470 107-108
+  s_f165ae265d3292::t_78a4cf3f906c4f 109
+cli/internal/mcp/httpserve/handler_test.go
+  s_f165ae265d3292::t_9aae039ba084bd 169-236
+cli/cmd/mcp_serve_test.go
+  s_f165ae265d3292::t_00530330a2b678 236-254
+  s_f165ae265d3292::t_f0af41f978abd2 257-258
+cli/internal/mcp/httpserve/sandbox.go
+  s_f165ae265d3292::t_92a77f9c5b5a71 344
+cli/internal/mcp/httpserve/stepup_test.go
+  s_f165ae265d3292::t_41ac583f7e0a4c 188-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7bfd853fda3295be48c6ad8210cda134680251d4",
+  "prompts": {},
+  "sessions": {
+    "s_f165ae265d3292": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37aa1b6ffe7m3zHh7yL0raqA",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}

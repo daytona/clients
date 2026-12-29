@@ -1,0 +1,32 @@
+upgrade/typescript/src/write-changes.ts
+  s_f18dd1c964a332::t_ef90ab87858414 8,27-43
+upgrade/typescript/tests/outside-root-read-only.test.ts
+  s_f18dd1c964a332::t_481ea8e024aa2a 1-5,7-49,51-62
+  s_f18dd1c964a332::t_0ef4bc316a37fc 6,50
+upgrade/typescript/tests/write-changes.test.ts
+  s_f18dd1c964a332::t_ef90ab87858414 34,54,77
+  s_f18dd1c964a332::t_1abff146a192ec 84-99
+  s_f18dd1c964a332::t_6dae52cfbc0189 100
+upgrade/typescript/src/run.ts
+  s_f18dd1c964a332::t_ef90ab87858414 323
+upgrade/typescript/README.md
+  s_f18dd1c964a332::t_79126c52af7dd4 284
+upgrade/typescript/tests/atomic-file-replacement.test.ts
+  s_f18dd1c964a332::t_ef90ab87858414 91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2f068ed77612fee5e63cf95008be9eb67d736450",
+  "prompts": {},
+  "sessions": {
+    "s_f18dd1c964a332": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d871b2e50ffekqMOTN83Yptlru",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

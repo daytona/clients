@@ -1,0 +1,26 @@
+changelog.d/unknown-class-paused-fork-wait.fixed.md
+  h_5fc330b445be98 1-5
+sdk-go/sandbox_lifecycle_fork.go
+  h_5fc330b445be98 109-111,119-122,124-125
+sdk-go/wait_request_budget_test.go
+  h_5fc330b445be98 111-112
+sdk-python/src/daytona/v2/sandbox.py
+  h_5fc330b445be98 3350-3352,3355-3361
+sdk-python/tests/test_wait_request_budget.py
+  h_5fc330b445be98 79-80
+sdk-typescript/src/v2/Sandbox.ts
+  h_5fc330b445be98 220-222,235-236
+sdk-typescript/tests/wait-request-budget.test.ts
+  h_5fc330b445be98 64-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f7a37be979e5449325afc58070fa481c88a612ca",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

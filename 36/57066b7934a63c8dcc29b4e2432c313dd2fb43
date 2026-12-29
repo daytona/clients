@@ -1,0 +1,19 @@
+changelog.d/v0-pin-0-244-0-urls.changed.md
+  s_5533cf8157a739::t_328e475078bbb8 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3657066b7934a63c8dcc29b4e2432c313dd2fb43",
+  "prompts": {},
+  "sessions": {
+    "s_5533cf8157a739": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daf8946d6ffeQCNBzt9ccCoIHR",
+        "model": "claude-opus-5-5-fast"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

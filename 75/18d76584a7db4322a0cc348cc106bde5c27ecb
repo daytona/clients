@@ -1,0 +1,23 @@
+.github/workflows/mcp_image.yaml
+  s_b20a4cf2f5c56d::t_4c43785c611c0c 52-55,159,181-182,187,189,205-207
+.github/workflows/sdk_publish.yaml
+  s_b20a4cf2f5c56d::t_61a307b0646561 2067-2068
+docs/RELEASING.md
+  s_b20a4cf2f5c56d::t_f5f27efe4cbe29 337-338
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7518d76584a7db4322a0cc348cc106bde5c27ecb",
+  "prompts": {},
+  "sessions": {
+    "s_b20a4cf2f5c56d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_da5508c55ffePkoEs4W8GUsl3t",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

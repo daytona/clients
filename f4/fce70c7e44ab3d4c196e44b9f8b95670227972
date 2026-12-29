@@ -1,0 +1,21 @@
+sdk-typescript/src/v2/Sandbox.ts
+  s_1b9c879b8bedff::t_7996c616ca736a 1324,1342,1352,1365,1381
+sdk-typescript/tests/sandbox-route-segments.test.ts
+  s_1b9c879b8bedff::t_aeacde41a2fbd0 12-20,23,39-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f4fce70c7e44ab3d4c196e44b9f8b95670227972",
+  "prompts": {},
+  "sessions": {
+    "s_1b9c879b8bedff": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c831876ffei4oZnRkeC3ZjPV",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_list_item.py
+  s_b6f582e1b85723::t_ce775819981a4d 60
+sdk-python/src/daytona/v2/_gen/api/models/gpu_type_selector.py
+  s_b6f582e1b85723::t_ce775819981a4d 25,31-36,80-82,84-86,94,97,112,114-117,121,133,136,150
+sdk-python/src/daytona/v2/_gen/api/models/sandbox.py
+  s_b6f582e1b85723::t_ce775819981a4d 60
+sdk-python/gen/open_enum_unions.py
+  s_b6f582e1b85723::t_973d9225141d28 4,8-17,32-34,37-38,45-48,51-61,65-66,70-74,76,78-81,83-86
+sdk-python/tests/test_generated_open_enum_unions.py
+  s_b6f582e1b85723::t_50db412b65379b 112-115
+  s_b6f582e1b85723::t_bc604b780d06cd 5,37,42,58-67,75-78,80-81,91-92,101-102
+  s_b6f582e1b85723::t_84d2ec63b6eb81 103-107,116-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a25a7910fc0715b0bc721bdd2ee2dfba14e343a2",
+  "prompts": {},
+  "sessions": {
+    "s_b6f582e1b85723": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d865461f8ffeKYbYO4QYollM4u",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

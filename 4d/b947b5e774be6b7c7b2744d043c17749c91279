@@ -1,0 +1,163 @@
+AGENTS.md
+  s_833c1eb8994dda::t_a815e63000e8d9 1100-1118,1124-1133,1705,1713-1714
+changelog.d/build-wait-in-create-budget.changed.md
+  s_833c1eb8994dda::t_904e196f45dddf 1-11
+changelog.d/retry-capacity-refusals.changed.md
+  s_833c1eb8994dda::t_8be9f4457e9c55 1-7
+cli/README.md
+  s_833c1eb8994dda::t_48dba1088f5edc 1150-1162
+cli/cmd/ga2_contract_test.go
+  s_833c1eb8994dda::t_3aa72c829c6857 93
+cli/cmd/sandbox_actions.go
+  s_833c1eb8994dda::t_83213b4cd5d8a4 119-121,154-169
+cli/cmd/sandbox_capacity_commands_test.go
+  s_833c1eb8994dda::t_7d1417b57f3f70 1-156
+cli/cmd/sandbox_capacity_failures_test.go
+  s_833c1eb8994dda::t_b6aa632039be4c 1-162
+cli/cmd/sandbox_create.go
+  s_833c1eb8994dda::t_37576164164c4f 8,132-147,150
+cli/cmd/sandbox_create_result.go
+  s_833c1eb8994dda::t_b9955e96586bc8 10,22,24,53
+cli/internal/api/capacity_retry.go
+  s_833c1eb8994dda::t_38da7369671e4e 1-105
+cli/internal/api/capacity_retry_test.go
+  s_833c1eb8994dda::t_f78a7d15b43b90 1-236
+cli/internal/api/capacity_retry_transport_test.go
+  s_833c1eb8994dda::t_c10ee12048a59f 1-88
+cli/internal/api/client.go
+  s_833c1eb8994dda::t_37f1cf160e63f4 167-168
+sdk-go/README.md
+  s_833c1eb8994dda::t_63b8883f597bcd 125,248-251,407-409,412-423,658-673,697-698
+sdk-go/create_from_build.go
+  s_833c1eb8994dda::t_d5751158bed8ec 33-51,65-67,85-87,95-118
+sdk-go/create_from_build_budget.go
+  s_833c1eb8994dda::t_ad440e04fc9e47 1-88
+sdk-go/create_from_build_budget_errors_test.go
+  s_833c1eb8994dda::t_5938b4db7d5403 1-221
+sdk-go/create_from_build_budget_test.go
+  s_833c1eb8994dda::t_7e37af0d546d04 1-258
+sdk-go/create_from_build_import_test.go
+  s_833c1eb8994dda::t_5f71aa78c31916 1-79
+sdk-go/create_from_build_wait_test.go
+  s_833c1eb8994dda::t_524e271bd7d020 64,67-69
+sdk-go/create_options.go
+  s_833c1eb8994dda::t_6f5a61b2733889 22
+sdk-go/create_response_context_test.go
+  s_833c1eb8994dda::t_49aa29d1e9fa55 26,53,56,58-59
+sdk-go/create_submit.go
+  s_833c1eb8994dda::t_96e7d86e0e3540 21-23,27,53,55,103-104
+sdk-go/errors.go
+  s_833c1eb8994dda::t_7ddb2d1935cb3c 48-49
+sdk-go/errors_response.go
+  s_833c1eb8994dda::t_8cf11a08b22609 23,91,95,111-115,118,121,123
+sdk-go/gpu_create.go
+  s_833c1eb8994dda::t_9546cd926f9cb5 107-108
+sdk-go/images_ready.go
+  s_833c1eb8994dda::t_e11886ef01ec51 99-104,106,109,125,127,130-171,174
+sdk-go/macos_create.go
+  s_833c1eb8994dda::t_8fab71082a8f86 17-18
+sdk-go/read_retry.go
+  s_833c1eb8994dda::t_13f7b7d62566af 20-22
+sdk-go/sandbox_capacity.go
+  s_833c1eb8994dda::t_3d9d69e5126cae 1-63
+sdk-go/sandbox_capacity_budget_test.go
+  s_833c1eb8994dda::t_db816c0a8d697a 1-222
+sdk-go/sandbox_capacity_outcome_test.go
+  s_833c1eb8994dda::t_43ae366a3862bb 1-179
+sdk-go/sandbox_capacity_policy_test.go
+  s_833c1eb8994dda::t_ccb8ab1acbc148 1-170
+sdk-go/sandbox_capacity_test.go
+  s_833c1eb8994dda::t_3ee69b106d4701 1-119
+sdk-go/sandbox_create.go
+  s_833c1eb8994dda::t_f2dd8bd6c99cee 19-30,54-56,145-146
+sdk-go/sandbox_lifecycle.go
+  s_833c1eb8994dda::t_4a0f5183734e31 11,57-59,200-206,212-214,221-222,251-252
+sdk-go/sandbox_lifecycle_start.go
+  s_833c1eb8994dda::t_bbdf7ca49f1d21 18-24,51-53,59-61
+sdk-python/DEVELOPMENT.md
+  s_833c1eb8994dda::t_ca327f341d62d6 191-192,393,397-398,412-426
+sdk-python/README.md
+  s_833c1eb8994dda::t_b3cacf46e3b509 328-343,649-650,971-974,982-991,1039-1043,2202-2205
+sdk-python/src/daytona/v2/_build_budget.py
+  s_833c1eb8994dda::t_153f6824773f21 1-47
+sdk-python/src/daytona/v2/_capacity_retry.py
+  s_833c1eb8994dda::t_7e326dbf195c29 1-44
+sdk-python/src/daytona/v2/_read_retry.py
+  s_833c1eb8994dda::t_fd91f3b40b6581 73-74,78-84
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_833c1eb8994dda::t_a98047bf388be7 167-176,230-231,345-347,351-371,438-439,516-517,602-603
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_833c1eb8994dda::t_40726a14645c09 509-511,593,596-606
+sdk-python/src/daytona/v2/daytona.py
+  s_833c1eb8994dda::t_d181055a265620 47-48,356-365,419-420,568-569,648-649,769-770,858-860,864-884,927-928,956-964,974-978,980-981,1009-1012,1033,1059,1084-1097,1099,1199
+sdk-python/src/daytona/v2/sandbox.py
+  s_833c1eb8994dda::t_6dee389c0a3614 48,1615,1618-1628,1656-1662,1664-1667,1734-1736,1752-1763
+sdk-python/src/daytona/v2/services.py
+  s_833c1eb8994dda::t_38c2d1035bf782 44,257-267,686-687,717,720-721,726-729,758,760,766,771-774,779-780
+sdk-python/tests/test_build_create_budget.py
+  s_833c1eb8994dda::t_8cc1208062ae9e 1-225
+sdk-python/tests/test_build_create_budget_errors.py
+  s_833c1eb8994dda::t_d6512e4d75dbd2 1-118
+sdk-python/tests/test_capacity_retry.py
+  s_833c1eb8994dda::t_b66385f340307b 1-275
+sdk-python/tests/test_capacity_submission.py
+  s_833c1eb8994dda::t_eca4508998acff 1-254
+sdk-python/tests/test_capacity_wait_budgets.py
+  s_833c1eb8994dda::t_7cfad0b9fd130f 1-92
+sdk-python/tests/test_gpu_create.py
+  s_833c1eb8994dda::t_3b91cb2a583986 126
+sdk-typescript/README.md
+  s_833c1eb8994dda::t_402f760f9b0d8e 578-579,795-798,806-815,2085,2090-2104,2216-2217
+sdk-typescript/src/v2/Daytona.ts
+  s_833c1eb8994dda::t_eca7e27d4160ea 206-213,231-232,275-276,288-289,325-326,370-371,376-389,534,537-538,543-547
+sdk-typescript/src/v2/Images.ts
+  s_833c1eb8994dda::t_d4b036445fe236 282-293
+sdk-typescript/src/v2/Sandbox.ts
+  s_833c1eb8994dda::t_544fd1f122b5bf 35,870,873-879,909-911,915,959-961,987-989,993
+sdk-typescript/src/v2/artifactOptions.ts
+  s_833c1eb8994dda::t_ec7039cbe5a937 47,49-53,56,66,92-93
+sdk-typescript/src/v2/clientCreate.ts
+  s_833c1eb8994dda::t_a57ae7a1120fba 25,33,42,54,57,125,164,170,173-181,190-193,197-205,207,214-222,225-229,231-232,238-240
+sdk-typescript/src/v2/readRetry.ts
+  s_833c1eb8994dda::t_f2ae36e604378a 28-32,36
+sdk-typescript/src/v2/sandboxCapacityRetry.ts
+  s_833c1eb8994dda::t_28735e355ac18b 1-61
+sdk-typescript/src/v2/sandboxTransitionRetry.ts
+  s_833c1eb8994dda::t_ffc254df5b13e3 7,16-23,58
+sdk-typescript/src/v2/sandboxWait.ts
+  s_833c1eb8994dda::t_e029648682125e 65-66,138
+sdk-typescript/src/v2/types.ts
+  s_833c1eb8994dda::t_db0c02be6de303 573-577,609-614
+sdk-typescript/tests/artifact-deadlines.test.ts
+  s_833c1eb8994dda::t_52890084decbf4 15,24,56-79
+sdk-typescript/tests/artifact-observations.test.ts
+  s_833c1eb8994dda::t_fafb161d6e3663 1-48
+sdk-typescript/tests/build-create-budget.test.ts
+  s_833c1eb8994dda::t_7b02be1c29bbb2 1-292
+sdk-typescript/tests/build-create-import.test.ts
+  s_833c1eb8994dda::t_1caf7e423c132d 1-64
+sdk-typescript/tests/gpu-create.test.ts
+  s_833c1eb8994dda::t_cd949cdbdc0391 108
+sdk-typescript/tests/sandbox-capacity-budget.test.ts
+  s_833c1eb8994dda::t_d995443b8dda39 1-116
+sdk-typescript/tests/sandbox-capacity-lifecycle.test.ts
+  s_833c1eb8994dda::t_da5fbaa6f5ea69 1-150
+sdk-typescript/tests/sandbox-capacity-retry.test.ts
+  s_833c1eb8994dda::t_0c6fab0afc5842 1-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4db947b5e774be6b7c7b2744d043c17749c91279",
+  "prompts": {},
+  "sessions": {
+    "s_833c1eb8994dda": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_da0286099ffeYFSjpIyImYSekL",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

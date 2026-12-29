@@ -1,0 +1,27 @@
+cli/internal/api/error_hints_test.go
+  s_45145ad3be73b5::t_c0d71a9f3cdc38 190,192
+changelog.d/snapshot-list-region.added.md
+  s_45145ad3be73b5::t_dc9244b0bf1f40 1-2,4-5
+sdk-go/sandbox_list.go
+  s_45145ad3be73b5::t_bc6659ffcc82eb 51
+sdk-typescript/tests/artifact-options.test.ts
+  s_45145ad3be73b5::t_e4f71407db142c 89,98
+cli/internal/api/error_hints.go
+  s_45145ad3be73b5::t_0b379153f079e3 65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "32642b4a9ed56483ce7a7cfafbd07b02c87443df",
+  "prompts": {},
+  "sessions": {
+    "s_45145ad3be73b5": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "fc1c9af4-279e-4d6d-aed7-cdd3eb4542e0",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}

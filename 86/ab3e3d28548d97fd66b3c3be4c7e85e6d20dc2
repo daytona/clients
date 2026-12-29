@@ -1,0 +1,20 @@
+AGENTS.md
+  h_e7759ddd73fa65 1211-1220
+changelog.d/python-dependency-ceilings.changed.md
+  h_e7759ddd73fa65 1-4
+sdk-python/pyproject.toml
+  h_e7759ddd73fa65 29-31,33-34,40,45-46
+sdk-python/uv.lock
+  h_e7759ddd73fa65 281,283-284,296-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "86ab3e3d28548d97fd66b3c3be4c7e85e6d20dc2",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

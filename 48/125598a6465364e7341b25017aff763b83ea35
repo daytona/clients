@@ -1,0 +1,29 @@
+sdk-typescript/src/v2/Daytona.ts
+  s_53922531801f39::t_d4d16377f5286e 361-364
+sdk-python/src/daytona/v2/daytona.py
+  s_53922531801f39::t_d4d16377f5286e 1192-1195
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_53922531801f39::t_d4d16377f5286e 649-652
+sdk-typescript/README.md
+  s_53922531801f39::t_d4d16377f5286e 417-419
+sdk-python/README.md
+  s_53922531801f39::t_d4d16377f5286e 462-463
+changelog.d/docs-search-free-text.changed.md
+  s_53922531801f39::t_d4d16377f5286e 6-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "48125598a6465364e7341b25017aff763b83ea35",
+  "prompts": {},
+  "sessions": {
+    "s_53922531801f39": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3a072f6ffeEyW0bRhnKUl2Yb",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

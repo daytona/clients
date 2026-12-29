@@ -1,0 +1,25 @@
+upgrade/typescript/tests/outside-root-read-only.test.ts
+  s_f18dd1c964a332::t_cb8a7b380b4d79 42-54,60-63
+  s_f18dd1c964a332::t_95b65932ec4244 7,20,38-41,64-68
+  s_f18dd1c964a332::t_835351151aa5e2 55-59
+upgrade/python/tests/test_root_containment.py
+  s_f18dd1c964a332::t_fb3015f4cbb016 9,63-67,70-76,101,104-105,112
+upgrade/typescript/tests/write-changes.test.ts
+  s_f18dd1c964a332::t_cb8a7b380b4d79 85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d1715de8c99efafab195fb24c4779607fc879e39",
+  "prompts": {},
+  "sessions": {
+    "s_f18dd1c964a332": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d871b2e50ffekqMOTN83Yptlru",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

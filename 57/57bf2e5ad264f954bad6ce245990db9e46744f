@@ -1,0 +1,34 @@
+changelog.d/1070-reservation-unavailable-code.added.md
+  h_5fc330b445be98 1-6
+sdk-go/codes_catalog_6.go
+  h_5fc330b445be98 97-102,189-192
+sdk-go/codes_catalog_7.go
+  h_5fc330b445be98 7-12,114-117
+sdk-go/codes_catalog_8.go
+  h_5fc330b445be98 7-9,66-67
+sdk-go/reservation_transport_test.go
+  h_5fc330b445be98 101
+sdk-python/src/daytona/v2/_codes.py
+  h_5fc330b445be98 149,333,499
+sdk-python/src/daytona/v2/errors.py
+  h_5fc330b445be98 1133
+sdk-python/tests/test_core.py
+  h_5fc330b445be98 13958
+sdk-typescript/src/v2/codes.ts
+  h_5fc330b445be98 156,350
+sdk-typescript/src/v2/errors/DaytonaError.ts
+  h_5fc330b445be98 864
+sdk-typescript/tests/unit.test.ts
+  h_5fc330b445be98 10707
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5757bf2e5ad264f954bad6ce245990db9e46744f",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+changelog.d/cli-build-ignore-file-inside-context.fixed.md
+  s_8ba8f055d97f68::t_f68d1c1cdff5c2 1-6
+cli/cmd/image_dockerignore_test.go
+  s_8ba8f055d97f68::t_5e248f3883d3e9 207-285
+cli/README.md
+  s_8ba8f055d97f68::t_f68d1c1cdff5c2 260-262
+cli/cmd/image_multipart.go
+  s_8ba8f055d97f68::t_39afe6bfa4352c 232-236,238,240-243
+  s_8ba8f055d97f68::t_ab31dadf867fbe 260-300
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cd8666f968a3bca23bd4849b71e047babf6d80b0",
+  "prompts": {},
+  "sessions": {
+    "s_8ba8f055d97f68": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca0ffeF5Qxtl7fYjI2hK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

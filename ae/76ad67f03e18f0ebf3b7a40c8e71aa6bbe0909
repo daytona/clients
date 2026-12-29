@@ -1,0 +1,44 @@
+cli/cmd/auth_login_command.go
+  s_946c928998198e::t_c23210d54d8554 44-45
+  s_946c928998198e::t_8fccafaebb5e27 43
+changelog.d/cli-service-account-org-key-commands.changed.md
+  s_946c928998198e::t_8fccafaebb5e27 5-7
+cli/cmd/project.go
+  s_946c928998198e::t_02eaad0fb0254e 135-140
+changelog.d/cli-service-account-org-keys.added.md
+  s_946c928998198e::t_8fccafaebb5e27 6-9
+cli/cmd/orgkey_test.go
+  s_946c928998198e::t_fe2bbf68a47ca8 144,326-336
+  s_946c928998198e::t_043c54b57ba75b 272-277,288-300,302-303,305,310-317
+  s_946c928998198e::t_02eaad0fb0254e 318,337-350
+  s_946c928998198e::t_1a318328a9d977 319
+cli/README.md
+  s_946c928998198e::t_8fccafaebb5e27 584-587,590-604
+cli/cmd/login_only.go
+  s_946c928998198e::t_63462131a77584 185-189,192-194
+  s_946c928998198e::t_fe2bbf68a47ca8 198,204-212
+  s_946c928998198e::t_11247cf5207216 83,195
+  s_946c928998198e::t_dfb98cc1739bda 213-214
+cli/cmd/key.go
+  s_946c928998198e::t_fe2bbf68a47ca8 13,38-42
+cli/cmd/login_only_test.go
+  s_946c928998198e::t_f17bcd91c1482d 30-31,34
+cli/cmd/orgkey.go
+  s_946c928998198e::t_fe2bbf68a47ca8 131-134,142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ae76ad67f03e18f0ebf3b7a40c8e71aa6bbe0909",
+  "prompts": {},
+  "sessions": {
+    "s_946c928998198e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c561842ffeAxtrhtzznjdB3z",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

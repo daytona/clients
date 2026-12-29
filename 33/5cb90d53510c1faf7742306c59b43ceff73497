@@ -1,0 +1,30 @@
+changelog.d/v0-object-store-environment.fixed.md
+  s_369c2502586dbd::t_f78940f3db70f0 6-17
+sdk-python/tests/test_v0_bundle_environment.py
+  s_369c2502586dbd::t_1eba31cd95aab5 17,67,94-97,159-193,196,199,202,204-221,224-225,230-234,238-252,256,258-260,262-266,273-277,279-282,284-301,304-310,312,315-322,324-326,328,332-333,336-341,344-345,347-349,352,355-357,359,362-369,376,394-401
+sdk-python/tests/test_v0_bundle.py
+  s_369c2502586dbd::t_50c808a3e2da86 369-402,408-409,413,449,452-454,459-469,501,511-514,516,519-520,524-529,545-553,561-566,571-574,585,595-607,609-610,612,614,616-632,634-635,642-645,648-661,668-670,672,674-675,679-680,684-686,688-690,698,703-706,712,714,730,732
+AGENTS.md
+  s_369c2502586dbd::t_747bcd7fe72d4f 318-327
+scripts/bundle_v0_python_environment.py
+  s_369c2502586dbd::t_cb4c5826565655 199
+  s_369c2502586dbd::t_0527b301e1fe4f 13-31,42,44-47,49-50,79-116,135,137-151,155-165,168-187,189-190,192,194,203-209
+scripts/bundle_v0_python.py
+  s_369c2502586dbd::t_cb4c5826565655 458-460,470
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "335cb90d53510c1faf7742306c59b43ceff73497",
+  "prompts": {},
+  "sessions": {
+    "s_369c2502586dbd": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8aa2627affdi3qGY0c4Ag8JUV",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

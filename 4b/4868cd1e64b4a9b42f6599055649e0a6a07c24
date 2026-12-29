@@ -1,0 +1,14 @@
+.github/workflows/mcp-ci.yaml
+  h_e7759ddd73fa65 57-58,61-74,84-85,88-90,92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4b4868cd1e64b4a9b42f6599055649e0a6a07c24",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

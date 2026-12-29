@@ -1,0 +1,22 @@
+sdk-python/tests/test_readme_types.py
+  s_23e8dea06bdbc8::t_9e3b9fc07f54df 139-158
+sdk-python/src/daytona/v2/computer_use_types.py
+  s_23e8dea06bdbc8::t_c97e278ff72858 12-15
+  s_23e8dea06bdbc8::t_9af085a214fa50 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9541a627d78e3062d0bb64729fa5d355d0dc347d",
+  "prompts": {},
+  "sessions": {
+    "s_23e8dea06bdbc8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99fe08c9ffeADUoKQbMgJCWcz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

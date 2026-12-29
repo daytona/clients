@@ -1,0 +1,19 @@
+sdk-typescript/src/__tests__/ObjectStorage.test.ts
+  s_15799793686d12::t_82e453119c9cec 369,372-386
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d667b0f0460767fa80e30d9be1022758eb0efc7c",
+  "prompts": {},
+  "sessions": {
+    "s_15799793686d12": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc523b627ffetDXx9fa3VHIbOi",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

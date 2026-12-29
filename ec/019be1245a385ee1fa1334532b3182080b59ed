@@ -1,0 +1,31 @@
+cli/README.md
+  s_242d0870698b57::t_1951ab85fa4524 105
+cli/cmd/sandbox_create.go
+  s_242d0870698b57::t_85d7dacfd71706 42,79,101-102,271-272
+  s_242d0870698b57::t_c010a2253245b8 80
+  s_242d0870698b57::t_058379e6bd55e6 273
+cli/cmd/sandbox_create_helpers.go
+  s_242d0870698b57::t_85d7dacfd71706 53
+changelog.d/kvm-create-cli.added.md
+  s_242d0870698b57::t_ae4c8ea7b436f8 1-3
+cli/cmd/sandbox_display.go
+  s_242d0870698b57::t_914ebc436af495 57-60
+cli/cmd/sandbox_create_kvm_test.go
+  s_242d0870698b57::t_bd75c05f55ea19 1-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ec019be1245a385ee1fa1334532b3182080b59ed",
+  "prompts": {},
+  "sessions": {
+    "s_242d0870698b57": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c6f5457ffe19rGb2horVCDWq",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

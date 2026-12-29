@@ -1,0 +1,36 @@
+upgrade/python/tests/fixtures/rewrite-direct/expected/app.py
+  s_85f4942bccc5e9::t_63e2d8321b8e1a 8-11,21-23,30,32,37-47,49-50,54,62,64,66,68,77,84,90,95
+upgrade/python/tests/fixtures/rewrite-direct/expected/async_app.py
+  s_85f4942bccc5e9::t_63e2d8321b8e1a 5-12,16
+upgrade/python/tests/test_direct_rewrites.py
+  s_85f4942bccc5e9::t_e18be4da0cc169 22-27,52-56,91,93,95-103,106-131,133-135,137,139-151,153-157,159-163,165-169,171-175,177-179,181-183,185,187,189-190,195-203,218-220,224,228-236,239-250,283-313,315,317,324-329,332-337,340-345,382,401,405,410,415,434
+upgrade/python/tests/fixtures/rewrite-direct/input/async_app.py
+  s_85f4942bccc5e9::t_9e75c68468d665 5-12
+upgrade/python/src/daytona_upgrade/models.py
+  s_85f4942bccc5e9::t_3e7875c1a9902a 108
+upgrade/python/src/daytona_upgrade/direct_rewrites.py
+  s_85f4942bccc5e9::t_b72dbd7dda4b62 6-29,80-82,93-96,98-104,175-176,250,361-362,368-374,383,385,390,395,427-436,448-453,462-463,466-479,482-489
+  s_85f4942bccc5e9::t_c5b2dfc305964a 363-367
+  s_85f4942bccc5e9::t_517bd94382c281 391,480-481
+  s_85f4942bccc5e9::t_60e4b416b8c932 392-393,490
+upgrade/python/tests/fixtures/rewrite-direct/input/app.py
+  s_85f4942bccc5e9::t_9e75c68468d665 8-11,21-23,30,32,37-47,49-50,54,62,64,66,68,77,84,90,95
+upgrade/python/README.md
+  s_85f4942bccc5e9::t_3e7875c1a9902a 74-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c4328cf610d04a6013ca9a255f4c7d8e76c7eb0a",
+  "prompts": {},
+  "sessions": {
+    "s_85f4942bccc5e9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4262d9fffeicBz9kxammFmq0",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

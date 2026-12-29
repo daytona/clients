@@ -1,0 +1,39 @@
+sdk-typescript/src/types.ts
+  s_aa3deeb98a36b3::t_efed94fc434e3a 28,30,32,38-39,42,50-51,60,62,64,66-70,72-75
+  s_aa3deeb98a36b3::t_8b1a1e22ae55ef 19-22
+changelog.d/config-null-fields.breaking.md
+  s_aa3deeb98a36b3::t_efed94fc434e3a 12-14
+  s_aa3deeb98a36b3::t_f8fe7766f2af22 1-11
+sdk-typescript/tests/watch-transport.test.ts
+  s_aa3deeb98a36b3::t_a319c3b5aa45d4 401
+sdk-typescript/src/v2/types.ts
+  s_aa3deeb98a36b3::t_8b1a1e22ae55ef 55-58,61-64,70-71,90-93,95-98,100-103,111-112,123-127,133,136-139,145-146,149
+changelog.d/stream-drop-messages.fixed.md
+  s_aa3deeb98a36b3::t_a319c3b5aa45d4 4
+sdk-python/src/daytona/v2/process.py
+  s_aa3deeb98a36b3::t_a319c3b5aa45d4 156-157,159
+sdk-go/process_stream.go
+  s_aa3deeb98a36b3::t_a319c3b5aa45d4 327
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_aa3deeb98a36b3::t_a319c3b5aa45d4 30-31,33
+sdk-go/process_stream_test.go
+  s_aa3deeb98a36b3::t_a319c3b5aa45d4 220
+sdk-python/tests/test_watch_transport.py
+  s_aa3deeb98a36b3::t_a319c3b5aa45d4 384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9c4dc70f1567b9137e30817db810656e3095b492",
+  "prompts": {},
+  "sessions": {
+    "s_aa3deeb98a36b3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3f02ffewwKRNV6xygg7UN",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

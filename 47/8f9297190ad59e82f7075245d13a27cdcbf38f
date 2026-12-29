@@ -1,0 +1,29 @@
+upgrade/typescript/src/component-markup.ts
+  s_6423f285a2e300::t_92bca3a0821185 11-12,27-30,37,40-44,47-50,52
+upgrade/typescript/tests/component-scripts.test.ts
+  s_6423f285a2e300::t_211d1de57fa9e7 70-79,256-260,277-280,282
+upgrade/typescript/src/run.ts
+  s_6423f285a2e300::t_92bca3a0821185 200
+upgrade/typescript/src/components.ts
+  s_6423f285a2e300::t_92bca3a0821185 103,125-126,128,165,194
+cli/cmd/upgrade.go
+  s_6423f285a2e300::t_56266025b9d628 90-92
+upgrade/typescript/README.md
+  s_6423f285a2e300::t_79a6cb7ec8ab86 40-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "478f9297190ad59e82f7075245d13a27cdcbf38f",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

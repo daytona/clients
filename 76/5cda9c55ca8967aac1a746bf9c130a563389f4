@@ -1,0 +1,64 @@
+cli/README.md
+  s_284d8cd170b809::t_96249f5b063d7b 94,96-98
+  s_284d8cd170b809::t_b6f9d964121512 95
+  s_284d8cd170b809::t_ea0ff4d2f65f53 88-93,99,658
+cli/cmd/blank_args_test.go
+  s_284d8cd170b809::t_6141e075fd7e9f 105,132
+changelog.d/cli-project-name-search.changed.md
+  s_284d8cd170b809::t_5e4be4fb53b5e0 1-10
+cli/internal/app/clients.go
+  s_284d8cd170b809::t_86cc45fc46f386 61-95
+cli/cmd/project_search_test.go
+  s_284d8cd170b809::t_5128bb183abc7b 7,26,29-34,48,58,73,92,129-130,162,173-174,204,222,227,256
+  s_284d8cd170b809::t_be8d97fec8285f 1-6,8-25,27-28,35-47,49-57,59-72,74-91,93-128,131-161,163-172,189-203,205-221,223-226,228-255,257-259
+  s_284d8cd170b809::t_2b41746c6842f1 175-188
+cli/cmd/command_more_test.go
+  s_284d8cd170b809::t_1a5da829bbafca 87
+cli/cmd/project_lookup.go
+  s_284d8cd170b809::t_c8803e058d1803 34,47-49,53
+cli/cmd/project.go
+  s_284d8cd170b809::t_644727210c31a3 41,67
+  s_284d8cd170b809::t_c8803e058d1803 115
+cli/cmd/project_search.go
+  s_284d8cd170b809::t_c8803e058d1803 84
+  s_284d8cd170b809::t_6207444cb650b4 1-83,85-184
+cli/internal/auth/session.go
+  s_284d8cd170b809::t_955a639980a53d 96-98
+  s_87a29ae1208ce7::t_c2c4e114a83d24 102
+  s_284d8cd170b809::t_cc4999d3025359 95,99-101
+  s_284d8cd170b809::t_c8803e058d1803 94
+  s_284d8cd170b809::t_2c7543f55c987d 84-86
+cli/cmd/login_only.go
+  s_284d8cd170b809::t_86cc45fc46f386 132-133
+changelog.d/cli-project-search.added.md
+  s_284d8cd170b809::t_5e4be4fb53b5e0 1-8
+cli/internal/mgmt/project_search.go
+  s_284d8cd170b809::t_cc4999d3025359 68,97,99
+  s_284d8cd170b809::t_8bfe156bf04026 1-16,18-67,69-81,98,100-138
+  s_284d8cd170b809::t_e89cf0e228dd41 17
+  s_284d8cd170b809::t_125b5290796925 82-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "765cda9c55ca8967aac1a746bf9c130a563389f4",
+  "prompts": {},
+  "sessions": {
+    "s_284d8cd170b809": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c17e279ffehicUI2fGSxKi3f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_87a29ae1208ce7": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d802c230dffeNaXGF3sTRZGAQE",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

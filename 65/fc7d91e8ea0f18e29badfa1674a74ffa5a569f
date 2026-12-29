@@ -1,0 +1,16 @@
+upgrade/python/README.md
+  h_e7759ddd73fa65 125-126
+upgrade/typescript/README.md
+  h_e7759ddd73fa65 149-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "65fc7d91e8ea0f18e29badfa1674a74ffa5a569f",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

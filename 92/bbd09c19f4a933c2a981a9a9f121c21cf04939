@@ -1,0 +1,35 @@
+AGENTS.md
+  s_3d5967d96b7259::t_91072e5c3ae776 1199,1201-1204
+changelog.d/827-dependency-floors.changed.md
+  s_3d5967d96b7259::t_4f4e66bb4f187c 6-9
+sdk-python/pyproject.toml
+  s_8fbde9be3292ed::t_a7da8b6695b21e 34-38
+sdk-python/tests/test_watch_transport.py
+  s_3d5967d96b7259::t_d2a0650871d995 18,949-953,956-958
+sdk-python/uv.lock
+  s_8fbde9be3292ed::t_4e2603dcdbee8c 256,283-285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "92bbd09c19f4a933c2a981a9a9f121c21cf04939",
+  "prompts": {},
+  "sessions": {
+    "s_3d5967d96b7259": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc8fbaab7ffejmJdNpbFdaWL9g",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_8fbde9be3292ed": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_df1bf4b86ffefEbsRBSBnZm8CD",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

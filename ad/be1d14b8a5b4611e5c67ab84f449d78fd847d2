@@ -1,0 +1,19 @@
+changelog.d/build-wait-in-create-budget.changed.md
+  s_d29069ef052923::t_f2cd8d4cba54d2 1-7,11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "adbe1d14b8a5b4611e5c67ab84f449d78fd847d2",
+  "prompts": {},
+  "sessions": {
+    "s_d29069ef052923": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d864038fcffeYD2DB7RYwnVELi",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+AGENTS.md
+  s_b6f582e1b85723::t_1107f0c2675aa9 1087-1089
+cli/cmd/sandbox_capacity_commands_test.go
+  s_833c1eb8994dda::t_a2aa807f49fe5c 18-78,81,84,86,91,93-97
+cli/cmd/sandbox_capacity_failures_test.go
+  s_833c1eb8994dda::t_c788d9c79a4b6f 75,91
+sdk-go/README.md
+  s_b6f582e1b85723::t_0fed4927132974 610-613
+sdk-go/sandbox_create.go
+  s_b6f582e1b85723::t_f45a75541cfc1b 27-29
+sdk-python/README.md
+  s_b6f582e1b85723::t_d8955811bb6795 337-339
+sdk-python/tests/test_capacity_submission.py
+  s_833c1eb8994dda::t_ef83b7f5a932c3 8-9,124,150,235
+sdk-python/tests/test_capacity_wait_budgets.py
+  s_833c1eb8994dda::t_2fa5c7944a7e1b 8-9,62
+sdk-typescript/README.md
+  s_371b392891596f::t_2637df2a648734 2028-2029,2039-2042
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f29c1ee1c34ecde56ef9469cded62f1c9eec8328",
+  "prompts": {},
+  "sessions": {
+    "s_371b392891596f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8656710effeUpB4jk1B7TeqEC",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_833c1eb8994dda": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_da0286099ffeYFSjpIyImYSekL",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_b6f582e1b85723": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d865461f8ffeKYbYO4QYollM4u",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

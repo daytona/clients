@@ -1,0 +1,14 @@
+changelog.d/mcp-sandbox-serve.added.md
+  h_e7759ddd73fa65 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9e3a7cd1db2ba747f78623d594eb6f3b4d559538",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

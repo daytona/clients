@@ -1,0 +1,39 @@
+cli/internal/toolbox/access_token_test.go
+  s_751ed13f736540::t_d44b4911265519 146-148,151-153,156,159-179,258-302,304,306-307,311-324,326
+  s_751ed13f736540::t_914025e6b168ac 303,305,308-310
+  s_751ed13f736540::t_5f99d31868784f 325,327
+cli/cmd/sandbox_cp.go
+  s_751ed13f736540::t_85ca06e7868656 55,68
+cli/internal/api/client.go
+  s_751ed13f736540::t_21b4e8b5b8cb0a 41,43-45
+cli/internal/toolbox/client.go
+  s_751ed13f736540::t_43d325adaafdd6 272
+cli/internal/toolbox/process_client.go
+  s_751ed13f736540::t_43d325adaafdd6 10,12,112-129,144-148
+  s_751ed13f736540::t_989f25e296fd23 149
+cli/internal/app/clients.go
+  s_751ed13f736540::t_21b4e8b5b8cb0a 247-249
+cli/cmd/sandbox_port.go
+  s_751ed13f736540::t_85ca06e7868656 89-90,92-97,103-106,115
+cli/internal/toolbox/client_test.go
+  s_751ed13f736540::t_812a97395135af 160
+cli/internal/toolbox/access_token.go
+  s_751ed13f736540::t_21b4e8b5b8cb0a 151-152,156-160,162,166
+  s_751ed13f736540::t_26697ee1e1c669 153-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "743bbae533e5b718db378f29d209b048ab15ee99",
+  "prompts": {},
+  "sessions": {
+    "s_751ed13f736540": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd72fbb75ffegGYdbUg0cGMiev",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

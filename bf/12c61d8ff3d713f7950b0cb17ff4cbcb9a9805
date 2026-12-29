@@ -1,0 +1,23 @@
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_23e8dea06bdbc8::t_c7d3eb624d4549 159-162
+sdk-python/src/daytona/v2/daytona.py
+  s_23e8dea06bdbc8::t_da4f3cd1ffbd39 345-348
+sdk-go/create_options.go
+  s_23e8dea06bdbc8::t_da4f3cd1ffbd39 59-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bf12c61d8ff3d713f7950b0cb17ff4cbcb9a9805",
+  "prompts": {},
+  "sessions": {
+    "s_23e8dea06bdbc8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99fe08c9ffeADUoKQbMgJCWcz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

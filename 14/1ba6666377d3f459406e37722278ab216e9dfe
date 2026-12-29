@@ -1,0 +1,39 @@
+sdk-go/README.md
+  s_c06e2a9bfe3f01::t_f4e61995382276 199-200
+changelog.d/sandbox-ssh-gateway.added.md
+  s_c06e2a9bfe3f01::t_f4e61995382276 6-7
+sdk-typescript/tests/sandbox-ssh-gateway.test.ts
+  s_c06e2a9bfe3f01::t_31b5f7d8f5c747 60-70,92-112,123
+sdk-python/README.md
+  s_c06e2a9bfe3f01::t_f4e61995382276 553-554
+sdk-typescript/README.md
+  s_c06e2a9bfe3f01::t_f4e61995382276 477-478
+sdk-go/sandbox_info.go
+  s_c06e2a9bfe3f01::t_bbd43eeeaf3109 55-57
+sdk-typescript/src/v2/sandboxMetadata.ts
+  s_c06e2a9bfe3f01::t_31b5f7d8f5c747 74,88
+sdk-go/sandbox_ssh_gateway_test.go
+  s_c06e2a9bfe3f01::t_bbd43eeeaf3109 9,97-117,120-124
+sdk-go/sandbox_info_parse.go
+  s_c06e2a9bfe3f01::t_bbd43eeeaf3109 8,96-98
+sdk-python/tests/test_sandbox_ssh_gateway.py
+  s_c06e2a9bfe3f01::t_252f95a51b1d1d 95-115,148-182,203
+sdk-python/src/daytona/v2/_api_core.py
+  s_c06e2a9bfe3f01::t_2c8321b6534a4a 555-563
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "141ba6666377d3f459406e37722278ab216e9dfe",
+  "prompts": {},
+  "sessions": {
+    "s_c06e2a9bfe3f01": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9e12b5ffeM772qTEVyzgykd",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

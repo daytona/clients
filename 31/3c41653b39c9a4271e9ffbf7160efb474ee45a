@@ -1,0 +1,30 @@
+.github/workflows/contract-deployed.yaml
+  s_4bcd9e7d91f9d0::t_32d1566bcddf72 48-50,54-55
+scripts/contract_deployed.py
+  s_4bcd9e7d91f9d0::t_32d1566bcddf72 347-350,358-369,377,379-383,391-393,425,460,551,554,560
+.claude/skills/contract-refresh/SKILL.md
+  s_4bcd9e7d91f9d0::t_e2d52c54a31683 80-85
+AGENTS.md
+  s_4bcd9e7d91f9d0::t_e8be68e64929cd 162
+  s_4bcd9e7d91f9d0::t_e2d52c54a31683 163-177
+scripts/contract_deployed_test.py
+  s_4bcd9e7d91f9d0::t_69891b400f8d2b 454,461-465,580,584,602
+  s_4bcd9e7d91f9d0::t_8eec4e7482fe1b 560-561,721,729-732,753,756-758,778-806,809-812,814-822,837,902-905,911,915,917,921-923,930-937,939-948,951-962,966-968,977-1011
+  s_4bcd9e7d91f9d0::t_537a4ad524bd96 1012-1013
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "313c41653b39c9a4271e9ffbf7160efb474ee45a",
+  "prompts": {},
+  "sessions": {
+    "s_4bcd9e7d91f9d0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd891928ffedipBRbJxToxc5d",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

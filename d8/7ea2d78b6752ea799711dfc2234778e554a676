@@ -1,0 +1,28 @@
+cli/cmd/ga2_contract_test.go
+  s_1fdd18cc0c3604::t_2ec5b9122ff036 121-123
+cli/cmd/sandbox_create_helpers.go
+  s_1fdd18cc0c3604::t_2ec5b9122ff036 65-71
+cli/internal/input/fields.go
+  s_1fdd18cc0c3604::t_eefa0c7b91ca9e 105,107-109
+  s_1fdd18cc0c3604::t_2ec5b9122ff036 106,110-111
+cli/internal/input/request_fields_test.go
+  s_1fdd18cc0c3604::t_eefa0c7b91ca9e 531-544
+changelog.d/761-cli-secret-attachments.added.md
+  s_1fdd18cc0c3604::t_50da9d6532a746 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d87ea2d78b6752ea799711dfc2234778e554a676",
+  "prompts": {},
+  "sessions": {
+    "s_1fdd18cc0c3604": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd3dd5363ffeYjtsIdKrSfIn1c",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

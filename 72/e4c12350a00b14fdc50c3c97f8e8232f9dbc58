@@ -1,0 +1,27 @@
+upgrade/python/tests/test_gpu_create_suggestions.py
+  s_60f09fdc50f530::t_f547042a844922 271-281
+upgrade/python/src/daytona_upgrade/suggestions.py
+  s_60f09fdc50f530::t_ab2f4c7d41e0a4 79-83
+upgrade/typescript/tests/gpu-create-suggestions.test.ts
+  s_60f09fdc50f530::t_f547042a844922 208-227
+upgrade/python/src/daytona_upgrade/gpu_creates.py
+  s_60f09fdc50f530::t_34f8869cb686d5 111,132,144-146,148,157
+upgrade/typescript/src/gpu-create.ts
+  s_60f09fdc50f530::t_07798578c7fd5e 12,34-36,168-172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "72e4c12350a00b14fdc50c3c97f8e8232f9dbc58",
+  "prompts": {},
+  "sessions": {
+    "s_60f09fdc50f530": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99c8aa00ffezshLDdx2Q4D4fO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

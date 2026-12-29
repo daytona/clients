@@ -1,0 +1,35 @@
+upgrade/typescript/tests/typed-deep-mock-execution.test.ts
+  s_f18dd1c964a332::t_ca71467cc5415e 59,61,106
+upgrade/python/tests/test_dependency_includes.py
+  s_f18dd1c964a332::t_29ac2afc3e5ffb 9,72
+upgrade/typescript/tests/shared-error-runtime.test.ts
+  s_f18dd1c964a332::t_ca71467cc5415e 54,74
+upgrade/python/tests/test_cli.py
+  s_f18dd1c964a332::t_29ac2afc3e5ffb 174
+upgrade/python/tests/test_ancestor_requirement_includes.py
+  s_f18dd1c964a332::t_29ac2afc3e5ffb 8,63-75
+upgrade/python/tests/test_v0_version.py
+  s_f18dd1c964a332::t_29ac2afc3e5ffb 9,1080
+upgrade/typescript/tests/auxiliary-config-and-symlink-resolution.test.ts
+  s_f18dd1c964a332::t_ca71467cc5415e 40
+upgrade/typescript/tests/ancestor-runtime-dependency-scope.test.ts
+  s_f18dd1c964a332::t_ca71467cc5415e 117
+upgrade/typescript/tests/v0-version.test.ts
+  s_f18dd1c964a332::t_ca71467cc5415e 213,445
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "acc01e3952e66d5608c45e9abe559b26e655192d",
+  "prompts": {},
+  "sessions": {
+    "s_f18dd1c964a332": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d871b2e50ffekqMOTN83Yptlru",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

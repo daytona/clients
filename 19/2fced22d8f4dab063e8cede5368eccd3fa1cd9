@@ -1,0 +1,271 @@
+.github/workflows/sdk_publish.yaml
+  s_f4e8ff0c2ec8ac::t_f91d68ce17ff03 86-94,1743-1747,1964-2050,2182,2224,2259-2260,2269-2270,2277-2286,2308,2334
+AGENTS.md
+  s_f4e8ff0c2ec8ac::t_2ade05807ce819 801,805,812
+changelog.d/1004-mcp-credential-names.changed.md
+  s_f4e8ff0c2ec8ac::t_d9329237c9f65b 1-7
+changelog.d/1004-sandbox-mcp-result-redaction.changed.md
+  s_f4e8ff0c2ec8ac::t_b68a5c9a43b4d7 1-6
+changelog.d/1013.added.md
+  s_f4e8ff0c2ec8ac::t_801cb2704d36af 1-6
+changelog.d/api-supplied-url-backslash.fixed.md
+  s_f4e8ff0c2ec8ac::t_b1f2d0f34c005d 1-6
+changelog.d/cli-archive-replaced-entry.changed.md
+  s_f4e8ff0c2ec8ac::t_c0391d2a901f01 1-15
+changelog.d/cli-browser-login-binding.fixed.md
+  s_f4e8ff0c2ec8ac::t_569d16660d7aef 1-17
+changelog.d/cli-mcp-login-change.fixed.md
+  s_f4e8ff0c2ec8ac::t_53f91683acf7df 1-7
+changelog.d/cli-port-in-use-token.changed.md
+  s_f4e8ff0c2ec8ac::t_62e015811a31d1 1-5
+changelog.d/cli-sandbox-list-v0-hint.added.md
+  s_f4e8ff0c2ec8ac::t_cd2f2fdef43abd 1-9
+changelog.d/cli-saved-credential-binding.fixed.md
+  s_f4e8ff0c2ec8ac::t_6ac2b99a4bb64a 1-11
+changelog.d/image-builder-pip-operands.fixed.md
+  s_f4e8ff0c2ec8ac::t_1b7d68be16f0cf 1-8
+changelog.d/read-many-response-check.fixed.md
+  s_f4e8ff0c2ec8ac::t_da8bdb7c749a85 1-8
+cli/cmd/auth_login.go
+  s_f4e8ff0c2ec8ac::t_4b90bbf5688e20 81,83-86,104-109,134
+cli/cmd/auth_login_command.go
+  s_f4e8ff0c2ec8ac::t_74a232819bf609 30-37,111
+cli/cmd/auth_test.go
+  s_f4e8ff0c2ec8ac::t_e43c4584a47e5d 910-911
+cli/cmd/browser_login_test.go
+  s_f4e8ff0c2ec8ac::t_841f29d913119f 1-63
+cli/cmd/mgmt_ctx_test.go
+  s_f4e8ff0c2ec8ac::t_9051fe271c0e72 437-441,443-445,452,485-487,513-517,519-536
+cli/cmd/sandbox.go
+  s_f4e8ff0c2ec8ac::t_bf53f9ab5657ee 34,64-67
+cli/cmd/sandbox_actions.go
+  s_f4e8ff0c2ec8ac::t_3eeb99bbd4acc8 201
+cli/cmd/sandbox_cp.go
+  s_f4e8ff0c2ec8ac::t_923eeed61ac84a 67,98
+cli/cmd/sandbox_docker.go
+  s_f4e8ff0c2ec8ac::t_159e19d5739515 54,66
+cli/cmd/sandbox_exec.go
+  s_f4e8ff0c2ec8ac::t_3b90975869f259 134
+cli/cmd/sandbox_list_v0_hint.go
+  s_f4e8ff0c2ec8ac::t_ca378f269ca374 14,17-43,45-51,53
+cli/cmd/sandbox_list_v0_hint_test.go
+  s_f4e8ff0c2ec8ac::t_7d06ca95c4400e 1-407
+cli/cmd/sandbox_port.go
+  s_f4e8ff0c2ec8ac::t_af91c489533084 44,80,93,95-98,103-105,107,110,113,122-126,145-152,154
+cli/cmd/sandbox_process.go
+  s_f4e8ff0c2ec8ac::t_b242fa44e26afc 47,110,136,191,214,248,313
+cli/cmd/sandbox_process_logs.go
+  s_f4e8ff0c2ec8ac::t_b734c2208aa2a6 45
+cli/cmd/sandbox_restart.go
+  s_f4e8ff0c2ec8ac::t_0642bea82f110d 55,60-63,65
+cli/cmd/sandbox_session.go
+  s_f4e8ff0c2ec8ac::t_a11932d059456e 84,130,164,213,259,283,334
+cli/cmd/sandbox_toolbox_token_test.go
+  s_f4e8ff0c2ec8ac::t_ba8ad414255bd7 23-33,37-70,74,84-112
+cli/cmd/search_first_test.go
+  s_f4e8ff0c2ec8ac::t_3d6f1b707c103b 197
+cli/cmd/security_regressions_test.go
+  s_f4e8ff0c2ec8ac::t_9fab03cbf93da8 82-83,113-143
+cli/cmd/toolbox_operations.go
+  s_f4e8ff0c2ec8ac::t_21f135bf435a22 1-79
+cli/hack/mcpgen/README.md
+  s_f4e8ff0c2ec8ac::t_677b3751e6f547 11-12,57-60
+cli/hack/mcpgen/credential_names_test.go
+  s_f4e8ff0c2ec8ac::t_3cc2f53015b15e 1-33
+cli/hack/mcpgen/schema.go
+  s_f4e8ff0c2ec8ac::t_6f173e015541e3 11-12,97
+cli/internal/api/client.go
+  s_f4e8ff0c2ec8ac::t_616fb50df0a4c1 137-145
+cli/internal/api/client_test.go
+  s_f4e8ff0c2ec8ac::t_08f3675183beae 209-247
+cli/internal/app/app.go
+  s_f4e8ff0c2ec8ac::t_9265d70eb8879d 109-118,249,257
+cli/internal/app/clients.go
+  s_f4e8ff0c2ec8ac::t_9e32ebfa779e12 8-9,47-180,250-252,268
+cli/internal/auth/credential_binding_test.go
+  s_f4e8ff0c2ec8ac::t_bc21090180e9ea 1-386
+cli/internal/auth/key_cleanup.go
+  s_f4e8ff0c2ec8ac::t_1665b8465cc7ca 28-31,33
+cli/internal/auth/loopback.go
+  s_f4e8ff0c2ec8ac::t_3967f85ac56be5 8,14,17,19,33-44,53-73,78-83,89-91,93,95-98,119-133,150,152-159,164-349,351,353-358,362-363,369,373,378-390,421-468
+cli/internal/auth/loopback_conn_linux.go
+  s_f4e8ff0c2ec8ac::t_9feaae28abbb71 1-50
+cli/internal/auth/loopback_conn_linux_test.go
+  s_f4e8ff0c2ec8ac::t_820bf23ed1eac3 1-319
+cli/internal/auth/loopback_conn_other.go
+  s_f4e8ff0c2ec8ac::t_9c6292d7312b50 1-15
+cli/internal/auth/loopback_peer.go
+  s_f4e8ff0c2ec8ac::t_e80f0a939874cf 1-32
+cli/internal/auth/loopback_peer_linux.go
+  s_f4e8ff0c2ec8ac::t_9ecd786bd7da34 1-150
+cli/internal/auth/loopback_peer_linux_test.go
+  s_f4e8ff0c2ec8ac::t_2e71fa1ad3c5d6 1-324
+cli/internal/auth/loopback_peer_other.go
+  s_f4e8ff0c2ec8ac::t_9abf918e4fed43 1-12
+cli/internal/auth/loopback_test.go
+  s_f4e8ff0c2ec8ac::t_536d1b1c435f11 1-367
+cli/internal/auth/oidc_test.go
+  s_f4e8ff0c2ec8ac::t_8217629ad03ba5 198,200,202,234,236,258
+cli/internal/auth/platform_token.go
+  s_f4e8ff0c2ec8ac::t_bd21a76f7c7171 43-44,80,84-85,117,121-134,141,153,163-165,173-178,180-181,185,187,193
+cli/internal/auth/session.go
+  s_f4e8ff0c2ec8ac::t_fca002596c25de 16,67-69,71,76-78,85,91-108
+cli/internal/auth/session_refresh.go
+  s_f4e8ff0c2ec8ac::t_b146f5686365ed 18,20-27,30,35-36,43-51,57,88,93-95,114,118
+cli/internal/auth/workload_cache.go
+  s_f4e8ff0c2ec8ac::t_a2d8399471e6db 22-24,29-31,33-39
+cli/internal/auth/workload_mint.go
+  s_f4e8ff0c2ec8ac::t_6036d8b12cbc8d 46-48,92,97-99
+cli/internal/config/credentials.go
+  s_f4e8ff0c2ec8ac::t_fac89a0ce80d87 36-41,57-60
+cli/internal/mcp/apitools/filter.go
+  s_f4e8ff0c2ec8ac::t_0ebcee91811928 12,50
+cli/internal/mcp/apitools/filter_names_test.go
+  s_f4e8ff0c2ec8ac::t_33a91cd189b9d7 1-41
+cli/internal/mcp/credname/credname.go
+  s_f4e8ff0c2ec8ac::t_dc68c31dcca747 1-90
+cli/internal/mcp/credname/credname_test.go
+  s_f4e8ff0c2ec8ac::t_9c24212c281ec7 1-54
+cli/internal/mcp/creds/cache.go
+  s_f4e8ff0c2ec8ac::t_fde34042f947aa 95-102
+cli/internal/mcp/creds/cache_sandbox.go
+  s_f4e8ff0c2ec8ac::t_b7e581271595d5 8,10,42-51,62-115,132,136,139-140,142-143,146,165-174,180,187-192,286
+cli/internal/mcp/creds/profile.go
+  s_f4e8ff0c2ec8ac::t_099eac09b6e66e 26-30,36-38,43-45,58-66,70-103,109,117,127,137,140,144-147,160-198
+cli/internal/mcp/creds/profile_login_change_test.go
+  s_f4e8ff0c2ec8ac::t_dcbeb63b7fa397 1-390
+cli/internal/mcp/httpserve/sandbox.go
+  s_f4e8ff0c2ec8ac::t_7a537e3e18811c 307-311
+cli/internal/mcp/httpserve/sandbox_redaction_test.go
+  s_f4e8ff0c2ec8ac::t_0c936013fcdf2a 1-160
+cli/internal/mcp/httpserve/sandbox_test.go
+  s_f4e8ff0c2ec8ac::t_8d0535e7825b9b 40-41,64,66-68
+cli/internal/mcp/server/middleware.go
+  s_f4e8ff0c2ec8ac::t_48272b255d6b33 11,115-116,137-158
+cli/internal/mcp/server/redaction_test.go
+  s_f4e8ff0c2ec8ac::t_a8d63edb56d329 79,95,117,130,146,152-178
+cli/internal/toolbox/archive.go
+  s_f4e8ff0c2ec8ac::t_baa06f0db7abc9 19-32,72-76,79,82-85,110,112,116-124,131-132,134,141-231
+cli/internal/toolbox/archive_source_test.go
+  s_f4e8ff0c2ec8ac::t_5c0255e9a9bc14 4,7-11,14,19-61,63-70,73-81,83-85,88-99,101-103,106-111,114-119,121,123-133,135,138-149,151-153,156-165,167-180,182-185,188-193,196-218,221-226,228-267
+cli/internal/toolbox/archive_source_unix.go
+  s_f4e8ff0c2ec8ac::t_89da562bdf462c 1-50
+cli/internal/toolbox/archive_source_unix_test.go
+  s_f4e8ff0c2ec8ac::t_5f31d5264feb8a 1-65
+cli/internal/toolbox/archive_source_windows.go
+  s_f4e8ff0c2ec8ac::t_536e54bd4aedb1 1-68
+docs/RELEASING.md
+  s_f4e8ff0c2ec8ac::t_3a84f4d6085331 200-220,615-616
+docs/adr/0006-image-builder-local-context.md
+  s_f4e8ff0c2ec8ac::t_8b1064bdd1fe0d 183-190,193-194
+sdk-go/DEVELOPMENT.md
+  s_f4e8ff0c2ec8ac::t_abf7624246fbe4 213
+sdk-go/README.md
+  s_f4e8ff0c2ec8ac::t_ac00bfa65f8a41 354-360
+sdk-go/api_supplied_url.go
+  s_f4e8ff0c2ec8ac::t_dee6a68675f5c0 33-37,40
+sdk-go/api_supplied_url_test.go
+  s_f4e8ff0c2ec8ac::t_7115d9f0606093 59-72
+sdk-go/builder_commands.go
+  s_f4e8ff0c2ec8ac::t_f426f5014be571 25-29,42
+sdk-go/builder_example_test.go
+  s_f4e8ff0c2ec8ac::t_150ee21559d0ba 26
+sdk-go/e2e/images_test.go
+  s_f4e8ff0c2ec8ac::t_f3b3cb653c1744 15,72-101
+sdk-go/fs_bulk_response_test.go
+  s_f4e8ff0c2ec8ac::t_75f1137e09a8a5 1-257
+sdk-go/fs_cubic_r3_test.go
+  s_f4e8ff0c2ec8ac::t_15a4173808e208 38-40
+sdk-go/fs_disposition.go
+  s_f4e8ff0c2ec8ac::t_0ab4057402fc56 1-138
+sdk-go/fs_models.go
+  s_f4e8ff0c2ec8ac::t_08529d430d971a 91
+sdk-go/fs_multipart.go
+  s_f4e8ff0c2ec8ac::t_50efd9a5184d5c 15-23,37-40,45-51,61,73-82,84-85,87,89,92-93,95,99-104,110-120,127-143,146-149,151-166,168-179,182-217
+sdk-go/fs_read.go
+  s_f4e8ff0c2ec8ac::t_0cbecadd657e3d 59-65,73-74,87,123-135
+sdk-go/sandbox_process_exit_action.go
+  s_f4e8ff0c2ec8ac::t_eb7d4d209a40d8 6-8,19,21,24-32,35-36,39-41,43-44,46-49,52-53,55,57,61-63,65,69-72,74,77,85,100-103,116-118,126,141,147,151,175,178,185-186,188,196,201,208,210,221,223,245
+sdk-go/sandbox_process_exit_action_test.go
+  s_f4e8ff0c2ec8ac::t_a276e1a254e118 14-15,43-44,51-53,65,80,83,95,98,100,114,117,142,158,177,200,216,245,254,256,261,265-272,291-304
+sdk-python/DEVELOPMENT.md
+  s_f4e8ff0c2ec8ac::t_0482395a8fa4c3 478-480
+sdk-python/README.md
+  s_f4e8ff0c2ec8ac::t_087e15e4c82be5 1742-1749
+sdk-python/src/daytona/v2/_core.py
+  s_f4e8ff0c2ec8ac::t_f4d4f730712474 37,154-156,2189,2191-2195,2278-2289,2292,2294-2303,2305,2308-2309,2312-2322,2326-2367,2671-2672,2675-2677,2691,2699-2708,3123,3127,3131-3134,3138,3157-3235,3237-3241,3244-3280,3283-3305
+sdk-python/src/daytona/v2/_process_exit_action.py
+  s_f4e8ff0c2ec8ac::t_554d43996658c3 4-7,11-13,25,31-65,149-244
+sdk-python/src/daytona/v2/_sync/filesystem.py
+  s_f4e8ff0c2ec8ac::t_e212c66d85617a 237-245
+sdk-python/src/daytona/v2/filesystem.py
+  s_f4e8ff0c2ec8ac::t_0360b22ceb8078 621-629,654-656
+sdk-python/src/daytona/v2/image.py
+  s_f4e8ff0c2ec8ac::t_0389741a7f098b 137-141
+sdk-python/src/daytona/v2/sandbox.py
+  s_f4e8ff0c2ec8ac::t_a211303a7df198 3533,3535-3537
+sdk-python/tests/fixtures/bulk-read-part-headers.json
+  s_f4e8ff0c2ec8ac::t_9e7e6b151e4ccf 1-247
+sdk-python/tests/fixtures/image-builder-parity.json
+  s_f4e8ff0c2ec8ac::t_ed4f75ede59e5e 131,133-156,221,223
+sdk-python/tests/test_api_supplied_urls.py
+  s_f4e8ff0c2ec8ac::t_af1247a1b0eaa0 58-71,189-232
+sdk-python/tests/test_bulk_read_response.py
+  s_f4e8ff0c2ec8ac::t_158893a37c0575 1-279
+sdk-python/tests/test_core.py
+  s_f4e8ff0c2ec8ac::t_f1e30228975767 2249,2278,2300,2320,7373
+sdk-python/tests/test_process_exit_action.py
+  s_f4e8ff0c2ec8ac::t_b01b111b982546 26-35,65-66,90,103,131,143,171,191-193,225,238,254,268,281,292,313-318
+sdk-python/tests/test_result_tuples.py
+  s_f4e8ff0c2ec8ac::t_b88d8c898965e4 96-98
+sdk-python/tests/test_server_codes_and_search.py
+  s_f4e8ff0c2ec8ac::t_1d68d453b42209 372
+sdk-python/tests/test_toolbox_surface.py
+  s_f4e8ff0c2ec8ac::t_961630e8cc9607 1250,1324,1332,1516,1691,2368,2621-2623
+sdk-typescript/DEVELOPMENT.md
+  s_f4e8ff0c2ec8ac::t_7bd9a1b8021880 205-206
+sdk-typescript/README.md
+  s_f4e8ff0c2ec8ac::t_f095ef7b334ee4 1470-1477
+sdk-typescript/src/v2/FileSystem.ts
+  s_f4e8ff0c2ec8ac::t_289792c0975f8b 467-474,482-484,490
+sdk-typescript/src/v2/ImageBuilder.ts
+  s_f4e8ff0c2ec8ac::t_94c7991aded176 75-77
+sdk-typescript/src/v2/ProcessExitAction.ts
+  s_f4e8ff0c2ec8ac::t_7694517b649b5b 6-14,16,20,35,44,149-236
+sdk-typescript/src/v2/apiSuppliedUrl.ts
+  s_f4e8ff0c2ec8ac::t_04d43fbb6ab3f9 44-47,52-54
+sdk-typescript/src/v2/filesystemWire.ts
+  s_f4e8ff0c2ec8ac::t_5c36166a559ad1 14,18-30,32,34-44,46-57,59-117,137,142,146-150,156,167-229,232-252,255-256,259-280,282-340
+sdk-typescript/tests/api-supplied-urls.test.ts
+  s_f4e8ff0c2ec8ac::t_b4f59719ec7543 55-68
+sdk-typescript/tests/bulk-read-response.test.ts
+  s_f4e8ff0c2ec8ac::t_b7df8481f97d78 1-199
+sdk-typescript/tests/json-bodies.test.ts
+  s_f4e8ff0c2ec8ac::t_51c7a052acedae 97
+sdk-typescript/tests/processExitAction.test.ts
+  s_f4e8ff0c2ec8ac::t_d69ab0a22bdbe9 6,9-11,25-29,51,72,78,88,105,112,127,154,163,174,184,194,203,213
+sdk-typescript/tests/server-codes-and-search.test.ts
+  s_f4e8ff0c2ec8ac::t_6e2b7c690f1379 229
+sdk-typescript/tests/toolbox-frozen-results.test.ts
+  s_f4e8ff0c2ec8ac::t_8751ddf30a71fc 352
+sdk-typescript/tests/unit.test.ts
+  s_f4e8ff0c2ec8ac::t_f3f90fd555b3fb 4951,4963,4973,4998,8899,14299,14313,14399,14496,14531
+upgrade/scripts/publish-channels.test.mjs
+  s_f4e8ff0c2ec8ac::t_806bb6684a6356 12,64,306-327,769-880,914,918-921,924,930-931,936
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "192fced22d8f4dab063e8cede5368eccd3fa1cd9",
+  "prompts": {},
+  "sessions": {
+    "s_f4e8ff0c2ec8ac": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d680b8a74ffe8r7uC8G86xs6ha",
+        "model": "claude-opus-5-5-fast"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

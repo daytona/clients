@@ -1,0 +1,23 @@
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_7aedd21721c848 943-944
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_7aedd21721c848 654-655
+contract/sandbox-events-protocol.json
+  s_4e3f9dcca99e0b::t_4b0ff812bbeb78 23,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "576e31316b46af4dfdd5b70a35b4d4fab3ef5b30",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

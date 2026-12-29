@@ -1,0 +1,37 @@
+changelog.d/sdk-resources-gib.deprecated.md
+  s_e83ff0ecea15f9::t_fef51e5e326051 7-10
+changelog.d/sdk-resources-mib.added.md
+  s_e83ff0ecea15f9::t_b5dc5ee57e2413 5-6
+sdk-go/README.md
+  s_e83ff0ecea15f9::t_0ff24e35df80e8 81-82
+sdk-python/DEVELOPMENT.md
+  s_e83ff0ecea15f9::t_6b250ac59c3570 418-419
+sdk-python/README.md
+  s_e83ff0ecea15f9::t_19b32425800eb6 1034-1037
+sdk-typescript/README.md
+  s_e83ff0ecea15f9::t_0354a304ad1b8f 858-859
+upgrade/MIGRATION.md
+  s_e83ff0ecea15f9::t_c0654cc58a5ef9 119,132
+upgrade/mapping/mapping.json
+  s_e83ff0ecea15f9::t_f96c8ccde5fa74 3952,3962
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_e83ff0ecea15f9::t_1c6668efe370a7 3952,3962
+upgrade/typescript/src/mapping.json
+  s_e83ff0ecea15f9::t_8f7b70ea392226 3952,3962
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f9bffc8dec84f6fdf9e571a53a6d5df34d96938",
+  "prompts": {},
+  "sessions": {
+    "s_e83ff0ecea15f9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8656710bffeKT3CwBdjsRlzGb",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+cli/internal/api/capacity_retry.go
+  s_798d06786275a8::t_8e713efce06903 1-17,19-32,34-65,71-82,84-88,90,94-99
+  s_798d06786275a8::t_7329d7765de0c6 18,33,66-70
+  s_798d06786275a8::t_d6151838fca34f 83,89,91-93
+cli/internal/api/client.go
+  s_798d06786275a8::t_8e713efce06903 167-168
+cli/internal/api/capacity_retry_transport_test.go
+  s_798d06786275a8::t_1505fb6d102b89 1-86
+cli/internal/api/capacity_retry_test.go
+  s_798d06786275a8::t_3366bdd619b370 127-135
+  s_798d06786275a8::t_813d0535c528e9 22,24,53-55,73-74,76,78-82,95,108,145,149,155,160-162,164-166,171,175-177,187,198-201,203-205,209-213
+  s_798d06786275a8::t_aa333763d1a49e 1-21,23,25-33,37-52,56-72,75,77,83-84,88-94,96-107,109-112,124-126,136-144,146-148,150-154,156-159,163,167-170,172-174,178-186,188-197,202,206-208,214-219
+  s_798d06786275a8::t_d6151838fca34f 85-87,113-123
+  s_798d06786275a8::t_7329d7765de0c6 34-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5bc89a1e13796da160925ec394ad1d9938118ddc",
+  "prompts": {},
+  "sessions": {
+    "s_798d06786275a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae87acffephTAp6sRjks6Nt",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

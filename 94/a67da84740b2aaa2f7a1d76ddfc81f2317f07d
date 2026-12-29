@@ -1,0 +1,25 @@
+AGENTS.md
+  s_4e3f9dcca99e0b::t_13c76d61086648 1405-1413
+sdk-go/sandbox_wait_events_test.go
+  s_4e3f9dcca99e0b::t_1e8968074eab22 3270-3359
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_850ddeb13bf263 1369-1458
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_51f7956fe0da9f 733-798
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "94a67da84740b2aaa2f7a1d76ddfc81f2317f07d",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

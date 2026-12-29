@@ -1,0 +1,23 @@
+changelog.d/821-sandbox-mcp-sdk.added.md
+  s_4e3f9dcca99e0b::t_709e9443ba9afc 3-5
+sdk-typescript/src/v2/SandboxMcp.ts
+  s_4e3f9dcca99e0b::t_d85ea227b6d89b 84-85
+sdk-typescript/tests/sandbox-mcp.test.ts
+  s_4e3f9dcca99e0b::t_72e2ea5ee6090f 182-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ff65a7f6553cf0974cee2fd95f69ff2e7f7afc7a",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

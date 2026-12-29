@@ -1,0 +1,14 @@
+changelog.d/wake-on-request-cli.added.md
+  h_e7759ddd73fa65 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e0293bd89095eb3e46b440437162666b231077e",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

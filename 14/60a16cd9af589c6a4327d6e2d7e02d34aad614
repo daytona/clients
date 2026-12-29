@@ -1,0 +1,22 @@
+sdk-go/README.md
+  h_e7759ddd73fa65 281
+sdk-go/sandbox_mcp.go
+  h_e7759ddd73fa65 51
+sdk-python/README.md
+  h_e7759ddd73fa65 704
+sdk-python/src/daytona/v2/_sync/mcp.py
+  h_e7759ddd73fa65 49
+sdk-python/src/daytona/v2/mcp.py
+  h_e7759ddd73fa65 61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1460a16cd9af589c6a4327d6e2d7e02d34aad614",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

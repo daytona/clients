@@ -1,0 +1,66 @@
+artifacts/sdk-docs/go-sdk/daytona.mdx
+  s_c2fe3bb5380af0::t_a58590a476c132 1253
+sdk-ruby/lib/daytona/common/image.rb
+  s_c2fe3bb5380af0::t_c112d5aba3200d 265-267,299-301
+sdk-ruby/spec/daytona/build_context_links_spec.rb
+  s_c2fe3bb5380af0::t_a58590a476c132 13,103
+  s_c2fe3bb5380af0::t_d7332f293526ba 48,65,83,123
+  s_c2fe3bb5380af0::t_c60b34f1904537 1-12,14-47,49-64,66-82,84-102,104-122,124-224
+sdk-python/tests/test_build_context_links.py
+  s_c2fe3bb5380af0::t_0a143746961474 197
+  s_c2fe3bb5380af0::t_c138bf246fc190 195-196
+  s_c2fe3bb5380af0::t_038ee8ce93be94 1-194,198-255
+sdk-go/pkg/daytona/image.go
+  s_c2fe3bb5380af0::t_c112d5aba3200d 116-118
+sdk-python/src/daytona/common/image.py
+  s_c2fe3bb5380af0::t_c112d5aba3200d 395-397,452-454
+sdk-java/src/main/java/io/daytona/sdk/Image.java
+  s_c2fe3bb5380af0::t_c112d5aba3200d 141-144
+sdk-go/pkg/daytona/dockerignore.go
+  s_c2fe3bb5380af0::t_336ad8c35527f8 214,247-255,270-273,279-306,390-396,399-402,408-420,423,427,432,442,444-456,459,483-490,492
+sdk-typescript/src/Image.ts
+  s_c2fe3bb5380af0::t_c112d5aba3200d 399-401,467-469
+artifacts/sdk-docs/typescript-sdk/image.mdx
+  s_c2fe3bb5380af0::t_a58590a476c132 101-103,222-224
+sdk-go/pkg/daytona/build_context_links_test.go
+  s_c2fe3bb5380af0::t_cfd6602795a3e6 1-285
+artifacts/sdk-docs/ruby-sdk/image.mdx
+  s_c2fe3bb5380af0::t_a58590a476c132 337-339
+sdk-typescript/src/utils/DockerIgnore.ts
+  s_c2fe3bb5380af0::t_99fee711216054 29,480,499-500,503-513,515-524,575-594,606,611,613-626,628,649,659-661,669-680,682,684
+  s_c2fe3bb5380af0::t_f43100464435b8 514
+artifacts/sdk-docs/java-sdk/image.mdx
+  s_c2fe3bb5380af0::t_a58590a476c132 59-62
+sdk-python/src/daytona/_utils/dockerignore.py
+  s_c2fe3bb5380af0::t_57aec287fdc9fa 550
+  s_c2fe3bb5380af0::t_339581c0190c94 437,440,468-487,537-549,552,610,621,623-628,630-636,654,667-670,672-685
+  s_c2fe3bb5380af0::t_3013fed91bf815 551
+artifacts/sdk-docs/python-sdk/common/image.mdx
+  s_c2fe3bb5380af0::t_a58590a476c132 318-320,351-353
+sdk-java/src/test/java/io/daytona/sdk/BuildContextLinksTest.java
+  s_c2fe3bb5380af0::t_377e6ee48e0e01 1-96,98-116,118-300
+  s_c2fe3bb5380af0::t_f26bc0492438a5 97,117
+sdk-ruby/lib/daytona/utils/docker_ignore.rb
+  s_c2fe3bb5380af0::t_fea17532fffab7 220,227-231,236-265,325-327,334-344,346,349,359-361,367,369-379,381,397-400
+sdk-typescript/src/__tests__/BuildContextLinks.test.ts
+  s_c2fe3bb5380af0::t_fbd6442bae0570 1-167,169-306
+  s_c2fe3bb5380af0::t_5a25ced6808981 168
+sdk-java/src/main/java/io/daytona/sdk/DockerIgnore.java
+  s_c2fe3bb5380af0::t_49631162948d32 86,93,333-337,341-371,374,378-385,463-466,469-482,485,488,494-508,513,515-527,531,552-557
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "20ef83e066efb4f4ed255b258812d8100b356080",
+  "prompts": {},
+  "sessions": {
+    "s_c2fe3bb5380af0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5d1f2542ffeOfRjnrnaqiTfaI",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

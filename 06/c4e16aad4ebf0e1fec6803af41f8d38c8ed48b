@@ -1,0 +1,21 @@
+mcp/sandboxtest/process_stream_cursor_test.go
+  s_4e3f9dcca99e0b::t_c7342d402f86c3 34-36
+mcp/sandboxtest/process_stream_retention_test.go
+  s_4e3f9dcca99e0b::t_e8dd5095121c6c 47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "06c4e16aad4ebf0e1fec6803af41f8d38c8ed48b",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

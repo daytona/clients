@@ -1,0 +1,299 @@
+AGENTS.md
+  s_833c1eb8994dda::t_f9d9ee58de7f00 217,219-225,1142-1155
+changelog.d/cli-build-ignore-file-inside-context.fixed.md
+  s_833c1eb8994dda::t_21e2e61ba32f11 1-10
+changelog.d/cli-cp-permission-bits.fixed.md
+  s_833c1eb8994dda::t_67a154b5155672 1-4
+changelog.d/cli-cp-windows-link-targets.fixed.md
+  s_833c1eb8994dda::t_2146495d340796 1-7
+changelog.d/cli-gpu-type.added.md
+  s_833c1eb8994dda::t_b7dc43f4fb2095 1-5
+changelog.d/gpu-type-read.added.md
+  s_833c1eb8994dda::t_3a42f59064aa2d 1-13
+changelog.d/mcp-serve-tool-call-analytics.added.md
+  s_833c1eb8994dda::t_bc2486b29a8196 1-8
+changelog.d/mcp-state-resolved-sandbox.fixed.md
+  s_833c1eb8994dda::t_762f4f72f0c0a6 1-11
+changelog.d/python-build-context-junctions.fixed.md
+  s_833c1eb8994dda::t_43e042f652a50a 1-7
+changelog.d/sdk-resources-gib.deprecated.md
+  s_833c1eb8994dda::t_839032e2c75b31 1-14
+changelog.d/sdk-resources-mib.added.md
+  s_833c1eb8994dda::t_e54fe7247e006c 1-9
+changelog.d/ts-build-context-other-drive.fixed.md
+  s_833c1eb8994dda::t_61b8beb8fad7b2 1-4
+cli/README.md
+  s_833c1eb8994dda::t_86fdd3e5da7c58 260-266,503-509,814-820,969-970,1100-1102
+cli/cmd/completion_test.go
+  s_833c1eb8994dda::t_905206905512e2 197-201
+cli/cmd/image_dockerignore_test.go
+  s_833c1eb8994dda::t_dda728c19401aa 12,14-15,210-320
+cli/cmd/image_multipart.go
+  s_833c1eb8994dda::t_5b7230d24790e2 19,233-237,239,241-244,261-309
+cli/cmd/mcp_serve.go
+  s_833c1eb8994dda::t_e0009ae758417c 32,103-108,138
+cli/cmd/sandbox_create_gpu.go
+  s_833c1eb8994dda::t_bdf81e6c6d9e4e 16-18,27
+cli/cmd/sandbox_create_gpu_test.go
+  s_833c1eb8994dda::t_968c6331fff644 209,255-291
+cli/cmd/sandbox_display.go
+  s_833c1eb8994dda::t_5637eb744005b6 54-56,105-117
+cli/gen/api/types.gen.go
+  s_833c1eb8994dda::t_0777b6933cc484 980-997,4002-4004,4010-4013,4015-4027,6726-6728,6821-6828,7001-7003,7096-7103,10101-10224,10401-10524
+cli/gen/mcp/apiindex/index.json
+  s_833c1eb8994dda::t_d66dcc6caaaa38 122-137,140-163,2621,5415,6971,6973,6975-6987,6989,6991-7006,7504,7506,7508,7510-7531,7534,7536-7538,7622-7638,7746-8487,8489-8582,8584-8627,8629,8631,8633-8634,8637-8643,8645-8650,8653-8655,8657,8659-8660,8662-8704,8707-8741,8745-8754,8760
+cli/go.mod
+  s_833c1eb8994dda::t_4117d1098bf941 16-17,30,41,44,46,48,64
+cli/go.sum
+  s_833c1eb8994dda::t_6bf408fb12a242 2-3,30-31,44-45,58-59,63-64,87-90,115-116,137-138,141-142
+cli/internal/input/request_fields_test.go
+  s_833c1eb8994dda::t_5817b3eeb10f20 193,248-272
+cli/internal/mcp/httpserve/analytics.go
+  s_833c1eb8994dda::t_c5d88eb50ce383 1-127
+cli/internal/mcp/httpserve/analytics_test.go
+  s_833c1eb8994dda::t_46141c5e5002dd 1-188
+cli/internal/mcp/httpserve/config.go
+  s_833c1eb8994dda::t_7e1c2b6848d06a 43-45
+cli/internal/mcp/httpserve/handler.go
+  s_833c1eb8994dda::t_552677224b504f 36,114-117,119,198
+cli/internal/mcp/httpserve/mcp.go
+  s_833c1eb8994dda::t_8fe83b97898a8d 117-119
+cli/internal/mcp/httpserve/sandbox.go
+  s_833c1eb8994dda::t_4463712408214f 230-231,233,342-343
+cli/internal/mcp/httpserve/sandbox_test.go
+  s_833c1eb8994dda::t_0dfaf3735b0c2f 112-117,127,183-205
+cli/internal/mcp/tools/metadata.go
+  s_833c1eb8994dda::t_5327d63f73b818 97-100
+cli/internal/mcp/tools/runtime.go
+  s_833c1eb8994dda::t_39107b61fa37e8 141-143,145-151,154
+cli/internal/mcp/tools/sandbox.go
+  s_833c1eb8994dda::t_e9bfae8a3ca4c1 113-116
+cli/internal/mcp/tools/sandbox_state.go
+  s_833c1eb8994dda::t_c6d965927a07a4 51,74,94
+cli/internal/mcp/tools/sandbox_state_key_test.go
+  s_833c1eb8994dda::t_1c89222cfa7a7d 1-131
+cli/internal/mcp/tools/sandboxes.go
+  s_833c1eb8994dda::t_8e422f5829926b 28,42-45,100
+cli/internal/mcp/tools/sandboxes_gpu_test.go
+  s_833c1eb8994dda::t_40c3fddcb5abf0 42-75
+cli/internal/mcp/tools/working_directory_invalidation_test.go
+  s_833c1eb8994dda::t_843da8d23f5e15 53,59
+cli/internal/toolbox/archive.go
+  s_833c1eb8994dda::t_78d5ecc99f5b19 65-67,73-74,198-204,261,268
+cli/internal/toolbox/archive_extract_windows.go
+  s_833c1eb8994dda::t_f4a782a9bf3289 76-77,108,116-117,139,141,179-192
+cli/internal/toolbox/archive_links_windows_test.go
+  s_833c1eb8994dda::t_9b2f3b145a1fb0 1-145
+cli/internal/toolbox/archive_modes_test.go
+  s_833c1eb8994dda::t_c3febee837ffbb 1-175
+cli/internal/toolbox/archive_open_unix.go
+  s_833c1eb8994dda::t_d75fddd02b08dd 87,116,120
+cli/internal/toolbox/archive_paths.go
+  s_833c1eb8994dda::t_431c7a8b4cb0b6 103-116
+contract/api-openapi.json
+  s_833c1eb8994dda::t_ed82770e8292e5 4059-4067,4072-4081,4084-4101,9288-9298
+docs/adr/0001-sdk-parity.md
+  s_833c1eb8994dda::t_b682eba7cdac8e 152-159
+docs/adr/0006-image-builder-local-context.md
+  s_833c1eb8994dda::t_9c1cd9b8d77ccd 156-173
+examples/python/lifecycle.py
+  s_833c1eb8994dda::t_c5d512a31c2929 21
+examples/python/test_examples.py
+  s_833c1eb8994dda::t_adc11d309d757f 47-48,64-66,441
+examples/typescript/lifecycle/index.ts
+  s_833c1eb8994dda::t_cdd902f3165851 16
+examples/typescript/test-support/fake-sdk.ts
+  s_833c1eb8994dda::t_10ea4c1a6a1ec4 260
+mcp/DEVELOPMENT.md
+  s_833c1eb8994dda::t_72129f72fc2435 8-13
+mcp/sandboxtools/api.go
+  s_833c1eb8994dda::t_82c507dc1ecd8e 89-93,95
+mcp/sandboxtools/cleanup_schedule.go
+  s_833c1eb8994dda::t_a4856712c2fbb1 24-30,35,43,56-57,60-61,88,116,137,144-157
+mcp/sandboxtools/info.go
+  s_833c1eb8994dda::t_ca7ea139ca25dd 20
+mcp/sandboxtools/sandbox_key_test.go
+  s_833c1eb8994dda::t_0b20b978cddcce 1-98
+mcp/sandboxtools/state.go
+  s_833c1eb8994dda::t_0ee40e4fd5bb12 51-64,86-89,91
+sdk-go/DEVELOPMENT.md
+  s_833c1eb8994dda::t_8fe5ddcfa7a67b 63,65-68,82
+sdk-go/README.md
+  s_833c1eb8994dda::t_29852a7e64189e 84-98,105,109,115,598-602,625-630
+sdk-go/create_from_build_test.go
+  s_833c1eb8994dda::t_3ff44b2fe8400c 40,44-47,88-89
+sdk-go/create_mib_test.go
+  s_833c1eb8994dda::t_6422c56cc2d722 1-212
+sdk-go/create_mib_validation_test.go
+  s_833c1eb8994dda::t_8ef9d02d4c5f19 1-66
+sdk-go/create_options.go
+  s_833c1eb8994dda::t_d5d6f242198193 35,59-61
+sdk-go/create_resources.go
+  s_833c1eb8994dda::t_9329c2c2d8fabb 6-9,32,35-39,41,45-48,51,54-55,57,61-62,86,89-96,98,102-105,110-158
+sdk-go/create_submit.go
+  s_833c1eb8994dda::t_7b045f877fda99 20-22
+sdk-go/create_wire.go
+  s_833c1eb8994dda::t_01d34f4c37bc89 21-24
+sdk-go/create_wire_test.go
+  s_833c1eb8994dda::t_75009e809ff94c 22-23,31-32,110
+sdk-go/desktop.go
+  s_833c1eb8994dda::t_e153307a7f8e38 41-42
+sdk-go/gpu_create.go
+  s_833c1eb8994dda::t_c2d43d1c94dbff 12-15,67
+sdk-go/gpu_create_example_test.go
+  s_833c1eb8994dda::t_d1eb248ab41727 42-47
+sdk-go/gpu_create_test.go
+  s_833c1eb8994dda::t_5f0194496e8344 8,11,17-18,21-22,27,30-37,73,175-322,331,391-392,407
+sdk-go/internal/gen/api/models.gen.go
+  s_833c1eb8994dda::t_67131d7c982e38 980-997,4002-4004,4010-4013,4015-4027,6726-6728,6821-6828,7001-7003,7096-7103,10101-10224,10401-10524
+sdk-go/macos_options.go
+  s_833c1eb8994dda::t_748896833e0186 10,14-16,18-21
+sdk-go/sandbox.go
+  s_833c1eb8994dda::t_8610437b7a0c4c 176-177
+sdk-go/sandbox_create_example_test.go
+  s_833c1eb8994dda::t_a055207bfd0ee1 51
+sdk-go/sandbox_info.go
+  s_833c1eb8994dda::t_31ca9dbbc8291b 61-67,134-136,142-150,152,154,156
+sdk-go/sandbox_info_parse.go
+  s_833c1eb8994dda::t_1e550dc80f9197 100-104,160,164,166-167,178
+sdk-go/sandbox_json.go
+  s_833c1eb8994dda::t_b10b6366193316 17,21,59
+sdk-go/sandbox_json_presence_test.go
+  s_833c1eb8994dda::t_881785d290d79d 43
+sdk-go/sandbox_json_test.go
+  s_833c1eb8994dda::t_526b737a0d5a81 59-61,85-112
+sdk-go/sandbox_json_types.go
+  s_833c1eb8994dda::t_a2da6df8abaf76 8,31-39,41,43,45,64-65
+sdk-go/sandbox_mib_test.go
+  s_833c1eb8994dda::t_ac419df7bce701 1-125
+sdk-go/sandbox_wait_read.go
+  s_833c1eb8994dda::t_9cb5b0984c8947 183,212,216,220,224
+sdk-python/DEVELOPMENT.md
+  s_833c1eb8994dda::t_7472c4b0f2b8de 436-445
+sdk-python/README.md
+  s_833c1eb8994dda::t_def4d3e4e7e240 633-635,939,947,998,1064-1074,1076-1077,1172,1174-1175,1177-1180,1209,1346,1367-1374
+sdk-python/gen-contract.sh
+  s_833c1eb8994dda::t_f4c5774ae699fd 92
+sdk-python/gen/open_enum_unions.py
+  s_833c1eb8994dda::t_b551a8af29fbf2 1-124
+sdk-python/pyproject.toml
+  s_833c1eb8994dda::t_b77af0222e75aa 95-96,100
+sdk-python/src/daytona/v2/_dockerignore.py
+  s_833c1eb8994dda::t_2595d38e820b2f 20,176-178,216
+sdk-python/src/daytona/v2/_gen/api/__init__.py
+  s_833c1eb8994dda::t_a7a300c97a4270 106
+sdk-python/src/daytona/v2/_gen/api/models/gpu_type.py
+  s_833c1eb8994dda::t_d339ea387b5a70 1-55
+sdk-python/src/daytona/v2/_gen/api/models/gpu_type_selector.py
+  s_833c1eb8994dda::t_74e6738be65b39 32,34
+sdk-python/src/daytona/v2/_gen/api/models/sandbox.py
+  s_833c1eb8994dda::t_14d52e1a118d80 60,90,322
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_list_item.py
+  s_833c1eb8994dda::t_c38efe729d8b54 60,91,323
+sdk-python/src/daytona/v2/_image_archive.py
+  s_833c1eb8994dda::t_8c02402c75b323 21,55-57
+sdk-python/src/daytona/v2/_image_source.py
+  s_833c1eb8994dda::t_9ba9726b59ca17 14,41-68
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_833c1eb8994dda::t_484af7217f322b 160-161,205,212,215,225,577-578,580-581
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_833c1eb8994dda::t_367b8d8bafb468 821,826,829-838,871-883,929,934,937-946
+sdk-python/src/daytona/v2/daytona.py
+  s_833c1eb8994dda::t_67e81214cd7582 349-350,394,401,404,414,623-624,626-627,693-698,701-706,709-713,1109,2106-2130,2184-2203,2388-2392,2394,2402-2404
+sdk-python/src/daytona/v2/desktop.py
+  s_833c1eb8994dda::t_ade3f4d3ee779d 60-61
+sdk-python/src/daytona/v2/sandbox.py
+  s_833c1eb8994dda::t_bb18796be1f2a9 253-254,257-258,267,500,505,510,515,518-537,597-608,971,974,977,980,1004-1005,2753,2801-2802
+sdk-python/src/daytona/v2/types.py
+  s_833c1eb8994dda::t_7edb3656d03815 8,17,59-68,167-168,172-173,486-494,497,502,504,506,508,510-517,525-526,528,533,535,537-542,678,680,682,684,694,711-726,770,772,774,776,778-781,789
+sdk-python/tests/fixtures/sandbox-handle-json.json
+  s_833c1eb8994dda::t_693419e5de4b87 2,59-60,105,119-120,124-125
+sdk-python/tests/test_argument_checks.py
+  s_833c1eb8994dda::t_6f9260707f4795 324-326
+sdk-python/tests/test_client_lifecycle_contract.py
+  s_833c1eb8994dda::t_1d64f5925a9a28 219-221,246-250,265-271
+sdk-python/tests/test_core.py
+  s_833c1eb8994dda::t_867c0dd1a13390 4986-4989,4995,5007,5019-5021,6558,11429-11432,13553,13557,13559-13560,13614-13618,13620
+sdk-python/tests/test_generated_open_enum_unions.py
+  s_833c1eb8994dda::t_b4c1bc0a206dc3 1-118
+sdk-python/tests/test_gpu_create.py
+  s_833c1eb8994dda::t_1c233a4cd6c0ef 27-28,40-41,66,138-145,153,213-347,397,400
+sdk-python/tests/test_handle_json_fixture.py
+  s_833c1eb8994dda::t_b4371048c14486 60-61,122,134
+sdk-python/tests/test_image_context_junctions.py
+  s_833c1eb8994dda::t_4b85b305c69912 1-232
+sdk-python/tests/test_null_options.py
+  s_833c1eb8994dda::t_b1189d725de3db 111-112,124-125,136-163
+sdk-python/tests/test_resource_mib.py
+  s_833c1eb8994dda::t_11fff4ec5e8934 1-280
+sdk-python/tests/test_resource_mib_reads.py
+  s_833c1eb8994dda::t_5c6bfe7b2c08ef 1-198
+sdk-typescript/DEVELOPMENT.md
+  s_833c1eb8994dda::t_1517f68a3d5605 182-192
+sdk-typescript/README.md
+  s_833c1eb8994dda::t_1d1958f1ae3705 563-564,582,752,758,780,863-867,869-871,901-909,934,1065,1086-1093
+sdk-typescript/src/v2/Daytona.ts
+  s_833c1eb8994dda::t_c62a20da6974cb 297-298,300-301
+sdk-typescript/src/v2/Sandbox.ts
+  s_833c1eb8994dda::t_7dd6da482ea31d 7,68,350-358,360,362,364,409-417,737-738
+sdk-typescript/src/v2/clientCreate.ts
+  s_833c1eb8994dda::t_4dd67e449193e0 56
+sdk-typescript/src/v2/clientCreateRequests.ts
+  s_833c1eb8994dda::t_1aece349a1a89d 12-13,52-53,96,133-135,161,180,184-187,242
+sdk-typescript/src/v2/clientOptionKeys.ts
+  s_833c1eb8994dda::t_7a68c27ee70cb3 49-50
+sdk-typescript/src/v2/contextEntries.ts
+  s_833c1eb8994dda::t_ea9f5e3b08f479 11-27,32-37,60,71-73
+sdk-typescript/src/v2/desktop.ts
+  s_833c1eb8994dda::t_04afa113f68045 37-38
+sdk-typescript/src/v2/gen/api-enums.ts
+  s_833c1eb8994dda::t_d391f967f18aef 16
+sdk-typescript/src/v2/gen/api.ts
+  s_833c1eb8994dda::t_e73f309f173a82 5332-5333,5335,7938-7939
+sdk-typescript/src/v2/resourceSizing.ts
+  s_833c1eb8994dda::t_63dd4af6c6698d 1-60
+sdk-typescript/src/v2/resources.ts
+  s_833c1eb8994dda::t_deb9ceb3150ce8 24-28
+sdk-typescript/src/v2/sandboxMetadata.ts
+  s_833c1eb8994dda::t_4830988d54310e 11,21,73,127-128,170,231-234,242
+sdk-typescript/src/v2/types.ts
+  s_833c1eb8994dda::t_8c1979d5d00eab 182-190,192,194,196,218-223,308-312,327-336,343-351,353,355,357,363-367,369,682,684,705-706,743,891
+sdk-typescript/tests/gpu-create.test.ts
+  s_833c1eb8994dda::t_1d2a98721eb43a 6-8,10,19-20,32-33,37-44,71,127-134,140,199,204-281
+sdk-typescript/tests/handle-json-fixture.test.ts
+  s_833c1eb8994dda::t_86ca2afc2b6c6a 55-56,65,72
+sdk-typescript/tests/image-builder-context-drive.test.ts
+  s_833c1eb8994dda::t_268e19f8a0c56e 1-61
+sdk-typescript/tests/null-options.test.ts
+  s_833c1eb8994dda::t_94673af9520700 86-93,95
+sdk-typescript/tests/resources-mib-reads.test.ts
+  s_833c1eb8994dda::t_c38093acc5f50e 1-101
+sdk-typescript/tests/resources-mib.test.ts
+  s_833c1eb8994dda::t_34626af740a52b 1-270
+sdk-typescript/tests/unit.test.ts
+  s_833c1eb8994dda::t_0961269408becf 915,956,1150,1162,3574
+upgrade/MIGRATION.md
+  s_833c1eb8994dda::t_e430ecddf582cd 117,119,130,132
+upgrade/mapping/mapping.json
+  s_833c1eb8994dda::t_300008c1ce36d0 3892,3903,3952,3962
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_833c1eb8994dda::t_5ffebe388eac18 3892,3903,3952,3962
+upgrade/typescript/src/mapping.json
+  s_833c1eb8994dda::t_2079bf6e29b584 3892,3903,3952,3962
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb6f6dc4a657dc850432f81d1b953a69d28782cb",
+  "prompts": {},
+  "sessions": {
+    "s_833c1eb8994dda": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_da0286099ffeYFSjpIyImYSekL",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

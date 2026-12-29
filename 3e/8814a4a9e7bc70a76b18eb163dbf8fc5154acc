@@ -1,0 +1,72 @@
+sdk-python/tests/test_wait_deadlines.py
+  s_5c7374d24969a0::t_d3ba0c78cfe812 163-164,170,172-173,177
+  s_5c7374d24969a0::t_5b96c0d7327db3 178-179
+sdk-python/tests/test_gpu_create.py
+  s_5c7374d24969a0::t_3ed7ff8d643ac4 61
+  s_5c7374d24969a0::t_b80134101c0d94 126
+sdk-python/src/daytona/v2/daytona.py
+  s_5c7374d24969a0::t_7d74c451e53894 337-341,345-346,392-393
+  s_5c7374d24969a0::t_4059450c9ce7c6 342-344
+  s_1cb2133fbef6d9::t_1b14907e7e7940 535-536,614-615,735-736,829-831
+  s_5c7374d24969a0::t_34c96e888949b9 978-979,981,992,995-996,1008,1010
+  s_5c7374d24969a0::t_10797325e58341 997-1000,1002-1007
+  s_5c7374d24969a0::t_0835bd01ea5d6e 47
+  s_5c7374d24969a0::t_424216faeeb55c 980,1001,1095
+sdk-python/tests/test_capacity_submission.py
+  s_5c7374d24969a0::t_45e040ba05f1ca 131
+  s_5c7374d24969a0::t_76acc2b9fa3363 35-38
+  s_5c7374d24969a0::t_b80134101c0d94 15,18-23,25,104-130,132-153,155-183
+  s_5c7374d24969a0::t_494bd97f329742 9
+  s_5c7374d24969a0::t_696c9339fcb3ba 1-7,10-13,16-17,28-34,39-103
+  s_5c7374d24969a0::t_424216faeeb55c 154
+  s_5c7374d24969a0::t_0835bd01ea5d6e 14,26-27
+  s_5c7374d24969a0::t_14c8dd2f1220c9 8,24,184-234
+sdk-python/src/daytona/v2/sandbox.py
+  s_5c7374d24969a0::t_34c96e888949b9 1621,1624-1630,1632-1635,1718,1721-1732
+  s_5c7374d24969a0::t_c4de579b26dbe9 1595
+  s_5c7374d24969a0::t_0835bd01ea5d6e 48
+  s_5c7374d24969a0::t_7d74c451e53894 1584,1587-1594,1702-1704
+sdk-python/tests/test_start_wait.py
+  s_5c7374d24969a0::t_58b6b5661e3143 15,20,37-39,41-42
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_5c7374d24969a0::t_8a9a7a6c60808d 158-160
+  s_06d70df979b6e4::t_ae5c8711e5c22c 328-330,396-397,474-475,559-560
+  s_06d70df979b6e4::t_22557eb999143a 153-157,161-162,208-209
+sdk-python/tests/test_core.py
+  s_5c7374d24969a0::t_927a2b5695496e 6638-6639,6665,12888,12906,12909
+  s_5c7374d24969a0::t_3ed7ff8d643ac4 4972,4982,6573,6663,6964,7549,7710,7929,13424,13452,13462,13509,13549,13557,13559-13562,14014
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_06d70df979b6e4::t_607c6d28fcac96 508-510,592,595-603
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3e8814a4a9e7bc70a76b18eb163dbf8fc5154acc",
+  "prompts": {},
+  "sessions": {
+    "s_06d70df979b6e4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86aeb198ffeZg7M6KuMa47IPK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_1cb2133fbef6d9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af7a55ffek3SCYb7CAEHL1G",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_5c7374d24969a0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af2b10ffeGZNMTz3zI535JD",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

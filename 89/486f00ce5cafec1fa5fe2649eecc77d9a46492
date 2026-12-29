@@ -1,0 +1,25 @@
+cli/README.md
+  s_f165ae265d3292::t_1b4de518f729ee 828-829,832
+cli/internal/mcp/httpserve/sandbox.go
+  s_f165ae265d3292::t_92a77f9c5b5a71 344
+cli/internal/mcp/httpserve/stepup_test.go
+  s_f165ae265d3292::t_41ac583f7e0a4c 188-203
+changelog.d/mcp-serve-openai-apps-challenge.added.md
+  s_f165ae265d3292::t_58e5aaae9ff4c7 2-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "89486f00ce5cafec1fa5fe2649eecc77d9a46492",
+  "prompts": {},
+  "sessions": {
+    "s_f165ae265d3292": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37aa1b6ffe7m3zHh7yL0raqA",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}

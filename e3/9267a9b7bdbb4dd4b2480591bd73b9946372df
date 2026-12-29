@@ -1,0 +1,16 @@
+cli/cmd/sandbox_ssh_token_test.go
+  h_e7759ddd73fa65 162-202
+cli/internal/toolbox/access_token.go
+  h_e7759ddd73fa65 47-49,156-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e39267a9b7bdbb4dd4b2480591bd73b9946372df",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

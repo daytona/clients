@@ -1,0 +1,33 @@
+cli/pkg/minio/minio.go
+  s_c2fe3bb5380af0::t_b2fb80bff321f2 21,80-81,83-89,91,94-95,97-108,110-112,115-119,121,124-127,129-131,133,137-143,145,147,150-154,157-158,161-162,165-168,171-175,220,235-255,264-267,269,357-360
+  s_c2fe3bb5380af0::t_138a21bdb6a5eb 216,274,310-313
+  s_c2fe3bb5380af0::t_1982e97ece9202 314-315,361
+cli/cmd/common/build.go
+  s_c2fe3bb5380af0::t_69407d2ebf8656 17,58,82,314-318,350
+cli/pkg/minio/minio_test.go
+  s_c2fe3bb5380af0::t_e54aeb61571cbf 809-823
+  s_c2fe3bb5380af0::t_f74b42b305fcd0 547-808
+  s_c2fe3bb5380af0::t_aff205adfa5fab 25-26,278,319,344,365,469,485
+  s_c2fe3bb5380af0::t_2153cc3b0556c4 239,248,397,437,445,525
+cli/pkg/dockerignore/dockerignore.go
+  s_c2fe3bb5380af0::t_024987c3ca3adb 1-205,208-219,221-233,236,247,249-257,259-268,274-376,380-381,383,390-414
+  s_c2fe3bb5380af0::t_923b1d01b19823 206-207,220,234-235,237-246,248,258,269-273,377-379,382,384-389
+cli/pkg/dockerignore/dockerignore_test.go
+  s_c2fe3bb5380af0::t_77aefc8da87c72 1-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "14bf8bc600a619946a34ee74da41367b28357261",
+  "prompts": {},
+  "sessions": {
+    "s_c2fe3bb5380af0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5d1f2542ffeOfRjnrnaqiTfaI",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

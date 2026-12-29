@@ -1,0 +1,16 @@
+sdk-python/src/daytona/v2/_gen/api/models/image.py
+  h_5fc330b445be98 43,68,127-131,185
+sdk-python/src/daytona/v2/_gen/api/models/image_list_item.py
+  h_5fc330b445be98 43,69,128-132,186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "145a22dacabea256657c872274989538ff74526f",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

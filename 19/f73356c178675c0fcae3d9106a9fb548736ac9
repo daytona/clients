@@ -1,0 +1,29 @@
+sdk-java/src/test/java/io/daytona/sdk/ProcessPathIdsTest.java
+  s_c5ce68ac930bf2::t_5d34457a7a6a80 183-184,192-198,200-203,205-218,220-223
+  s_c5ce68ac930bf2::t_054e64caee1677 185-188
+  s_c5ce68ac930bf2::t_d430e83371c0d5 60
+  s_c5ce68ac930bf2::t_9b0d43296ede66 61-69,71,199,204,219
+  s_c5ce68ac930bf2::t_5e8cd9653b7d20 224
+sdk-java/src/test/java/io/daytona/sdk/SandboxNodesTest.java
+  s_c5ce68ac930bf2::t_5d34457a7a6a80 377-404
+sdk-java/src/main/java/io/daytona/sdk/SandboxNodes.java
+  s_c5ce68ac930bf2::t_58d8d05cde4f24 287
+sdk-java/src/main/java/io/daytona/sdk/Process.java
+  s_c5ce68ac930bf2::t_58d8d05cde4f24 230-231,343
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "19f73356c178675c0fcae3d9106a9fb548736ac9",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

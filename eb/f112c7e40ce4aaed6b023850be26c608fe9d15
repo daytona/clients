@@ -1,0 +1,39 @@
+sdk-typescript/tests/gpu-create.test.ts
+  s_dafda186a16a12::t_acbd8b4cbe6dec 54
+sdk-typescript/tests/create-hold.test.ts
+  s_dafda186a16a12::t_acbd8b4cbe6dec 12-14,37,41-42
+sdk-typescript/src/v2/sandboxCapacityRetry.ts
+  s_dafda186a16a12::t_347bd8798b69f6 29-30,37-40
+  s_dafda186a16a12::t_acbd8b4cbe6dec 13,15-16,18,21-25,36,43-46,52,56
+sdk-typescript/tests/start-wait-budget.test.ts
+  s_dafda186a16a12::t_f21e17c34b236e 11,28-29,31,35-36
+sdk-typescript/tests/sandbox-capacity-retry.test.ts
+  s_dafda186a16a12::t_acbd8b4cbe6dec 46
+sdk-typescript/tests/unit.test.ts
+  s_dafda186a16a12::t_aa739375965eca 885,1010,1013,1016,3577,3622,3694,10349,10378,10684-10685,10703-10707
+sdk-typescript/tests/sandbox-capacity-lifecycle.test.ts
+  s_dafda186a16a12::t_347bd8798b69f6 21,45
+  s_dafda186a16a12::t_f21e17c34b236e 6,19-20,23-31,34,38,41-44,46,65,68-71,83,89-90,95-96,103,111-112,114-118,120-122,124-128,132-133,140,144-145,147
+sdk-typescript/tests/sandbox-capacity-budget.test.ts
+  s_dafda186a16a12::t_acbd8b4cbe6dec 103,109,113
+sdk-typescript/tests/malformed-responses.test.ts
+  s_dafda186a16a12::t_acbd8b4cbe6dec 309-311,313
+sdk-typescript/src/v2/clientCreate.ts
+  s_dafda186a16a12::t_acbd8b4cbe6dec 24,31,40,44-48,50-51,53,116,118-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ebf112c7e40ce4aaed6b023850be26c608fe9d15",
+  "prompts": {},
+  "sessions": {
+    "s_dafda186a16a12": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d867f2a65ffevkFIxieOunfIN1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

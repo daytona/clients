@@ -1,0 +1,19 @@
+sdk-go/sandbox_create.go
+  s_267caed76bf2b6::t_48e0c5bbc543c5 21-22,46-48,134-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b88ce8e3774fa5c748ab5ba46e082ddfeae6dba2",
+  "prompts": {},
+  "sessions": {
+    "s_267caed76bf2b6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d867f0405ffeJKrjNc4yHicZCC",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+sdk-python/tests/test_bulk_read_response.py
+  s_7f8a765d2b480e::t_12bfd2d1c02a27 175,189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2b8cb9e79c3aea1b1570a373dcaa6c88ca19635d",
+  "prompts": {},
+  "sessions": {
+    "s_7f8a765d2b480e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6cb2cefbffefF1Vj5ylOnDQJX",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

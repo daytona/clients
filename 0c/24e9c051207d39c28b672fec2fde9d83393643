@@ -1,0 +1,29 @@
+cli/auth/peer_linux.go
+  s_325a470ffe1ec2::t_c6250f23b3ebda 10-11,13,28-36,39,42-62,64,67,73,76,80,93,95-98,101
+cli/auth/peer_linux_test.go
+  s_325a470ffe1ec2::t_fb808f6243fb76 8,11,15,17,76-79,157,160-161,167-172,175-176,178-185,192-201,220-270,273,288-331,334-335,337-339
+cli/auth/callback_test.go
+  s_325a470ffe1ec2::t_54cb5d977fb853 412-416
+  s_325a470ffe1ec2::t_689c129a649a05 514-526,531,596,618
+  s_325a470ffe1ec2::t_aae94286991fb4 417-503
+cli/auth/callback.go
+  s_325a470ffe1ec2::t_191bb33fb8ea91 50-55,69-71,96-98,112,120-121,124,248-257,260-264,266,269-273,275-277,307-358
+cli/auth/peer_other.go
+  s_325a470ffe1ec2::t_debabc4ce10260 8-11,13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0c24e9c051207d39c28b672fec2fde9d83393643",
+  "prompts": {},
+  "sessions": {
+    "s_325a470ffe1ec2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6c885c7affeKL5WaOJUPnwcT8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

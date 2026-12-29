@@ -1,0 +1,33 @@
+cli/internal/auth/loopback.go
+  s_b52a184afe7e20::t_11d05e472e7593 230-235,237
+  s_b52a184afe7e20::t_2d3d1f8d9a2bf0 55-58,62-66,87,147-148,173-180,182,188,200-207,209-211,213-229,236,238-244,250-252,254,306-309,311-319,321-323
+cli/README.md
+  s_b52a184afe7e20::t_d1802bd3f7abbe 100-105
+cli/internal/auth/loopback_conn_other.go
+  s_b52a184afe7e20::t_2d3d1f8d9a2bf0 1-12
+cli/internal/auth/loopback_conn_linux_test.go
+  s_b52a184afe7e20::t_d61a5ee751acf2 1-128,131-134
+  s_b52a184afe7e20::t_8782c22a8107ca 129-130
+changelog.d/cli-browser-login-binding.fixed.md
+  s_b52a184afe7e20::t_d1802bd3f7abbe 5-15
+cli/internal/auth/loopback_test.go
+  s_b52a184afe7e20::t_713c107619f697 298-315
+cli/internal/auth/loopback_conn_linux.go
+  s_b52a184afe7e20::t_2d3d1f8d9a2bf0 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "828ac95ac814ae3d9a0b0f0abff0241a17839479",
+  "prompts": {},
+  "sessions": {
+    "s_b52a184afe7e20": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6cb2daf5ffe7XCLTQxNK210mb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

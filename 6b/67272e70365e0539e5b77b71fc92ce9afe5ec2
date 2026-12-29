@@ -1,0 +1,84 @@
+sdk-python/src/daytona/v2/__init__.py
+  s_1ab2e9467e023a::t_07189699412e5d 351-352,641-642
+sdk-typescript/src/v2/NetworkPolicy.ts
+  s_1ab2e9467e023a::t_8c71aa833618ef 120,126-127
+  s_1ab2e9467e023a::t_969966bc11f7b8 91
+  s_1ab2e9467e023a::t_2a486d7bd44aca 8,12-13,66-90,92-95,128-140
+sdk-python/src/daytona/v2/network_policy.py
+  s_1ab2e9467e023a::t_e2be7d02e1d6a4 13,18,79-109,111-117,161-164,168-178
+  s_1ab2e9467e023a::t_969966bc11f7b8 110
+  s_1ab2e9467e023a::t_e7a250d99b1d95 15-17
+  s_1ab2e9467e023a::t_333361c63a1dca 179-180
+sdk-typescript/README.md
+  s_1ab2e9467e023a::t_657841c797a9b3 462-471
+sdk-go/README.md
+  s_1ab2e9467e023a::t_c4c493090e3673 353-370
+changelog.d/cli-outbound-proxy-flags.added.md
+  s_1ab2e9467e023a::t_b31b99dcdf9c02 1-4
+sdk-python/src/daytona/v2/daytona.py
+  s_1ab2e9467e023a::t_13c49e016c3376 397-399
+sdk-go/network_policy_parse.go
+  s_1ab2e9467e023a::t_4160bcc29008e2 61,85-88,92-107
+  s_1ab2e9467e023a::t_2481a50593dd98 83-84
+  s_1ab2e9467e023a::t_78b0363f9fa088 108-109
+changelog.d/sdk-outbound-proxy.added.md
+  s_1ab2e9467e023a::t_b31b99dcdf9c02 1-10
+sdk-python/src/daytona/v2/_exports.py
+  s_1ab2e9467e023a::t_07189699412e5d 244-245
+sdk-python/tests/test_outbound_proxy.py
+  s_1ab2e9467e023a::t_e7a250d99b1d95 59-62,66-68,95-100,153-156,189-192,195-197,214-218
+  s_1ab2e9467e023a::t_d2760b66e3444f 1-58,63-65,69-94,101-152,157-188,193-194,198-213,219-221,223-231
+  s_1ab2e9467e023a::t_fb80f2bc8be42b 222
+sdk-typescript/tests/outboundProxy.test.ts
+  s_1ab2e9467e023a::t_085790c78eca3b 1-176
+sdk-python/README.md
+  s_1ab2e9467e023a::t_657841c797a9b3 512-521
+cli/cmd/sandbox_settings.go
+  s_1ab2e9467e023a::t_acf543f9b0f946 413,418-420,422-423,430-432,441-445,474
+cli/cmd/sandbox_outbound_proxy_test.go
+  s_1ab2e9467e023a::t_0d1ba889e3b37e 119
+  s_1ab2e9467e023a::t_d84162055eded4 117
+  s_1ab2e9467e023a::t_3be780a95c3801 1-116,118,120-143
+README.md
+  s_1ab2e9467e023a::t_456c142c802e44 97-100
+sdk-go/network_policy.go
+  s_1ab2e9467e023a::t_969966bc11f7b8 123,132-134
+  s_1ab2e9467e023a::t_4160bcc29008e2 6-9,23-45,58-59,91-99,121-122,124-127,135
+  s_1ab2e9467e023a::t_ac0b855901b4a4 128,136
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_1ab2e9467e023a::t_9d721720b65975 215-217
+sdk-python/src/daytona/v2/types.py
+  s_1ab2e9467e023a::t_07189699412e5d 503-516,521-533,542-543
+sdk-typescript/src/v2/types.ts
+  s_1ab2e9467e023a::t_2a486d7bd44aca 319-330,335-336,356-365,371-372
+cli/cmd/sandbox_outbound_proxy.go
+  s_1ab2e9467e023a::t_c0eccbd7078450 1-67
+cli/README.md
+  s_1ab2e9467e023a::t_b31b99dcdf9c02 823-832
+sdk-typescript/src/v2/index.ts
+  s_1ab2e9467e023a::t_2a486d7bd44aca 250-251
+cli/cmd/sandbox_create.go
+  s_1ab2e9467e023a::t_91f5e6b1e50b66 44-45,227-229
+cli/cmd/sandbox_create_helpers.go
+  s_1ab2e9467e023a::t_91f5e6b1e50b66 190-191,198-202
+sdk-go/network_policy_proxy_test.go
+  s_1ab2e9467e023a::t_ebc5227e31fdf2 7,19-25
+  s_1ab2e9467e023a::t_2481a50593dd98 74-83,117,134-139,167-169
+  s_1ab2e9467e023a::t_4ce93563005f4a 1-6,8-18,26-73,84-116,118-133,140-166,170-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6b67272e70365e0539e5b77b71fc92ce9afe5ec2",
+  "prompts": {},
+  "sessions": {
+    "s_1ab2e9467e023a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc440a90cffeA2EdzeI2XkVvSh",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

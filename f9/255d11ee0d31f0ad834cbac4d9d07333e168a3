@@ -1,0 +1,37 @@
+cli/internal/toolbox/archive_hardlink_source_test.go
+  s_faebbd7d8e182e::t_7c3af00316bd43 47
+  s_faebbd7d8e182e::t_99f002094bd857 1-46,48-171
+cli/internal/toolbox/archive_extracted_files.go
+  s_faebbd7d8e182e::t_88e3299f4265fa 1-58
+cli/internal/toolbox/archive_extract_windows.go
+  s_faebbd7d8e182e::t_be529e32249a9b 31,43,103-111,141-142,151-157,163-171,173
+  s_faebbd7d8e182e::t_45158557c1e4eb 25-26
+  s_faebbd7d8e182e::t_54bedc12377ccb 158-162
+  s_faebbd7d8e182e::t_663f1fcb78e020 136-140
+changelog.d/cli-cp-hard-links.fixed.md
+  s_faebbd7d8e182e::t_724d1edafd6c8a 1-5
+cli/internal/toolbox/archive_open_unix.go
+  s_faebbd7d8e182e::t_575e2cb310db97 22,57,115-123,145-151,160-176,178
+cli/internal/toolbox/archive_open_windows.go
+  s_faebbd7d8e182e::t_be529e32249a9b 9,119-122,135-141,146-149,160-193
+  s_faebbd7d8e182e::t_4383180263707d 194
+cli/internal/toolbox/archive_open_unix_helpers.go
+  s_faebbd7d8e182e::t_7b227125d0eecb 193,202
+  s_faebbd7d8e182e::t_575e2cb310db97 9,139-143,162-168,173-176,186-192,194-201,203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f9255d11ee0d31f0ad834cbac4d9d07333e168a3",
+  "prompts": {},
+  "sessions": {
+    "s_faebbd7d8e182e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5d1f48a4ffeMJQ3UVtUgnh7sN",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

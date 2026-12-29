@@ -1,0 +1,94 @@
+upgrade/python/src/daytona_upgrade/optional_arguments.py
+  s_4e32ac63a3d5ac::t_1cec449406d42f 67-71
+upgrade/scripts/check-v2-surface.mjs
+  s_4e32ac63a3d5ac::t_4f1b7485f44144 36-37,40-50,71-77,119
+  s_4e32ac63a3d5ac::t_ac4a3b568e8fba 38-39
+upgrade/scripts/check-v0-surface.test.mjs
+  s_4e32ac63a3d5ac::t_ed2cf78e50dff9 52-61,126-127
+  s_4e32ac63a3d5ac::t_4d90df112949f3 99
+upgrade/python/src/daytona_upgrade/gpu_creates.py
+  s_4e32ac63a3d5ac::t_785534cf8ba060 188,204
+  s_4e32ac63a3d5ac::t_275fb7830096d7 11,95-97,99-101,106
+  s_4e32ac63a3d5ac::t_3122bb262cd99e 1-10,12-15,17-82,84-94,98,102-105,108-133,135-138,140-179,186-187,189-203,205-209
+  s_4e32ac63a3d5ac::t_20ccdb77b0b5fb 16,83,134,139,180-185
+  s_4e32ac63a3d5ac::t_76ace1cc8d4a7c 107
+upgrade/scripts/gen-guide.mjs
+  s_4e32ac63a3d5ac::t_acf7b2d81487b7 193
+  s_4e32ac63a3d5ac::t_ba74105f205376 55,60
+  s_4e32ac63a3d5ac::t_fd801b07c3d8ad 48-54,56-59,62-65
+  s_4e32ac63a3d5ac::t_2bad21cd6353d6 61
+upgrade/typescript/src/mapping.json
+  s_4e32ac63a3d5ac::t_48cd26047ed120 206-245,3927-3952
+  s_4e32ac63a3d5ac::t_737b1c42abfe4d 3953-3954
+upgrade/scripts/check-v0-surface.mjs
+  s_4e32ac63a3d5ac::t_ed2cf78e50dff9 284-312
+upgrade/mapping/mapping.schema.json
+  s_4e32ac63a3d5ac::t_e1e5fe890efe17 19,206-232,474-494,661-717
+upgrade/python/src/daytona_upgrade/models.py
+  s_4e32ac63a3d5ac::t_38ea3b8989fa4a 81-85,98-114,139,158-173,233-235,240,276-288
+  s_4e32ac63a3d5ac::t_0cd7dcf6d7c6ea 289
+upgrade/python/tests/test_gpu_create_suggestions.py
+  s_4e32ac63a3d5ac::t_785534cf8ba060 52-54,101-103,141-143,146,157,165-167,172-175
+  s_4e32ac63a3d5ac::t_aae96d90134ab2 1-51,55-100,104-140,144-145,147-156,158-164,168-171,176-188
+upgrade/typescript/tests/gpu-create-suggestions.test.ts
+  s_4e32ac63a3d5ac::t_1c6b9fc9d66a08 110
+  s_4e32ac63a3d5ac::t_ef0c3fe3272da4 112-113
+  s_4e32ac63a3d5ac::t_051616ff6fe1c2 1-109,111,114-130
+upgrade/python/src/daytona_upgrade/suggestions.py
+  s_4e32ac63a3d5ac::t_c919c27b6c0c8f 13,61,65-77,112-114,116-125,130-136
+  s_4e32ac63a3d5ac::t_275fb7830096d7 62-64
+upgrade/python/src/daytona_upgrade/resolution.py
+  s_4e32ac63a3d5ac::t_430615c7f045dc 87-90
+  s_4e32ac63a3d5ac::t_38ea3b8989fa4a 86
+upgrade/mapping/mapping.json
+  s_4e32ac63a3d5ac::t_cb9eff415762a6 206-245,3927-3952
+  s_4e32ac63a3d5ac::t_e1fd9043f83010 3953-3954
+upgrade/python/src/daytona_upgrade/flow.py
+  s_4e32ac63a3d5ac::t_785534cf8ba060 24
+  s_4e32ac63a3d5ac::t_27fb57ee82d101 57-66,231-233,250-256
+  s_4e32ac63a3d5ac::t_8d9046d4d26392 257
+upgrade/python/src/daytona_upgrade/call_sites.py
+  s_4e32ac63a3d5ac::t_27fb57ee82d101 17,44-45
+upgrade/MIGRATION.md
+  s_4e32ac63a3d5ac::t_ba74105f205376 119
+  s_4e32ac63a3d5ac::t_2bad21cd6353d6 132
+upgrade/scripts/migration-notes.test.mjs
+  s_4e32ac63a3d5ac::t_734119b8488e8a 127-148
+upgrade/typescript/src/mapping.ts
+  s_4e32ac63a3d5ac::t_3bfeb946c4fe0d 7
+  s_4e32ac63a3d5ac::t_dd08822b8acf61 41-45,72-75,78-80,100
+upgrade/typescript/src/gpu-create.ts
+  s_4e32ac63a3d5ac::t_79c815212de88f 1-139
+upgrade/typescript/src/model.ts
+  s_4e32ac63a3d5ac::t_dd08822b8acf61 24-30,50-51
+upgrade/typescript/src/dockerfile-image.ts
+  s_4e32ac63a3d5ac::t_efba940323dd6e 37-42,44-46
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_4e32ac63a3d5ac::t_48cd26047ed120 206-245,3927-3952
+  s_4e32ac63a3d5ac::t_80089a8a8225a7 3953-3954
+upgrade/typescript/src/suggestions.ts
+  s_4e32ac63a3d5ac::t_ef540289cdd13f 22,49-53,200-202,204,208-209,213-214
+changelog.d/upgrade-gpu-create.added.md
+  s_4e32ac63a3d5ac::t_e3aa33fa6acdc7 1-12
+upgrade/scripts/check-v2-surface.test.mjs
+  s_4e32ac63a3d5ac::t_792b7a76fb2617 13,258-272
+  s_4e32ac63a3d5ac::t_08e4e921fc5c0c 273
+upgrade/python/src/daytona_upgrade/dockerfile_images.py
+  s_4e32ac63a3d5ac::t_1cec449406d42f 17,28-37,41,61,64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b64b2efc15096419012da719f95473cd24a488b3",
+  "prompts": {},
+  "sessions": {
+    "s_4e32ac63a3d5ac": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9a354a64ffezriJej3i4ofr6R",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

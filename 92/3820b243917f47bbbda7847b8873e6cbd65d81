@@ -1,0 +1,38 @@
+upgrade/scripts/gen-guide.mjs
+  s_6423f285a2e300::t_eb83b12d197969 82-87
+changelog.d/cli-upgrade-command.added.md
+  s_6423f285a2e300::t_eb83b12d197969 1-5
+cli/README.md
+  s_6423f285a2e300::t_0c27f879b9b726 450,462-474,875-876,898-901,908
+cli/cmd/upgrade_test.go
+  s_6423f285a2e300::t_e2364ef552d1a3 267-268,272-273
+  s_6423f285a2e300::t_e50f0051ab226d 13,45,82,91,93
+  s_6423f285a2e300::t_a1d9068b5425be 204
+  s_6423f285a2e300::t_829ef84ce121d0 1-12,14-44,46-81,83-90,92,94-203,205-266,269-271,274-279
+cli/cmd/upgrade.go
+  s_6423f285a2e300::t_021c8da70679a7 106,145-151,158-160,167
+  s_6423f285a2e300::t_7c3ec5bbb8e4a0 46
+  s_6423f285a2e300::t_207dd6ccea1ec9 1-45,47-105,107-144,152-157,161-166,168-368
+cli/internal/cerr/cerr.go
+  s_6423f285a2e300::t_7c3ec5bbb8e4a0 37
+upgrade/MIGRATION.md
+  s_6423f285a2e300::t_eb83b12d197969 50-55
+cli/cmd/blank_args_test.go
+  s_6423f285a2e300::t_92261cc98c71d1 104,131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "923820b243917f47bbbda7847b8873e6cbd65d81",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

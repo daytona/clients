@@ -1,0 +1,23 @@
+changelog.d/821-mcp-server.added.md
+  s_1fa33aa41b2cca::t_f9dd27dbfc15cb 1-3
+cli/cmd/mcp.go
+  s_1fa33aa41b2cca::t_c792b75bd39ad1 27
+cli/README.md
+  s_1fa33aa41b2cca::t_9f9b317080eb68 704-705
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b0f437d7025389d381aeb39faa5d201bd56bd743",
+  "prompts": {},
+  "sessions": {
+    "s_1fa33aa41b2cca": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "7cd37b74-bf38-4e1e-ac8d-f61a9390225e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}

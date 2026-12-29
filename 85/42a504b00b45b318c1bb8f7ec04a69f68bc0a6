@@ -1,0 +1,38 @@
+cli/cmd/login_only_test.go
+  s_992d527d5736db::t_d32a2d9d9e4b75 211,281-297
+cli/cmd/role_test.go
+  s_992d527d5736db::t_4142fc1136299d 233-255
+cli/README.md
+  s_992d527d5736db::t_9a50bbc24aa86d 435-437,462-465,532-534
+  s_992d527d5736db::t_6a782b6dae6433 438-440
+changelog.d/cli-org-regions.added.md
+  s_992d527d5736db::t_80d047775ad878 7-9
+cli/cmd/role.go
+  s_992d527d5736db::t_6a782b6dae6433 435
+  s_992d527d5736db::t_bf5f88ee046cc8 431-434
+cli/cmd/org_region.go
+  s_992d527d5736db::t_bf5f88ee046cc8 8-9,47,51-75,557,576-584,589-593,598
+cli/cmd/config.go
+  s_992d527d5736db::t_9a50bbc24aa86d 41-42
+cli/cmd/root.go
+  s_992d527d5736db::t_9a50bbc24aa86d 135
+cli/cmd/org_region_test.go
+  s_992d527d5736db::t_3a53cca94e0146 336
+  s_992d527d5736db::t_4142fc1136299d 7,15,225,280-335,337-365
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8542a504b00b45b318c1bb8f7ec04a69f68bc0a6",
+  "prompts": {},
+  "sessions": {
+    "s_992d527d5736db": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd8adaf1ffefGoGjXPxgf712h",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

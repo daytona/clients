@@ -1,0 +1,56 @@
+sdk-python/README.md
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 1037,1041-1042
+upgrade/mapping/mapping.json
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 3892,3903,3952,3962
+sdk-go/README.md
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 77-81
+sdk-python/DEVELOPMENT.md
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 414-419
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_b8db7eafdd8e52::t_db66ce4dbf120e 3892,3903,3952,3962
+sdk-python/src/daytona/v2/sandbox.py
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 252-253,256-257
+  s_b8db7eafdd8e52::t_a86b35687e1e73 1676
+changelog.d/sdk-resources-gib.deprecated.md
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 2,4-6
+sdk-python/tests/test_resource_mib_reads.py
+  s_b8db7eafdd8e52::t_b84b4b1f0fc165 14-15,169-198
+sdk-typescript/src/v2/types.ts
+  s_b8db7eafdd8e52::t_93528a68ac2390 326-327
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 323,325
+sdk-go/create_mib_test.go
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 178,205-206
+sdk-typescript/README.md
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 853,857-858
+sdk-python/src/daytona/v2/types.py
+  s_b8db7eafdd8e52::t_93528a68ac2390 491-492
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 488,490
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_b8db7eafdd8e52::t_a86b35687e1e73 821,826,916,921
+sdk-python/tests/test_null_options.py
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 138-149,152-161
+sdk-typescript/DEVELOPMENT.md
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 177-180
+changelog.d/sdk-resources-mib.added.md
+  s_b8db7eafdd8e52::t_c3e4479e6d3b8e 5-6,9
+upgrade/MIGRATION.md
+  s_b8db7eafdd8e52::t_db66ce4dbf120e 117,119,130,132
+upgrade/typescript/src/mapping.json
+  s_b8db7eafdd8e52::t_db66ce4dbf120e 3892,3903,3952,3962
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d930a082dc76c78151e608ab903cd84f1cd891ed",
+  "prompts": {},
+  "sessions": {
+    "s_b8db7eafdd8e52": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85c7c3c5ffeWcvJGuc8vbW0QI",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

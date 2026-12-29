@@ -1,0 +1,27 @@
+cli/cmd/sandbox_logs.go
+  s_aba633fe655cf3::t_244607e68e4b40 89-91,95
+  s_aba633fe655cf3::t_4dc193a2746510 64-68,72-73,76-78
+changelog.d/809-sandbox-usage-history.breaking.md
+  s_aba633fe655cf3::t_25007a203acee2 3
+cli/cmd/sandbox_logs_more_test.go
+  s_aba633fe655cf3::t_244607e68e4b40 72,74,76-77
+  s_aba633fe655cf3::t_40fda759b3e33e 80-89
+changelog.d/958-sandbox-usage.deprecated.md
+  s_aba633fe655cf3::t_25007a203acee2 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "809511a30eb2b47befab56efdc942beadd9607a6",
+  "prompts": {},
+  "sessions": {
+    "s_aba633fe655cf3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c5589d8ffeePfwZ2Wi3NbWUz",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

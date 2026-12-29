@@ -1,0 +1,54 @@
+sdk-python/tests/test_bulk_read_response.py
+  s_7f8a765d2b480e::t_4fe8b00dfff018 144
+  s_7f8a765d2b480e::t_16cc869a78651f 117,120-139,141-143,145-168
+  s_7f8a765d2b480e::t_b4a917d6695e54 140
+sdk-typescript/README.md
+  s_7f8a765d2b480e::t_0d51a2a1f0b393 1532-1536
+changelog.d/read-many-response-check.fixed.md
+  s_7f8a765d2b480e::t_24ed9506188201 3-8
+sdk-go/fs_read.go
+  s_7f8a765d2b480e::t_0d51a2a1f0b393 60-64
+sdk-python/src/daytona/v2/filesystem.py
+  s_7f8a765d2b480e::t_0d51a2a1f0b393 623-628
+sdk-typescript/src/v2/filesystemWire.ts
+  s_7f8a765d2b480e::t_07e67bbc473867 20-26,35-37,42,46-47,52-53,55,57,59,100-105,107,190-198,201-222,224-275
+sdk-python/src/daytona/v2/_core.py
+  s_7f8a765d2b480e::t_86bc1352a3464f 153-154,2280-2286,2293-2295,2299,2302-2303,2307,2309,2311-2314,2335-2340,2345,3158-3190,3193-3197,3201-3247
+  s_7f8a765d2b480e::t_341ec104d116e6 3198-3200
+sdk-go/fs_bulk_response_test.go
+  s_7f8a765d2b480e::t_b4a917d6695e54 181
+  s_7f8a765d2b480e::t_16cc869a78651f 110,116-131,168-180,182-205
+  s_7f8a765d2b480e::t_9d78e4bb0b37c7 206
+sdk-go/README.md
+  s_7f8a765d2b480e::t_0d51a2a1f0b393 355-359
+sdk-go/fs_models.go
+  s_7f8a765d2b480e::t_24ed9506188201 91
+sdk-typescript/tests/bulk-read-response.test.ts
+  s_7f8a765d2b480e::t_16cc869a78651f 88,90-104,106-127
+  s_7f8a765d2b480e::t_b4a917d6695e54 105
+sdk-typescript/src/v2/FileSystem.ts
+  s_7f8a765d2b480e::t_0d51a2a1f0b393 469-473
+sdk-go/fs_multipart.go
+  s_7f8a765d2b480e::t_e56a1e99fdac8b 18-19,101-102,105-106,113,115,118-119,157-164,168,173,175
+  s_7f8a765d2b480e::t_4fe8b00dfff018 112,116-117,121-122
+sdk-python/README.md
+  s_7f8a765d2b480e::t_0d51a2a1f0b393 1806-1810
+sdk-python/src/daytona/v2/_sync/filesystem.py
+  s_7f8a765d2b480e::t_bcc6253976f178 239-244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3b85862d474fc6562ebd247823743a54ec1bf94f",
+  "prompts": {},
+  "sessions": {
+    "s_7f8a765d2b480e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6cb2cefbffefF1Vj5ylOnDQJX",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

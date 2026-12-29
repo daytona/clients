@@ -1,0 +1,40 @@
+sdk-typescript/runtime-tests/README.md
+  s_a2bd01b3edef05::t_3776af9aa42b49 45
+artifacts/sdk-docs/typescript-sdk/daytona.mdx
+  s_a2bd01b3edef05::t_4265cd563a23fc 524-526
+sdk-typescript/src/utils/Import.ts
+  s_a2bd01b3edef05::t_e7bb708169b2cc 12,40-53,166-175,182
+  s_a2bd01b3edef05::t_80e3751a575e9a 39
+sdk-typescript/src/Daytona.ts
+  s_a2bd01b3edef05::t_44bd869cdec428 88-90,118-127,519-531
+sdk-typescript/src/__tests__/UntracedRequire.layout.test.ts
+  s_a2bd01b3edef05::t_3371a76e13fa75 1-45,47-68,70-121,123-127,133-220
+  s_a2bd01b3edef05::t_5d2b11b90cc0c7 46,69,122,128-132
+sdk-typescript/src/utils/UntracedRequire.ts
+  s_a2bd01b3edef05::t_968654a3ce5c19 64-66,100-110,135
+  s_a2bd01b3edef05::t_9d22e0197f7675 89-99,111-113,116-121,123-124,126,139,141,147,149,153-159
+sdk-typescript/runtime-tests/esbuild-cjs/run.sh
+  s_a2bd01b3edef05::t_81f486d5f3febd 14,17-25
+sdk-typescript/README.md
+  s_a2bd01b3edef05::t_d22efa5ac7ef3f 245,271-283
+  s_a2bd01b3edef05::t_28e3729b08055f 284
+sdk-typescript/src/__tests__/UntracedRequire.test.ts
+  s_a2bd01b3edef05::t_7223a50afaa675 26-37,69-72,90-93,108,119-200
+  s_a2bd01b3edef05::t_c218cbe28eedd3 201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df5d3fb6485eecd56593a64df2ffed85e3f19f47",
+  "prompts": {},
+  "sessions": {
+    "s_a2bd01b3edef05": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d863d4ac7ffepJLDNfrBvL5GDk",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

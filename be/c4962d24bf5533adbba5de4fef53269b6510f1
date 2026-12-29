@@ -1,0 +1,43 @@
+analytics-api-client-python-async/pyproject.toml
+  s_b57125d64fafb3::t_e37d4454aea85f 16
+analytics-api-client-python/pyproject.toml
+  s_b57125d64fafb3::t_fff2798e1d6179 15
+api-client-python-async/pyproject.toml
+  s_b57125d64fafb3::t_b31f043e83d468 17
+api-client-python/pyproject.toml
+  s_b57125d64fafb3::t_5e17e3ffc4b8b7 16
+hack/python-client/openapi-templates/pyproject.mustache
+  s_b57125d64fafb3::t_dab731e6ea1ad5 61,67,90
+poetry.lock
+  s_4e3f9dcca99e0b::t_5e843db5a8919e 1100,1124,1146,1165,1187,1206,1228
+sdk-python/pyproject.toml
+  s_b57125d64fafb3::t_5d56146dd60696 16
+toolbox-api-client-python-async/pyproject.toml
+  s_b57125d64fafb3::t_32e76782e3e5be 17
+toolbox-api-client-python/pyproject.toml
+  s_b57125d64fafb3::t_27aa027643f38b 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bec4962d24bf5533adbba5de4fef53269b6510f1",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_b57125d64fafb3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3853ffe6oHkTASOzg8aMz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

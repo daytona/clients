@@ -1,0 +1,37 @@
+cli/internal/mcp/sandboxtoken/sandboxid.go
+  s_465f5accae048b::t_ac3264226cfbcd 1-77
+cli/cmd/mcp_serve.go
+  s_89ac118fab6ba0::t_0a1205e8902756 71,125-129,133-139,163
+cli/internal/mcp/httpserve/sandbox.go
+  s_89ac118fab6ba0::t_13d1be72bfe3fd 40-43,49-52,56,191-196,227-229,231
+cli/internal/mcp/sandboxtoken/keyset.go
+  s_89ac118fab6ba0::t_2b195909e19526 22-24,27,30,186,192-198,215-218
+cli/internal/mcp/sandboxtoken/verifier.go
+  s_89ac118fab6ba0::t_9c14ad1c922151 20,87-89,125-126,135-137,148,156,173-183,198-200,205-206,209,216,220-223,229,236,239-244
+cli/internal/mcp/sandboxtoken/verifier_test.go
+  s_89ac118fab6ba0::t_f02d21dfafd760 15,24,154-156,330-434
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14ec42e39ccb7fa1f2a78ec97df754ca873bbf3a",
+  "prompts": {},
+  "sessions": {
+    "s_465f5accae048b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_e2c06f6bdffeL34M85LSi3yIL1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_89ac118fab6ba0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbf92e49dffeyPVx02nSfVRnAp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

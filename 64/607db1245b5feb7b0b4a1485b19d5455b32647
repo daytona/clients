@@ -1,0 +1,27 @@
+sdk-go/sandbox_wait_socket_only_test.go
+  s_4e3f9dcca99e0b::t_a8d464d84740d8 604-606
+contract/sandbox-events-protocol.json
+  s_4e3f9dcca99e0b::t_a7685610083b94 89
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_a8d464d84740d8 217-218
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_a8d464d84740d8 473-475
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_a8d464d84740d8 407-410
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "64607db1245b5feb7b0b4a1485b19d5455b32647",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

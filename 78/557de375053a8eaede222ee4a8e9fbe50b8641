@@ -1,0 +1,23 @@
+cli/README.md
+  s_5ab39e8840e948::t_afd994fbd35c60 802-807
+cli/internal/mcp/toolbox/guard.go
+  s_5ab39e8840e948::t_6f2483bdb5a23f 38-42
+cli/internal/mcp/toolbox/proxy_test.go
+  s_5ab39e8840e948::t_440f93da8754fe 97-101,103-108,110,113-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "78557de375053a8eaede222ee4a8e9fbe50b8641",
+  "prompts": {},
+  "sessions": {
+    "s_5ab39e8840e948": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc40e1a6cffewmuFvXPoBHu9w1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

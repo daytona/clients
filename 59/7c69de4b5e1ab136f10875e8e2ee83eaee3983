@@ -1,0 +1,25 @@
+sdk-typescript/tests/pty-attach.test.ts
+  s_b57125d64fafb3::t_74c1a3063a26c4 150-166
+sdk-go/pty_connection.go
+  s_b57125d64fafb3::t_74c1a3063a26c4 223
+sdk-go/pty_replay_test.go
+  s_b57125d64fafb3::t_74c1a3063a26c4 154-183
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_b57125d64fafb3::t_74c1a3063a26c4 363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "597c69de4b5e1ab136f10875e8e2ee83eaee3983",
+  "prompts": {},
+  "sessions": {
+    "s_b57125d64fafb3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3853ffe6oHkTASOzg8aMz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+upgrade/scripts/check-v2-surface.mjs
+  s_85f4942bccc5e9::t_7b0ac954287c46 46,48,99-101,107-108
+upgrade/scripts/check-v2-surface.test.mjs
+  s_85f4942bccc5e9::t_f1bc26d14200b1 8,19,23,50,164-218
+upgrade/scripts/gen-guide.mjs
+  s_85f4942bccc5e9::t_1feb3c21277a83 32-47,119-133
+upgrade/scripts/v2-python-surface.py
+  s_85f4942bccc5e9::t_13b083b5becc48 111-112,135-136,318-411,413-417
+upgrade/scripts/v2-typescript-surface.mjs
+  s_85f4942bccc5e9::t_b4607261b2dae2 67,74,76,78,92-147,150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "01a1d39855dcf5fb83e8056362634037bc6eedf8",
+  "prompts": {},
+  "sessions": {
+    "s_85f4942bccc5e9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4262d9fffeicBz9kxammFmq0",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

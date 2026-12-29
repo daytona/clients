@@ -1,0 +1,14 @@
+sdk-python/src/daytona/v2/process_exit_action.py
+  h_5fc330b445be98 22,70,72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c5fc162add97a235e6c79dad3d07e01d076beaa",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

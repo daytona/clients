@@ -1,0 +1,20 @@
+.github/workflows/contract-deployed.yaml
+  h_e7759ddd73fa65 17
+sdk-go/README.md
+  h_e7759ddd73fa65 300-301
+sdk-python/README.md
+  h_e7759ddd73fa65 662-663
+sdk-typescript/README.md
+  h_e7759ddd73fa65 1308-1309
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3531dd50a73b03d9b255db5a2fadea0e1b7cceb0",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

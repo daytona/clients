@@ -1,0 +1,26 @@
+sdk-typescript/tests/image-builder-context-drive.test.ts
+  s_8ba8f055d97f68::t_a9b4e270f0b598 1-7,9-31,34,39,42,47-53,57-61
+  s_8ba8f055d97f68::t_11ad1d6e10a1e8 46
+  s_8ba8f055d97f68::t_5e48650e2a2ca2 8,32-33,35-38,40-41,43-45,54-56
+sdk-typescript/src/v2/contextEntries.ts
+  s_8ba8f055d97f68::t_6d0d5c28c5f32c 11-20,60,71-73
+  s_8ba8f055d97f68::t_4f98f10ce972ef 21-27,32-37
+changelog.d/ts-build-context-other-drive.fixed.md
+  s_8ba8f055d97f68::t_0e7cf0877fcf09 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "63dfc6e3fd6dacd7b4fe1337e99989d738728f01",
+  "prompts": {},
+  "sessions": {
+    "s_8ba8f055d97f68": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca0ffeF5Qxtl7fYjI2hK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

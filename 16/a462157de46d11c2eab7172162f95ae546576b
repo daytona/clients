@@ -1,0 +1,103 @@
+sdk-python/tests/test_core.py
+  s_babfe80246683f::t_505a13c29aac82 10119-10121,10139-10141,10181-10183
+sdk-typescript/src/v2/Images.ts
+  s_babfe80246683f::t_073af450af3250 16,26,76,249-268
+  s_babfe80246683f::t_efabcc7aabc2fa 269
+sdk-python/tests/test_image_builds.py
+  s_babfe80246683f::t_a3d98c7580afa1 64-70
+  s_babfe80246683f::t_983989222d9087 18
+  s_babfe80246683f::t_2adb2917a8f7e6 212,267
+  s_babfe80246683f::t_bc7c30f573e614 17,171,173
+  s_babfe80246683f::t_a0ade41bea5193 1-16,19-63,71-170,172,174-211,213-266,268-274
+sdk-python/tests/test_iter_pages.py
+  s_babfe80246683f::t_98f67b0b945f67 294
+sdk-typescript/src/v2/index.ts
+  s_babfe80246683f::t_d36f27e7e95ef6 218-222
+sdk-python/src/daytona/v2/_core.py
+  s_babfe80246683f::t_b9b80ff1263cb6 39-42,103-106,2811-2868
+sdk-typescript/tests/image-builds.test.ts
+  s_babfe80246683f::t_e65fb32632e126 43,54,70,78,92,104,119
+  s_babfe80246683f::t_fbcc4e3a2a54ee 1-42,44-53,55-69,71-77,79-91,93-103,105-118,120-141
+sdk-python/src/daytona/v2/_sync/services.py
+  s_babfe80246683f::t_b45882d221fb97 25,240-245,281-290
+  s_babfe80246683f::t_93868bcbe08861 291
+sdk-go/image_build.go
+  s_babfe80246683f::t_83a62f6a67d94f 274-275
+  s_babfe80246683f::t_493c6217fd278d 125-127,158-160,255,264-265
+  s_babfe80246683f::t_2146699050c758 1-124,128-157,161-254,256-263,266-273,276-282
+sdk-python/src/daytona/v2/__init__.py
+  s_babfe80246683f::t_a0306d87e6d3d6 106-109,549-551,553
+sdk-typescript/README.md
+  s_babfe80246683f::t_209c2e435218a5 385-408
+sdk-typescript/src/v2/types.ts
+  s_babfe80246683f::t_1e8c40347c3ec6 14-16,1627-1673
+  s_babfe80246683f::t_948dcc4f7d5332 1674
+changelog.d/image-build-history.added.md
+  s_babfe80246683f::t_39872012c336d4 1-10
+sdk-go/image_parse_test.go
+  s_babfe80246683f::t_32a53a35ae9c70 115-124
+  s_babfe80246683f::t_9755f1ace71153 94,96-97,99
+sdk-go/image_builds_test.go
+  s_babfe80246683f::t_e7aef4ac553de3 1-218,220-278
+  s_babfe80246683f::t_493c6217fd278d 219
+sdk-python/src/daytona/v2/_api_core.py
+  s_babfe80246683f::t_e3ad5aec81f8ca 20,28,47,462
+  s_babfe80246683f::t_d2b228111c2f0a 463-468
+  s_babfe80246683f::t_4554e77915768e 469-470
+sdk-typescript/src/v2/Image.ts
+  s_babfe80246683f::t_925822970ec907 9-16,22,26,29-35,41,73-79,111,117-144
+  s_babfe80246683f::t_f05032ae2029a2 145
+sdk-python/tests/test_forward_compat.py
+  s_babfe80246683f::t_ba37d92a2197fc 102-108
+sdk-python/src/daytona/v2/_exports.py
+  s_babfe80246683f::t_a0306d87e6d3d6 146-148,150
+sdk-typescript/tests/artifact-models.test.ts
+  s_babfe80246683f::t_a0efa9dd6f77b3 53-54
+sdk-go/image.go
+  s_babfe80246683f::t_17decffaf66cef 62-66
+sdk-go/image_parse.go
+  s_babfe80246683f::t_17decffaf66cef 97-102
+sdk-go/README.md
+  s_babfe80246683f::t_2816a2c84ab245 330-353
+sdk-go/images_example_test.go
+  s_babfe80246683f::t_cb4e6c65414859 77-103
+sdk-typescript/src/v2/gen/api-types.ts
+  s_babfe80246683f::t_4ef9240f407aa8 49-50
+sdk-python/src/daytona/v2/services.py
+  s_babfe80246683f::t_9773534bd2ba68 498-506,508,510-520
+  s_babfe80246683f::t_935a69cdde76c7 507,509
+  s_8d987f32eb6984::t_59df2ab12d37d2 29,85
+sdk-python/src/daytona/v2/types.py
+  s_babfe80246683f::t_7eac0ab6219b45 1096-1129
+  s_babfe80246683f::t_5af01523e69dd5 1171-1175
+  s_babfe80246683f::t_a51f9adaff6448 72-84
+  s_8d987f32eb6984::t_eaf135f858fe5a 1095
+sdk-typescript/tests/iter-pages.test.ts
+  s_babfe80246683f::t_a0efa9dd6f77b3 228
+sdk-python/README.md
+  s_babfe80246683f::t_2454cf39db0628 453-475
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "16a462157de46d11c2eab7172162f95ae546576b",
+  "prompts": {},
+  "sessions": {
+    "s_8d987f32eb6984": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeead9e4ffewnhr1jsExkWZ82",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_babfe80246683f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dab3fbfd9ffeohlb27WowToMNc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

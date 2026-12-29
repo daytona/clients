@@ -1,0 +1,24 @@
+cli/internal/mcp/httpserve/analytics.go
+  s_f165ae265d3292::t_03126b5304e364 83-84
+cli/internal/mcp/httpserve/analytics_test.go
+  s_f165ae265d3292::t_9874ea8da73528 139-162
+  s_f165ae265d3292::t_bd4e3e2d71f95e 119
+.github/workflows/mcp-ci.yaml
+  s_f165ae265d3292::t_2223b93a045ee4 96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "38ac63c5f018f33527283753af637de425da45be",
+  "prompts": {},
+  "sessions": {
+    "s_f165ae265d3292": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37aa1b6ffe7m3zHh7yL0raqA",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}

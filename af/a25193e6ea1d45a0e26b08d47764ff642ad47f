@@ -1,0 +1,61 @@
+mcp/sandboxtools/api.go
+  s_2a7c6e8c284cfb::t_403511bf38135b 13,94-98
+mcp/sandboxtools/deadline.go
+  s_2a7c6e8c284cfb::t_6602cb55610c33 38-41,43-47
+mcp/sandboxtools/errors.go
+  s_4e3f9dcca99e0b::t_38a900f50534b2 33-36,89-91,107
+mcp/sandboxtools/list_files.go
+  s_4e3f9dcca99e0b::t_eaf23538b0f14e 72
+mcp/sandboxtools/process_exec.go
+  s_4e3f9dcca99e0b::t_a523346f233923 63,84,101,113
+mcp/sandboxtools/process_exec_deadline_test.go
+  s_2a7c6e8c284cfb::t_057e22dec8260b 345-388
+mcp/sandboxtools/process_kill.go
+  s_4e3f9dcca99e0b::t_7c978e341f85f7 72,91
+mcp/sandboxtools/process_logs.go
+  s_4e3f9dcca99e0b::t_362b6c37b2c6e2 28
+mcp/sandboxtools/process_output_parse_test.go
+  s_4e3f9dcca99e0b::t_08586efcd53393 12,16,33-34,39-40,79-99,109-111,320-353
+mcp/sandboxtools/process_output_read.go
+  s_4e3f9dcca99e0b::t_8a57ad55db361b 142-150
+mcp/sandboxtools/process_wait.go
+  s_4e3f9dcca99e0b::t_75415e221455f6 17-18,20,30,34-37,39-42,54-56,61-64,67,74-76
+mcp/sandboxtools/results.go
+  s_4e3f9dcca99e0b::t_5fcae9a035f761 10,87,91-109
+mcp/sandboxtools/results_test.go
+  s_de78cb4b2dd4c9::t_efd9a746d7fcc4 8,79-120
+mcp/sandboxtools/run.go
+  s_4e3f9dcca99e0b::t_233ebd65d741e9 53-55,81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "afa25193e6ea1d45a0e26b08d47764ff642ad47f",
+  "prompts": {},
+  "sessions": {
+    "s_2a7c6e8c284cfb": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce044faaffew5OWVnh9em9T22",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_de78cb4b2dd4c9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce0408c7ffesgbi0MMNI3qNBf",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+changelog.d/v0-pin-0-238-0-dependencies.changed.md
+  h_e7759ddd73fa65 1-9
+changelog.d/v0-pin-0-238-0-event-socket.fixed.md
+  h_e7759ddd73fa65 1-2
+changelog.d/v0-pin-0-238-0-get-metrics-errors.changed.md
+  h_e7759ddd73fa65 1-6
+changelog.d/v0-pin-0-238-0.changed.md
+  h_e7759ddd73fa65 1
+sdk-typescript/scripts/bundle-v0.mjs
+  h_e7759ddd73fa65 348,350
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "78315aa4e26919275bc2d3319d4ff144680fc74c",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

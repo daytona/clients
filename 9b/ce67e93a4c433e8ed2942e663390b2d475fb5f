@@ -1,0 +1,21 @@
+cli/internal/mcp/httpserve/calls.go
+  s_37872b30bd57ac::t_4e4459c65318f6 121-124
+cli/internal/mcp/httpserve/observability_test.go
+  s_37872b30bd57ac::t_a2e6fd8f21b71e 9,207-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9bce67e93a4c433e8ed2942e663390b2d475fb5f",
+  "prompts": {},
+  "sessions": {
+    "s_37872b30bd57ac": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc97135e3ffe1NYHGKmy4W8fnP",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

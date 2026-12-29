@@ -1,0 +1,32 @@
+cli/README.md
+  s_66021aee934a38::t_c463ccc43ff0bb 965
+  s_66021aee934a38::t_6ac88fe62a46d0 454-457,460-462
+changelog.d/536-confirm-setting.breaking.md
+  s_66021aee934a38::t_7d2a8e58252026 2-3
+cli/cmd/config.go
+  s_66021aee934a38::t_c463ccc43ff0bb 36,38-40
+  s_66021aee934a38::t_ef529c54465197 41
+changelog.d/cli-yes-help.fixed.md
+  s_66021aee934a38::t_7d2a8e58252026 1-6
+cli/cmd/auth_test.go
+  s_66021aee934a38::t_aa1340b06b770d 501-537
+cli/cmd/root.go
+  s_66021aee934a38::t_c463ccc43ff0bb 66
+  s_66021aee934a38::t_ef529c54465197 134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5abbf2a1a0bb516512feda41fef7a900d11455bd",
+  "prompts": {},
+  "sessions": {
+    "s_66021aee934a38": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f4adffeAf7eDrpsYTIS1k",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

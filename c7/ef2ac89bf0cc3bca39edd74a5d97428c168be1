@@ -1,0 +1,36 @@
+sdk-typescript/src/Sandbox.ts
+  s_76845436af574d::t_996ebfd7ebc512 66,691-692,700-701,858-865,870,879-882,885,891,1917,2134,2136,2139,2148,2151
+  s_76845436af574d::t_f9855e3db85de7 1918
+sdk-go/pkg/daytona/sandbox.go
+  s_76845436af574d::t_2bb8e9bce72fb8 2405-2413
+  s_76845436af574d::t_a3084d88aa98e1 2414
+  s_76845436af574d::t_d7bef06df67644 24,716,719,734,737,739-745,1006,1009,1018-1019,1025,1484-1485,1503-1504,1508-1509,2374-2381,2389,2391,2398-2401,2416,2434,2446
+sdk-go/pkg/options/sandbox.go
+  s_76845436af574d::t_ffd98753055e96 13-15
+  s_76845436af574d::t_a24a35c765380d 10-12
+  s_76845436af574d::t_4afdb6116e13c1 16-18
+  s_76845436af574d::t_db62c0617f18d6 1-9,19-20
+sdk-ruby/lib/daytona/sandbox.rb
+  s_76845436af574d::t_1e5d667e26a4d7 738-740,743-745,921-923,926-929,932,934-940,945-946,1418-1419,1424,1487-1488,1491,1514,1517,1519,1596,1605,1630-1634,1648,1650-1651,1655,1811-1812
+  s_76845436af574d::t_1b66d9500bd334 1813
+sdk-python/src/daytona/_async/daytona.py
+  s_76845436af574d::t_102c2a15aabd32 1012-1017
+sdk-python/src/daytona/_sync/daytona.py
+  s_76845436af574d::t_4704f8a227ae40 861-866
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7ef2ac89bf0cc3bca39edd74a5d97428c168be1",
+  "prompts": {},
+  "sessions": {
+    "s_76845436af574d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ses_d80a5ee0cffewMixO5M2OW9xIT",
+        "model": "unknown"
+      },
+      "human_author": null
+    }
+  }
+}
