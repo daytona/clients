@@ -1,0 +1,22 @@
+changelog.d/cli-create-windows.added.md
+  h_5fc330b445be98 5-8
+cli/README.md
+  h_5fc330b445be98 733-734,737-739
+cli/cmd/sandbox_create.go
+  h_5fc330b445be98 316,318
+cli/cmd/sandbox_create_windows_class_test.go
+  h_5fc330b445be98 49
+cli/cmd/sandbox_fork.go
+  h_5fc330b445be98 97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1d58f3328ef1e83347e6b07880d15ebd0a888ed2",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
