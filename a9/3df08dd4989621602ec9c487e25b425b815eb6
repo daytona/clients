@@ -1,0 +1,144 @@
+AGENTS.md
+  s_97d5e889302da1::t_3c5017f5b9f450 239-242,808-809,1170-1179,1948-1950
+sdk-typescript/src/v2/types.ts
+  s_97d5e889302da1::t_6611629d742b61 912-923,941-944,947-948
+sdk-python/src/daytona/v2/_core.py
+  s_97d5e889302da1::t_1828f8fb2ab8f7 281-309,311-316,321,323,335,2657,2671,2674,2951,3044
+  s_97d5e889302da1::t_f0389c289281c8 91
+sdk-typescript/tests/build-context-upload.test.ts
+  s_97d5e889302da1::t_3c5017f5b9f450 197,527
+sdk-typescript/src/v2/gen/api-types.ts
+  s_97d5e889302da1::t_6611629d742b61 56-60,97
+changelog.d/image-region-option.deprecated.md
+  s_97d5e889302da1::t_2a336ac402f35c 1-9
+sdk-python/gen/optional_fields.py
+  s_97d5e889302da1::t_33679475ba81cb 1-58
+sdk-python/src/daytona/v2/types.py
+  s_97d5e889302da1::t_1828f8fb2ab8f7 86-89,1283-1296,1340-1344,1350-1354,1399-1403,1408-1412
+sdk-go/create_from_build.go
+  s_97d5e889302da1::t_3f541405a69a6f 96-97
+sdk-python/README.md
+  s_97d5e889302da1::t_bdced07045542e 64,72,307,311-328,780,1192-1195
+  s_97d5e889302da1::t_639cd33b0af113 714-715,717-718
+  s_97d5e889302da1::t_486a00812a3c15 329
+sdk-typescript/src/v2/contextUpload.ts
+  s_97d5e889302da1::t_6611629d742b61 13,363
+sdk-typescript/src/v2/region.ts
+  s_97d5e889302da1::t_6611629d742b61 22,24,26
+sdk-go/README.md
+  s_97d5e889302da1::t_bdced07045542e 527-535
+sdk-python/src/daytona/v2/_deprecations.py
+  s_97d5e889302da1::t_1828f8fb2ab8f7 1-56
+sdk-go/image_region_test.go
+  s_97d5e889302da1::t_e54a689e97f541 1-48,50-78,80-227
+  s_97d5e889302da1::t_fe362436baaef2 49,79
+sdk-python/src/daytona/v2/_gen/api/models/image_list_item.py
+  s_97d5e889302da1::t_33679475ba81cb 67-68,241-242
+sdk-typescript/src/v2/imageRegion.ts
+  s_97d5e889302da1::t_6611629d742b61 1-42,44-56
+  s_97d5e889302da1::t_be8262be723577 43
+sdk-typescript/tests/artifact-models.test.ts
+  s_97d5e889302da1::t_b26aa4614d22f5 129
+changelog.d/image-builder-region.added.md
+  s_97d5e889302da1::t_2a336ac402f35c 1-10
+sdk-typescript/src/v2/clientCreate.ts
+  s_97d5e889302da1::t_6611629d742b61 184
+sdk-python/src/daytona/v2/_bridge.py
+  s_97d5e889302da1::t_1828f8fb2ab8f7 134-135,138
+  s_97d5e889302da1::t_f0389c289281c8 30
+sdk-go/snapshot_parse.go
+  s_97d5e889302da1::t_b26aa4614d22f5 17
+sdk-go/snapshots_test.go
+  s_97d5e889302da1::t_d3fcb5cde26a8c 73-75
+  s_97d5e889302da1::t_e54a689e97f541 105
+sdk-python/src/daytona/v2/_sync/services.py
+  s_97d5e889302da1::t_639cd33b0af113 103-105,329-331
+  s_97d5e889302da1::t_f0389c289281c8 23,77,96-102,134,149,182,343,366
+sdk-python/tests/test_image_region.py
+  s_97d5e889302da1::t_8b785850409bd1 1-15,17-24,26-31,34-144,147-148,151-152,154,156-157,160-187,189-239,241-300
+  s_97d5e889302da1::t_213fbca67850e2 16,25,32-33,145-146,149-150,153,155,158-159,188,240
+sdk-typescript/src/v2/Images.ts
+  s_97d5e889302da1::t_6611629d742b61 35,62,171,204,223,228,343-345
+  s_97d5e889302da1::t_bdced07045542e 425-427
+sdk-python/src/daytona/v2/_gen/api/models/snapshot_list_item.py
+  s_97d5e889302da1::t_33679475ba81cb 49-50,152-153
+sdk-go/snapshot.go
+  s_97d5e889302da1::t_b26aa4614d22f5 22-28,30-35
+sdk-python/tests/test_build_context_upload.py
+  s_97d5e889302da1::t_3c5017f5b9f450 25,617
+  s_97d5e889302da1::t_639cd33b0af113 250-257
+sdk-python/src/daytona/v2/services.py
+  s_97d5e889302da1::t_bdced07045542e 228-230,471-473
+  s_97d5e889302da1::t_f0389c289281c8 54,67,70,88,90,154-158,202,221-227,263-267,270,279,313,342-346,349,363-366,370,391,414-418,422
+sdk-python/src/daytona/v2/_gen/api/models/snapshot.py
+  s_97d5e889302da1::t_33679475ba81cb 49-50,151-152
+sdk-python/src/daytona/v2/_exports.py
+  s_97d5e889302da1::t_f0389c289281c8 366
+sdk-python/src/daytona/v2/__init__.py
+  s_97d5e889302da1::t_f0389c289281c8 340,789
+sdk-go/image_parse_test.go
+  s_97d5e889302da1::t_d3fcb5cde26a8c 202-204
+  s_97d5e889302da1::t_e54a689e97f541 241
+sdk-typescript/src/v2/index.ts
+  s_97d5e889302da1::t_6611629d742b61 242
+sdk-python/tests/test_core.py
+  s_97d5e889302da1::t_3c5017f5b9f450 14293-14299
+  s_97d5e889302da1::t_bf307c2d352563 35
+sdk-typescript/README.md
+  s_97d5e889302da1::t_bdced07045542e 75,274-290,647,957-959
+sdk-go/image_parse.go
+  s_97d5e889302da1::t_3f541405a69a6f 18-20,22-29,31
+  s_97d5e889302da1::t_b26aa4614d22f5 138
+  s_97d5e889302da1::t_d3fcb5cde26a8c 139
+sdk-typescript/tests/unit.test.ts
+  s_97d5e889302da1::t_3c5017f5b9f450 8876,8881
+sdk-typescript/src/v2/Image.ts
+  s_97d5e889302da1::t_6611629d742b61 6,22,38-39,44-45,53-59,69-75,117,126,181-187,189-195,218-219,268,270,273,306
+sdk-typescript/tests/image-builder-upload.test.ts
+  s_97d5e889302da1::t_3c5017f5b9f450 36
+sdk-go/image_options.go
+  s_97d5e889302da1::t_b26aa4614d22f5 22-29,38-41,43-44,106,110-111,139-162
+  s_97d5e889302da1::t_51c04459704b26 163
+sdk-python/src/daytona/v2/daytona.py
+  s_97d5e889302da1::t_1828f8fb2ab8f7 1053
+  s_97d5e889302da1::t_f0389c289281c8 131
+sdk-go/image.go
+  s_97d5e889302da1::t_b26aa4614d22f5 16-22,51-56
+sdk-typescript/tests/image-region.test.ts
+  s_97d5e889302da1::t_3722f7a1fe373b 1-7,9-74,76-148
+  s_97d5e889302da1::t_be8262be723577 8,75
+changelog.d/image-snapshot-region-fields.deprecated.md
+  s_97d5e889302da1::t_2a336ac402f35c 1-11
+sdk-go/images.go
+  s_97d5e889302da1::t_bdced07045542e 139-140
+sdk-python/src/daytona/v2/_context_upload.py
+  s_97d5e889302da1::t_f0389c289281c8 27
+  s_97d5e889302da1::t_1828f8fb2ab8f7 392
+sdk-typescript/src/v2/imageModel.ts
+  s_97d5e889302da1::t_6611629d742b61 13-19,29-35
+sdk-python/gen-contract.sh
+  s_97d5e889302da1::t_33679475ba81cb 93-95
+sdk-python/pyproject.toml
+  s_97d5e889302da1::t_1828f8fb2ab8f7 95-96
+  s_97d5e889302da1::t_33679475ba81cb 101
+sdk-python/src/daytona/v2/_gen/api/models/image.py
+  s_97d5e889302da1::t_33679475ba81cb 66-67,239-240
+sdk-go/images_build_test.go
+  s_97d5e889302da1::t_78e9b8fc76adc2 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a93df08dd4989621602ec9c487e25b425b815eb6",
+  "prompts": {},
+  "sessions": {
+    "s_97d5e889302da1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d40f4ab53ffeq6645L7iUf5zeM",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
