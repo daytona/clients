@@ -62,6 +62,39 @@ func TestSnapshotListAll_probesSearchOnceOnADeploymentWithoutSearch(t *testing.T
 	require.Len(t, requireJSONStdout(t, stdout)["items"], 2)
 }
 
+func TestSnapshotListAll_regionFetchesCatalogOnceAndSendsRegionIDsOnEveryPage(t *testing.T) {
+	regions := `{"regions":[{"id":"earth","name":"Earth","available":false,"parent_region_ids":[]},{"id":"us","name":"US","available":true,"parent_region_ids":["earth"]}],"default_region_id":null}`
+	stdout, _, err := runCLI(t, []string{"snapshot", "list", "--region", "us", "--all", "--limit", "1"}, []expectedRequest{
+		{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+		{method: http.MethodGet, path: "/snapshots/search", query: "limit=1&region_ids=us", status: 200, response: withSearchTotals(t, withNextCursor(t, snapshotPageFixture("33333333-3333-3333-3333-333333333333"), "p2"))},
+		{method: http.MethodGet, path: "/snapshots/search", query: "cursor=p2&limit=1&region_ids=us", status: 200, response: withSearchTotals(t, withNextCursor(t, snapshotPageFixture("44444444-4444-4444-4444-444444444444"), nil))},
+	})
+	require.NoError(t, err)
+	require.Len(t, requireJSONStdout(t, stdout)["items"], 2)
+}
+
+func TestSnapshotList_regionDoesNotFallBackWhenSearchIsNotServed(t *testing.T) {
+	regions := `{"regions":[{"id":"us","name":"US","available":true,"parent_region_ids":[]}],"default_region_id":null}`
+
+	t.Run("501 SEARCH_NOT_CONFIGURED", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"snapshot", "list", "--region", "us"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+			{method: http.MethodGet, path: "/snapshots/search", query: "limit=100&region_ids=us", status: http.StatusNotImplemented, response: `{"code":"SEARCH_NOT_CONFIGURED","message":"search is not configured","source":"DAYTONA_API"}`},
+		})
+		require.Error(t, err)
+		require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
+	})
+
+	t.Run("404 NOT_FOUND", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"snapshot", "list", "--region", "us"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: regions},
+			{method: http.MethodGet, path: "/snapshots/search", query: "limit=100&region_ids=us", status: http.StatusNotFound, response: `{"code":"NOT_FOUND","message":"not found","source":"DAYTONA_API"}`, skipResponseContract: true},
+		})
+		require.Error(t, err)
+		require.Equal(t, cerr.ExitNotFound, cerr.ExitCode(err))
+	})
+}
+
 func TestImageList_regionFlagKeepsSearchItemsAvailableInTheRegion(t *testing.T) {
 	// Given a deployment with search and two images homed outside region-c,
 	// one of them also available in it. The search route's region_ids

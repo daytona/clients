@@ -48,7 +48,7 @@ func (c *Client) List(ctx context.Context, opts *ListSandboxesOptions) (*Page[*S
 		}
 	}
 	err = read("/sandboxes/search")
-	if !remembered && (errorStatus(err) == 404 || (errorStatus(err) == 501 && errors.Is(err, ErrSearchNotConfigured))) {
+	if !remembered && isSearchNotServed(err) {
 		c.searchFallback.Store(true)
 		err = read("/sandboxes")
 	}

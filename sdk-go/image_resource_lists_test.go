@@ -90,7 +90,16 @@ func TestArtifactLists_whenOptionsAreInvalid(t *testing.T) {
 		})
 	}
 	for _, options := range []ListSnapshotsOptions{
-		{Limit: -1}, {Limit: 201}, {Cursor: "\xff"}, {Name: "\xff"}, {SandboxID: "\xff"},
+		{Limit: -1},
+		{Limit: 201},
+		{Cursor: "\xff"},
+		{Name: "\xff"},
+		{SandboxID: "\xff"},
+		{Regions: []string{}},
+		{Regions: []string{""}},
+		{Regions: []string{"us", ""}},
+		{Regions: []string{"a,b"}},
+		{Regions: []string{"\xff"}},
 	} {
 		t.Run("snapshots", func(t *testing.T) {
 			// Given invalid page or resource filters.
@@ -151,4 +160,136 @@ func TestImagesListAll_whenNextPageFails(t *testing.T) {
 	require.Len(t, failures, 1)
 	require.ErrorIs(t, failures[0], ErrForbidden)
 	require.Len(t, fake.requests(), 2)
+}
+
+func TestSnapshotsList_whenRegionsFilterHitsNonSearchDeployment(t *testing.T) {
+	t.Run("501 SEARCH_NOT_CONFIGURED sets fallback without calling list", func(t *testing.T) {
+		var searches, lists atomic.Int32
+		fake := newFakeServer(t, map[string]http.HandlerFunc{
+			"GET /snapshots/search": func(w http.ResponseWriter, _ *http.Request) {
+				searches.Add(1)
+				writeCodedError(t, w, 501, CodeSearchNotConfigured)
+			},
+			"GET /snapshots": func(w http.ResponseWriter, _ *http.Request) {
+				lists.Add(1)
+				writeJSON(t, w, map[string]any{"snapshots": []any{snapshotFixture("legacy", "ready")}})
+			},
+		})
+		client := newTestClient(t, fake.Server)
+
+		_, err := client.Snapshots().List(t.Context(), &ListSnapshotsOptions{Regions: []string{"us"}})
+		require.ErrorIs(t, err, ErrSearchNotConfigured)
+		require.EqualValues(t, 1, searches.Load())
+		require.EqualValues(t, 0, lists.Load())
+
+		// Subsequent unfiltered List skips probing /snapshots/search because fallback is remembered.
+		page, err := client.Snapshots().List(t.Context(), nil)
+		require.NoError(t, err)
+		require.Equal(t, "legacy", page.Items[0].ID)
+		require.EqualValues(t, 1, searches.Load())
+		require.EqualValues(t, 1, lists.Load())
+	})
+
+	t.Run("404 returns ErrNotFound without calling list", func(t *testing.T) {
+		var searches, lists atomic.Int32
+		fake := newFakeServer(t, map[string]http.HandlerFunc{
+			"GET /snapshots/search": func(w http.ResponseWriter, _ *http.Request) {
+				searches.Add(1)
+				w.WriteHeader(404)
+			},
+			"GET /snapshots": func(w http.ResponseWriter, _ *http.Request) {
+				lists.Add(1)
+				writeJSON(t, w, map[string]any{"snapshots": []any{snapshotFixture("legacy", "ready")}})
+			},
+		})
+		client := newTestClient(t, fake.Server)
+
+		_, err := client.Snapshots().List(t.Context(), &ListSnapshotsOptions{Regions: []string{"us"}})
+		require.ErrorIs(t, err, ErrNotFound)
+		require.EqualValues(t, 1, searches.Load())
+		require.EqualValues(t, 0, lists.Load())
+
+		// Subsequent unfiltered List skips probing /snapshots/search because fallback is remembered.
+		page, err := client.Snapshots().List(t.Context(), nil)
+		require.NoError(t, err)
+		require.Equal(t, "legacy", page.Items[0].ID)
+		require.EqualValues(t, 1, searches.Load())
+		require.EqualValues(t, 1, lists.Load())
+	})
+
+	t.Run("503 SEARCH_UNAVAILABLE does not set fallback", func(t *testing.T) {
+		var searches, lists atomic.Int32
+		fake := newFakeServer(t, map[string]http.HandlerFunc{
+			"GET /snapshots/search": func(w http.ResponseWriter, _ *http.Request) {
+				if searches.Add(1) == 1 {
+					writeCodedError(t, w, 503, CodeSearchUnavailable)
+					return
+				}
+				writeJSON(t, w, map[string]any{"snapshots": []any{snapshotFixture("search", "ready")}})
+			},
+			"GET /snapshots": func(w http.ResponseWriter, _ *http.Request) {
+				lists.Add(1)
+				writeJSON(t, w, map[string]any{"snapshots": []any{snapshotFixture("legacy", "ready")}})
+			},
+		})
+		client := newTestClient(t, fake.Server)
+
+		_, err := client.Snapshots().List(t.Context(), &ListSnapshotsOptions{Regions: []string{"us"}})
+		require.ErrorIs(t, err, ErrSearchUnavailable)
+		require.EqualValues(t, 1, searches.Load())
+		require.EqualValues(t, 0, lists.Load())
+
+		// Subsequent unfiltered List still probes /snapshots/search.
+		page, err := client.Snapshots().List(t.Context(), nil)
+		require.NoError(t, err)
+		require.Equal(t, "search", page.Items[0].ID)
+		require.EqualValues(t, 2, searches.Load())
+		require.EqualValues(t, 0, lists.Load())
+	})
+}
+
+func TestSnapshotsList_whenRegionsFilterIgnoresAndClearsFallback(t *testing.T) {
+	// Given search initially disabled, then enabled on the third search request.
+	var searches, lists atomic.Int32
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /snapshots/search": func(w http.ResponseWriter, _ *http.Request) {
+			if searches.Add(1) <= 2 {
+				writeCodedError(t, w, 501, CodeSearchNotConfigured)
+				return
+			}
+			writeJSON(t, w, map[string]any{"snapshots": []any{snapshotFixture("search", "ready")}})
+		},
+		"GET /snapshots": func(w http.ResponseWriter, _ *http.Request) {
+			lists.Add(1)
+			writeJSON(t, w, map[string]any{"snapshots": []any{snapshotFixture("legacy", "ready")}})
+		},
+	})
+	client := newTestClient(t, fake.Server)
+
+	// Unfiltered List learns snapshotSearchFallback = true.
+	initial, err := client.Snapshots().List(t.Context(), nil)
+	require.NoError(t, err)
+	require.Equal(t, "legacy", initial.Items[0].ID)
+	require.EqualValues(t, 1, searches.Load())
+	require.EqualValues(t, 1, lists.Load())
+
+	// Filtered List still calls /snapshots/search (0 new requests to /snapshots) and returns 501.
+	_, err = client.Snapshots().List(t.Context(), &ListSnapshotsOptions{Regions: []string{"us"}})
+	require.ErrorIs(t, err, ErrSearchNotConfigured)
+	require.EqualValues(t, 2, searches.Load())
+	require.EqualValues(t, 1, lists.Load())
+
+	// Once search recovers, filtered List succeeds and clears snapshotSearchFallback = false.
+	filtered, err := client.Snapshots().List(t.Context(), &ListSnapshotsOptions{Regions: []string{"us"}})
+	require.NoError(t, err)
+	require.Equal(t, "search", filtered.Items[0].ID)
+	require.EqualValues(t, 3, searches.Load())
+	require.EqualValues(t, 1, lists.Load())
+
+	// Next unfiltered List uses /snapshots/search again without hitting /snapshots.
+	unfiltered, err := client.Snapshots().List(t.Context(), nil)
+	require.NoError(t, err)
+	require.Equal(t, "search", unfiltered.Items[0].ID)
+	require.EqualValues(t, 4, searches.Load())
+	require.EqualValues(t, 1, lists.Load())
 }

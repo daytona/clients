@@ -65,6 +65,25 @@ export async function searchOrList<T>(search: () => Promise<T>, list: () => Prom
   return search()
 }
 
+/**
+ * One page from the search route (`search`), with no fallback to the list
+ * route (for filters only the search route accepts). Always calls `search()`,
+ * even when `probe` remembered a deployment without search: a 200 clears the
+ * probe, a `searchNotServed` error (501 `SEARCH_NOT_CONFIGURED` or 404) marks
+ * it and rethrows, and every other error is rethrown without changing `probe`.
+ * @internal
+ */
+export async function searchOnly<T>(search: () => Promise<T>, probe: SearchProbe): Promise<T> {
+  try {
+    const result = await search()
+    probe.notServed = false
+    return result
+  } catch (error) {
+    if (searchNotServed(error)) probe.notServed = true
+    throw error
+  }
+}
+
 function isPage(value: unknown, field: string): boolean {
   return isJsonObject(value) && Array.isArray(value[field])
 }
