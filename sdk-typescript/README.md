@@ -627,8 +627,9 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   never `null`.
 
 Resource models use readonly camelCase fields: for example, images expose
-`sandboxClass`, `layerCount` and `availableIn`; snapshots expose `sandboxClass`
-and `memoryBytes`; volumes expose `sizeGib` and `usedBytes`. Closed SDK
+`sandboxClass`, `layerCount` and `availableIn`; snapshots expose `sandboxClass`,
+`memoryBytes` and `diskBytes` (the measured disk size, `undefined` when not
+reported); volumes expose `sizeGib` and `usedBytes`. Closed SDK
 enums map unrecognized values to `unknown` and preserve the original in a
 `raw…` sibling, such as `sandbox.rawSandboxClass`. An image's `source` is an
 `ImageSource` (exported from `@daytona/sdk/v2`) told apart by `source.type`; a
