@@ -679,8 +679,9 @@ sets the desktop size in pixels. Choose `1280x800` (default), `1600x900` or
 `{"image":"base-macos","desktop":{"resolution":{"width":1920,"height":1080}}}`.
 The size applies to screenshots, recordings and mouse coordinates too.
 To request any size, including `1280x800`, check that `daytona reservation get ID`
-lists `desktop_resolution` under `software_features`. If it doesn't, omit
-`--desktop-resolution` to use the default, or choose another reservation.
+lists `desktop_resolution` under `software_features`. If it doesn't, choose
+another reservation or use the default: omit `--desktop-resolution` and remove
+the `desktop` field from any `--file` input.
 
 `sandbox create-macos` checks its sizes (`--cores` at least 4, `--memory` at
 least 4096, `--disk` at least 81920), `--auto-renew` and `--model` (only with
