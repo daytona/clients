@@ -62,7 +62,9 @@ the list in `cli/internal/mcp/credname`, or when it is marked
 free-form map keys with the same list, so the two cannot disagree.
 An unknown sensitive property is redacted and named in `unclassified.txt`.
 An unknown write, unsupported required header/cookie, or body without an
-`application/json` media type is omitted and named there. Generation succeeds, so a contract refresh can
+`application/json` media type is omitted and named there. A GET that requires
+`Idempotency-Key` needs review: a fresh key cannot identify an earlier request.
+Generation succeeds, so a contract refresh can
 produce a reviewable change; the generated Go test requires the queue to
 be empty. Missing/unsupported schema references close the affected subtree
 and enter the queue. Cycles and excessive depth close the subtree as an
