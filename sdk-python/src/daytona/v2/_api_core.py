@@ -50,10 +50,12 @@ from .types import (
     ImageBuild,
     ImageBuildLimits,
     JsonObject,
+    JsonValue,
     ListResult,
     MacCatalog,
     MacCatalogModel,
     MacCatalogRegion,
+    MacDevelopment,
     MacModel,
     MacPrice,
     MacResources,
@@ -269,6 +271,7 @@ def expect_mac_catalog(value: TransportPayload) -> MacCatalog:
                 id=region.id,
                 default_model=region.default_model,
                 max_reservation_periods=region.max_reservation_periods,
+                included=region.included,
                 models=tuple(
                     MacCatalogModel(
                         model=mac_model_from_wire(entry.model),
@@ -637,6 +640,22 @@ def expect_signed_preview_url_resp(value: TransportPayload) -> SignedPreviewUrl:
         SignedPreviewUrl,
         "signed preview url response",
         SignedPreviewUrl.from_dict,
+    )
+
+
+def mac_development_from_wire(value: JsonValue) -> MacDevelopment | None:
+    if value is None:
+        return None
+    wire = _expect_model_from_dict(
+        value, _gen.api.MacDevelopment, "sandbox mac_development", _gen.api.MacDevelopment.model_validate
+    )
+    return MacDevelopment(
+        pause_limit_seconds=wire.pause_limit_seconds,
+        pause_deadline_at=parse_timestamp(wire.pause_deadline_at),
+        runner_build=wire.runner_build,
+        base_digest=wire.base_digest,
+        boot_step=wire.boot_step,
+        boot_outcome=wire.boot_outcome,
     )
 
 

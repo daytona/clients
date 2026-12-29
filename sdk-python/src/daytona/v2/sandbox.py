@@ -42,6 +42,7 @@ from ._api_core import (
     expect_image,
     expect_sandbox_lifecycle_policy,
     expect_snapshot,
+    mac_development_from_wire,
     sandbox_detail_wire,
 )
 from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES
@@ -149,6 +150,7 @@ from .types import (
     LifecycleAction,
     LifecyclePolicyOptions,
     MacBootMode,
+    MacDevelopment,
     NetworkPolicyInfo,
     NetworkPolicyInput,
     ProcessResult,
@@ -275,6 +277,7 @@ class AsyncSandbox:
             "sandbox_class",
             "raw_sandbox_class",
             "mac_boot_mode",
+            "mac_development",
             "persistent",
             "kvm",
             "desktop",
@@ -635,6 +638,11 @@ class AsyncSandbox:
         return self._info.mac_boot_mode
 
     @property
+    def mac_development(self) -> Optional[MacDevelopment]:
+        """Pause limits and boot details for the current attempt on an included Mac, if reported."""
+        return self._info.mac_development
+
+    @property
     def persistent(self) -> Optional[bool]:
         """Whether writable state survives stop/start and memory survives
         pause/resume; ``None`` until known.
@@ -742,8 +750,8 @@ class AsyncSandbox:
     def reservation_id(self) -> Optional[str]:
         """macOS only: the reservation selected by the current or latest successful claim.
 
-        ``None`` before the first claim, and on search reads (``search()``),
-        which omit it: ``refresh_data()`` reads it.
+        ``None`` for included Macs, before the first claim, and on search
+        reads (``search()``), which omit it: ``refresh_data()`` reads it.
         """
         return self._info.reservation_id
 
@@ -3308,6 +3316,7 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "sandbox_class": ("class", "var_class"),
     "raw_sandbox_class": ("class", "var_class"),
     "mac_boot_mode": ("mac_boot_mode",),
+    "mac_development": ("mac_development",),
     "persistent": ("persistent",),
     "kvm": ("kvm",),
     # Batch-wait items omit it (the contract): a carried one replaces the
@@ -3389,6 +3398,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         sandbox_class=_reported_class(raw_class) if raw_class is not None else None,
         raw_sandbox_class=raw_class,
         mac_boot_mode=_wire_text(data.get("mac_boot_mode")),
+        mac_development=mac_development_from_wire(data.get("mac_development")),
         persistent=persistent if isinstance(persistent, bool) else None,
         kvm=kvm if isinstance(kvm, bool) else None,
         desktop=desktop_settings_from_wire(data.get("desktop")),

@@ -27,6 +27,7 @@ from ..types import (
     InterpreterResult,
     LifecycleAction,
     MacBootMode,
+    MacDevelopment,
     NetworkPolicyInfo,
     NetworkPolicyInput,
     ProcessResult,
@@ -1042,6 +1043,11 @@ class Sandbox:
         return self._impl.mac_boot_mode
 
     @property
+    def mac_development(self) -> Optional[MacDevelopment]:
+        """Pause limits and boot details for the current attempt on an included Mac, if reported."""
+        return self._impl.mac_development
+
+    @property
     def mcp(self) -> SandboxMcpService:
         """Sandbox MCP connections for agent frameworks."""
         return SandboxMcpService(self._bridge.call_sync(lambda: self._impl.mcp), self._bridge)
@@ -1125,8 +1131,8 @@ class Sandbox:
     def reservation_id(self) -> Optional[str]:
         """macOS only: the reservation selected by the current or latest successful claim.
 
-        ``None`` before the first claim, and on search reads (``search()``),
-        which omit it: ``refresh_data()`` reads it.
+        ``None`` for included Macs, before the first claim, and on search
+        reads (``search()``), which omit it: ``refresh_data()`` reads it.
         """
         return self._impl.reservation_id
 

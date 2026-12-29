@@ -244,6 +244,7 @@ ROOT_EXPORTS = [
     "WatchOverflowCallback",
     "WatchExitCallback",
     "MacBootMode",
+    "MacDevelopment",
     "MacCatalog",
     "MacModel",
     "MacReservation",

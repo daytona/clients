@@ -688,6 +688,21 @@ class SandboxSecretsInfo:
     bindings: tuple[SandboxSecretBinding, ...] = ()
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MacDevelopment:
+    """The current macOS development attempt. Unreported build and boot details are ``None``."""
+
+    #: How long a paused sandbox can keep its memory before it stops.
+    pause_limit_seconds: int
+    #: When the paused sandbox will stop and release memory, keeping its disk.
+    pause_deadline_at: Optional[datetime] = None
+    runner_build: Optional[str] = None
+    base_digest: Optional[str] = None
+    #: Last verified boot step and its progress or result, as reported by the API.
+    boot_step: Optional[str] = None
+    boot_outcome: Optional[str] = None
+
+
 @dataclass(frozen=True, kw_only=True)
 class _SandboxInfo:
     """The metadata a sandbox handle is built from (internal)."""
@@ -715,6 +730,7 @@ class _SandboxInfo:
     sandbox_class: Optional[Literal["linux", "macos", "gpu", "unknown"]] = None
     raw_sandbox_class: Optional[str] = None
     mac_boot_mode: Optional[MacBootMode] = None
+    mac_development: Optional[MacDevelopment] = None
     persistent: Optional[bool] = None
     kvm: Optional[bool] = None
     desktop: DesktopSettings | None = None
@@ -1002,6 +1018,9 @@ class MacCatalogRegion:
     models: tuple[MacCatalogModel, ...]
     #: Most periods one request can buy or add. None if the API does not report it.
     max_reservation_periods: Optional[int] = None
+    #: True for Macs included without a reservation. False means select a non-default
+    #: project in this organization. None for rentals or when the API does not report it.
+    included: Optional[bool] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
