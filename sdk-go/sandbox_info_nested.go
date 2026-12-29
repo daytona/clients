@@ -93,8 +93,10 @@ func parseMacDevelopment(raw json.RawMessage) (*MacDevelopment, error) {
 		name   string
 		target *string
 	}{
-		{"runner_build", &attempt.RunnerBuild}, {"base_digest", &attempt.BaseDigest},
-		{"boot_step", &attempt.BootStep}, {"boot_outcome", &attempt.BootOutcome},
+		{"runner_build", &attempt.RunnerBuild},
+		{"base_digest", &attempt.BaseDigest},
+		{"boot_step", &attempt.BootStep},
+		{"boot_outcome", &attempt.BootOutcome},
 	} {
 		*entry.target, err = field[string](object, entry.name, false)
 		if err != nil {
