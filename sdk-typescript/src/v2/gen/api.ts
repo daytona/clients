@@ -72,7 +72,7 @@ export interface paths {
         put?: never;
         /**
          * Create a build-context upload
-         * @description Starts a direct upload of a build-context tar of up to 1 GiB. When the project already holds a verified upload of the same archive in the region, the response is that upload with `state` `ready` and no parts. Otherwise `PUT` each part's bytes to its URL, then call `POST /build-contexts/{id}/complete`.
+         * @description Starts a direct upload of a build-context tar of up to 1 GiB. When the project can reuse a verified upload of the same archive for this build, the response is that upload with `state` `ready` and no parts. Otherwise `PUT` each part's bytes to its URL, then call `POST /build-contexts/{id}/complete`.
          */
         post: operations["create_build_context_upload"];
         delete?: never;
@@ -2316,6 +2316,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reservations/purchase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a Mac reservation purchase
+         * @description Check a purchase from the original project without retrying any charges. Use the original region's API or send X-Daytona-Region. A request still in flight may not be visible yet, so keep the same key if you retry.
+         */
+        get: operations["get_reservation_purchase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reservations/{id}": {
         parameters: {
             query?: never;
@@ -4418,6 +4438,14 @@ export interface components {
             /** @description The URL for reading the build logs. */
             url: string;
         };
+        BuilderSandbox: {
+            /**
+             * @description The region to create the image in. When omitted, the project's default
+             *     region is used, then the organization's, then the platform's default
+             *     region.
+             */
+            region_id?: string | null;
+        };
         ChangeImpact: {
             /**
              * Format: int64
@@ -4603,6 +4631,12 @@ export interface components {
         };
         CreateBuildContextUploadRequest: {
             /**
+             * @description Where the upload and its build are placed. Only `region_id` is
+             *     accepted. The response's `region_id` is the region the upload, its
+             *     completion and its build must use.
+             */
+            builder_sandbox?: components["schemas"]["BuilderSandbox"];
+            /**
              * Format: int64
              * @description The size of the build-context tar in bytes, at most 1 GiB.
              * @example 10240
@@ -4614,9 +4648,8 @@ export interface components {
              */
             dockerfile?: string | null;
             /**
-             * @description The region the image will be built in. When omitted, the project's
-             *     default region is used, then the organization's, then the platform's
-             *     default region. A build can use the upload only in this region.
+             * @deprecated
+             * @description Deprecated: use `builder_sandbox.region_id`.
              */
             region_id?: string | null;
             /**
@@ -4788,6 +4821,11 @@ export interface components {
          */
         CreateImageMultipartRequest: {
             /**
+             * @description Where the image is built, as one JSON object part sent before
+             *     `context`. Only `region_id` is accepted.
+             */
+            builder_sandbox?: components["schemas"]["BuilderSandbox"];
+            /**
              * Format: binary
              * @description The build-context tar, at most 64 MiB. Upload a larger context, up to
              *     1 GiB, with `POST /build-contexts` and build it with `context_upload_id`.
@@ -4814,13 +4852,14 @@ export interface components {
              */
             name?: string | null;
             /**
-             * @description The region to create the image in. When omitted, the project's default
-             *     region is used, then the organization's, then the platform's default
-             *     region.
+             * @deprecated
+             * @description Deprecated: use `builder_sandbox.region_id`.
              */
             region_id?: string | null;
         };
         CreateImageRequest: {
+            /** @description Where the image is built. Only `region_id` is accepted. */
+            builder_sandbox?: components["schemas"]["BuilderSandbox"];
             /**
              * Format: uuid
              * @description A `ready` build-context upload from `POST /build-contexts` to build:
@@ -4865,9 +4904,8 @@ export interface components {
              */
             name?: string | null;
             /**
-             * @description The region to create the image in. When omitted, the project's default
-             *     region is used, then the organization's, then the platform's default
-             *     region.
+             * @deprecated
+             * @description Deprecated: use `builder_sandbox.region_id`.
              */
             region_id?: string | null;
             /**
@@ -4907,9 +4945,16 @@ export interface components {
             cores?: number | null;
             /**
              * Format: int64
-             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400, and the time includes the conversion. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
              */
             create_timeout_seconds?: number | null;
+            /**
+             * @description Choose the macOS desktop resolution. An empty object or no desktop
+             *     setting keeps the default of 1280x800. The size applies to the live
+             *     desktop, screenshots, recordings and mouse coordinates. It survives
+             *     stop and start, including on another Mac, and pause and resume.
+             */
+            desktop?: components["schemas"]["MacDesktop"];
             /**
              * Format: int32
              * @description Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
@@ -4939,8 +4984,9 @@ export interface components {
             identity_tokens?: components["schemas"]["SandboxIdentityToken"][];
             /**
              * @description The name or `img_…` ID of a platform macOS image such as `base-macos`,
-             *     or a macOS image in this project. You can also use a named project
-             *     image from another eligible region when regional sharing is enabled.
+             *     or a macOS image in this project. You can also use a project image
+             *     from another eligible region when regional sharing is enabled; use
+             *     the ID for an anonymous image.
              * @example base-macos
              */
             image: string;
@@ -6636,6 +6682,21 @@ export interface components {
             /** @description One entry per Mac model, in `GET /mac-models` order. */
             models: components["schemas"]["MacCatalogModel"][];
         };
+        MacDesktop: {
+            /** @description Desktop size in pixels. Choose one of: 1280x800, 1600x900, 1920x1080. Omit for 1280x800. */
+            resolution?: {
+                /**
+                 * Format: int32
+                 * @description Height in pixels.
+                 */
+                height: number;
+                /**
+                 * Format: int32
+                 * @description Width in pixels.
+                 */
+                width: number;
+            };
+        };
         /** @description A Mac model. */
         MacModel: {
             /**
@@ -6717,6 +6778,32 @@ export interface components {
              *     ]
              */
             term_prices?: components["schemas"]["MacTermPrice"][] | null;
+        };
+        MacPurchaseOutcome: {
+            /** @description Why the reservation ended, or null while it is live. */
+            end_reason: null | components["schemas"]["MacReservationEndReason"];
+            /**
+             * Format: uuid
+             * @description Reservation ID.
+             */
+            id: string;
+            /** @description Current reservation status. */
+            status: components["schemas"]["MacReservationStatus"];
+        };
+        /** @description The original purchase and the current outcome of each reservation it created. */
+        MacPurchaseReceipt: {
+            /**
+             * Format: int32
+             * @description Number of Macs requested.
+             */
+            requested: number;
+            /** @description Current outcomes, ordered by reservation ID. */
+            reservations: components["schemas"]["MacPurchaseOutcome"][];
+            /**
+             * Format: int32
+             * @description Number of reservation records created, including failed and ended reservations.
+             */
+            reserved: number;
         };
         /** @description A Mac reservation. */
         MacReservation: {
@@ -6859,8 +6946,9 @@ export interface components {
          *     - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.
          *     - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.
          *     - `ca_certificates`: trust your own certificate authorities with `ca_certificates`.
+         *     - `desktop_resolution`: choose the desktop size with `desktop.resolution`.
          */
-        MacReservationFeature: ("network_policy" | "outbound_proxy" | "outbound_proxy_credentials" | "outbound_proxy_identity" | "passthrough_domains" | "identity_tokens" | "identity_fetch" | "ca_certificates") | (string & {});
+        MacReservationFeature: ("network_policy" | "outbound_proxy" | "outbound_proxy_credentials" | "outbound_proxy_identity" | "passthrough_domains" | "identity_tokens" | "identity_fetch" | "ca_certificates" | "desktop_resolution") | (string & {});
         /** @description A Mac reservation with its pagination cursor. */
         MacReservationListItem: components["schemas"]["MacReservation"] & {
             /** @description Opaque token that resumes immediately after this reservation. */
@@ -8817,8 +8905,9 @@ export interface components {
              * @description Desktop settings this sandbox was created with: the create request, or for
              *     a restored or forked sandbox the settings captured from its source. Not
              *     live state: a desktop restart can change them. GET /computeruse/display/info
-             *     reports the live display size. Omitted when the sandbox has no desktop, and
-             *     from batch-wait (`GET /sandboxes/batch-wait`) snapshots.
+             *     reports the live display size. Omitted when the sandbox has no desktop, for
+             *     every macOS sandbox, also one created with `desktop.resolution`, and from
+             *     batch-wait (`GET /sandboxes/batch-wait`) snapshots.
              */
             desktop?: components["schemas"]["DesktopSettings"];
             /**
@@ -11980,7 +12069,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `region_id`, `cpu_arch`, `create_timeout_seconds`, and the file field `context` (a build-context tar). */
+        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `builder_sandbox` (a JSON object; set `builder_sandbox.region_id` to choose a region) before `context`, `cpu_arch`, `create_timeout_seconds`, and the file field `context` (a build-context tar). */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateImageRequest"];
@@ -12041,7 +12130,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
-            /** @description Build contexts are not available in the region or are at capacity, or a named source's image is not in the target region yet; retry. A named source's image was deleted or replaced during the request (`SERVICE_UNAVAILABLE`) */
+            /** @description Build contexts are not available in the region or are at capacity, or a named source's image is not ready in the target region yet; retry. A named source's image was deleted or replaced during the request (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -21315,6 +21404,68 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
         };
     };
+    get_reservation_purchase: {
+        parameters: {
+            query: {
+                /** @description `true` for `POST /reservations/bulk`, `false` for `POST /reservations`. The two routes have separate keys. */
+                bulk: boolean;
+            };
+            header: {
+                /** @description The key sent with the original purchase */
+                "Idempotency-Key": string;
+                /** @description The purchase region when using the shared API URL */
+                "X-Daytona-Region"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The purchase receipt */
+            200: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MacPurchaseReceipt"];
+                };
+            };
+            /** @description The idempotency key or purchase type is missing or invalid (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Reservation purchase not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Payment or a refund for this purchase is not confirmed (`CONFLICT`) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     get_reservation: {
         parameters: {
             query?: never;
@@ -21999,7 +22150,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The Mac of the named reservation isn't starting sandboxes at the moment, and another Mac of the organization can take this create without the reservation (`RESERVATION_UNAVAILABLE`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`). */
+            /** @description The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The Mac of the named reservation isn't starting sandboxes at the moment, and another Mac of the organization can take this create without the reservation (`RESERVATION_UNAVAILABLE`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, desktop resolution, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];

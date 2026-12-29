@@ -45,6 +45,7 @@ from daytona.v2._gen.api.models.build_log_source_changed import BuildLogSourceCh
 from daytona.v2._gen.api.models.build_log_state import BuildLogState as BuildLogState
 from daytona.v2._gen.api.models.build_log_unavailable import BuildLogUnavailable as BuildLogUnavailable
 from daytona.v2._gen.api.models.build_logs_url import BuildLogsUrl as BuildLogsUrl
+from daytona.v2._gen.api.models.builder_sandbox import BuilderSandbox as BuilderSandbox
 from daytona.v2._gen.api.models.change_impact import ChangeImpact as ChangeImpact
 from daytona.v2._gen.api.models.charge import Charge as Charge
 from daytona.v2._gen.api.models.charge_page import ChargePage as ChargePage
@@ -159,9 +160,13 @@ from daytona.v2._gen.api.models.lookup_invitation_request import LookupInvitatio
 from daytona.v2._gen.api.models.mac_catalog import MacCatalog as MacCatalog
 from daytona.v2._gen.api.models.mac_catalog_model import MacCatalogModel as MacCatalogModel
 from daytona.v2._gen.api.models.mac_catalog_region import MacCatalogRegion as MacCatalogRegion
+from daytona.v2._gen.api.models.mac_desktop import MacDesktop as MacDesktop
+from daytona.v2._gen.api.models.mac_desktop_resolution import MacDesktopResolution as MacDesktopResolution
 from daytona.v2._gen.api.models.mac_model import MacModel as MacModel
 from daytona.v2._gen.api.models.mac_model_list import MacModelList as MacModelList
 from daytona.v2._gen.api.models.mac_price import MacPrice as MacPrice
+from daytona.v2._gen.api.models.mac_purchase_outcome import MacPurchaseOutcome as MacPurchaseOutcome
+from daytona.v2._gen.api.models.mac_purchase_receipt import MacPurchaseReceipt as MacPurchaseReceipt
 from daytona.v2._gen.api.models.mac_reservation import MacReservation as MacReservation
 from daytona.v2._gen.api.models.mac_reservation_batch import MacReservationBatch as MacReservationBatch
 from daytona.v2._gen.api.models.mac_reservation_end_reason import MacReservationEndReason as MacReservationEndReason

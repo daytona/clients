@@ -1796,6 +1796,19 @@
         ],
         "type": "object"
       },
+      "BuilderSandbox": {
+        "additionalProperties": false,
+        "properties": {
+          "region_id": {
+            "description": "The region to create the image in. When omitted, the project's default\nregion is used, then the organization's, then the platform's default\nregion.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ChangeImpact": {
         "properties": {
           "revoked_api_keys": {
@@ -2226,6 +2239,10 @@
       "CreateBuildContextUploadRequest": {
         "additionalProperties": false,
         "properties": {
+          "builder_sandbox": {
+            "$ref": "#/components/schemas/BuilderSandbox",
+            "description": "Where the upload and its build are placed. Only `region_id` is\naccepted. The response's `region_id` is the region the upload, its\ncompletion and its build must use."
+          },
           "bytes": {
             "description": "The size of the build-context tar in bytes, at most 1 GiB.",
             "example": 10240,
@@ -2243,7 +2260,8 @@
             ]
           },
           "region_id": {
-            "description": "The region the image will be built in. When omitted, the project's\ndefault region is used, then the organization's, then the platform's\ndefault region. A build can use the upload only in this region.",
+            "deprecated": true,
+            "description": "Deprecated: use `builder_sandbox.region_id`.",
             "type": [
               "string",
               "null"
@@ -2529,6 +2547,10 @@
       "CreateImageMultipartRequest": {
         "description": "The `multipart/form-data` variant of `POST /images`: a Dockerfile build\nwith an uploaded build context.",
         "properties": {
+          "builder_sandbox": {
+            "$ref": "#/components/schemas/BuilderSandbox",
+            "description": "Where the image is built, as one JSON object part sent before\n`context`. Only `region_id` is accepted."
+          },
           "context": {
             "description": "The build-context tar, at most 64 MiB. Upload a larger context, up to\n1 GiB, with `POST /build-contexts` and build it with `context_upload_id`.",
             "format": "binary",
@@ -2573,7 +2595,8 @@
             ]
           },
           "region_id": {
-            "description": "The region to create the image in. When omitted, the project's default\nregion is used, then the organization's, then the platform's default\nregion.",
+            "deprecated": true,
+            "description": "Deprecated: use `builder_sandbox.region_id`.",
             "type": [
               "string",
               "null"
@@ -2588,6 +2611,10 @@
       "CreateImageRequest": {
         "additionalProperties": false,
         "properties": {
+          "builder_sandbox": {
+            "$ref": "#/components/schemas/BuilderSandbox",
+            "description": "Where the image is built. Only `region_id` is accepted."
+          },
           "context_upload_id": {
             "description": "A `ready` build-context upload from `POST /build-contexts` to build:\nthe Dockerfile at the upload's `dockerfile` path, with the uploaded\narchive as its context. The image must be created in the upload's\nregion. Mutually exclusive with `source` and `dockerfile`.",
             "format": "uuid",
@@ -2638,7 +2665,8 @@
             ]
           },
           "region_id": {
-            "description": "The region to create the image in. When omitted, the project's default\nregion is used, then the organization's, then the platform's default\nregion.",
+            "deprecated": true,
+            "description": "Deprecated: use `builder_sandbox.region_id`.",
             "type": [
               "string",
               "null"
@@ -2711,12 +2739,16 @@
             ]
           },
           "create_timeout_seconds": {
-            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.",
+            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400, and the time includes the conversion. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.",
             "format": "int64",
             "type": [
               "integer",
               "null"
             ]
+          },
+          "desktop": {
+            "$ref": "#/components/schemas/MacDesktop",
+            "description": "Choose the macOS desktop resolution. An empty object or no desktop\nsetting keeps the default of 1280x800. The size applies to the live\ndesktop, screenshots, recordings and mouse coordinates. It survives\nstop and start, including on another Mac, and pause and resume."
           },
           "disk_mib": {
             "description": "Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).",
@@ -2764,7 +2796,7 @@
             "type": "array"
           },
           "image": {
-            "description": "The name or `img_\u2026` ID of a platform macOS image such as `base-macos`,\nor a macOS image in this project. You can also use a named project\nimage from another eligible region when regional sharing is enabled.",
+            "description": "The name or `img_\u2026` ID of a platform macOS image such as `base-macos`,\nor a macOS image in this project. You can also use a project image\nfrom another eligible region when regional sharing is enabled; use\nthe ID for an anonymous image.",
             "example": "base-macos",
             "type": "string"
           },
@@ -6048,6 +6080,35 @@
         ],
         "type": "object"
       },
+      "MacDesktop": {
+        "additionalProperties": false,
+        "properties": {
+          "resolution": {
+            "additionalProperties": false,
+            "description": "Desktop size in pixels. Choose one of: 1280x800, 1600x900, 1920x1080. Omit for 1280x800.",
+            "properties": {
+              "height": {
+                "description": "Height in pixels.",
+                "format": "int32",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "width": {
+                "description": "Width in pixels.",
+                "format": "int32",
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "MacModel": {
         "description": "A Mac model.",
         "properties": {
@@ -6178,6 +6239,64 @@
           "period_cents",
           "currency",
           "period_seconds"
+        ],
+        "type": "object"
+      },
+      "MacPurchaseOutcome": {
+        "properties": {
+          "end_reason": {
+            "description": "Why the reservation ended, or null while it is live.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MacReservationEndReason"
+              }
+            ]
+          },
+          "id": {
+            "description": "Reservation ID.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MacReservationStatus",
+            "description": "Current reservation status."
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "end_reason"
+        ],
+        "type": "object"
+      },
+      "MacPurchaseReceipt": {
+        "description": "The original purchase and the current outcome of each reservation it created.",
+        "properties": {
+          "requested": {
+            "description": "Number of Macs requested.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reservations": {
+            "description": "Current outcomes, ordered by reservation ID.",
+            "items": {
+              "$ref": "#/components/schemas/MacPurchaseOutcome"
+            },
+            "type": "array"
+          },
+          "reserved": {
+            "description": "Number of reservation records created, including failed and ended reservations.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requested",
+          "reserved",
+          "reservations"
         ],
         "type": "object"
       },
@@ -6408,7 +6527,7 @@
         "x-daytona-open-enum": true
       },
       "MacReservationFeature": {
-        "description": "A create option that needs support from the Mac.\n\n- `network_policy`: limit the sandbox's outbound network access with `network_policy`.\n- `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`.\n- `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`.\n- `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`.\n- `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them.\n- `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.\n- `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.\n- `ca_certificates`: trust your own certificate authorities with `ca_certificates`.",
+        "description": "A create option that needs support from the Mac.\n\n- `network_policy`: limit the sandbox's outbound network access with `network_policy`.\n- `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`.\n- `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`.\n- `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`.\n- `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them.\n- `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.\n- `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.\n- `ca_certificates`: trust your own certificate authorities with `ca_certificates`.\n- `desktop_resolution`: choose the desktop size with `desktop.resolution`.",
         "enum": [
           "network_policy",
           "outbound_proxy",
@@ -6417,7 +6536,8 @@
           "passthrough_domains",
           "identity_tokens",
           "identity_fetch",
-          "ca_certificates"
+          "ca_certificates",
+          "desktop_resolution"
         ],
         "type": "string",
         "x-daytona-open-enum": true
@@ -10313,7 +10433,7 @@
           },
           "desktop": {
             "$ref": "#/components/schemas/DesktopSettings",
-            "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, and\nfrom batch-wait (`GET /sandboxes/batch-wait`) snapshots."
+            "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, for\nevery macOS sandbox, also one created with `desktop.resolution`, and from\nbatch-wait (`GET /sandboxes/batch-wait`) snapshots."
           },
           "disk_max_mib": {
             "description": "Maximum writable disk size in MiB.",
@@ -14857,7 +14977,7 @@
     }
   },
   "info": {
-    "description": "Authentication uses Bearer tokens; each operation's security declaration names the accepted schemes, and public operations declare an empty security array. Errors use the `ErrorBody` envelope, and every response includes `x-daytona-trace-id` so support can locate the request. Lists use `limit` and an opaque `cursor`, and return `next_cursor` when another page exists. Some deployments serve API areas at different base URLs; a request sent to a base URL that does not serve it returns 501 (`WORKLOAD_PLANE_ELSEWHERE` or `MANAGEMENT_PLANE_ELSEWHERE`). Sandbox create requests may select a region with the `x-daytona-region` request header; searches filter by region with the `region_ids` query parameter. Adding an enum value is not a breaking change; clients must accept values they don't recognize.",
+    "description": "Authentication uses Bearer tokens; each operation's security declaration names the accepted schemes, and public operations declare an empty security array. Errors use the `ErrorBody` envelope, and every response includes `x-daytona-trace-id` so support can locate the request. Lists use `limit` and an opaque `cursor`, and return `next_cursor` when another page exists. Some deployments serve API areas at different base URLs; a request sent to a base URL that does not serve it returns 501 (`WORKLOAD_PLANE_ELSEWHERE` or `MANAGEMENT_PLANE_ELSEWHERE`). Sandbox create requests may select a region with the `x-daytona-region` request header; searches filter by region with the `region_ids` query parameter. On `POST /images` and `POST /build-contexts`, the `x-daytona-region` header is deprecated: use `builder_sandbox.region_id`. Adding an enum value is not a breaking change; clients must accept values they don't recognize.",
     "license": {
       "name": "Apache-2.0",
       "url": "https://github.com/daytona/clients/blob/main/LICENSE"
@@ -15073,7 +15193,7 @@
     },
     "/build-contexts": {
       "post": {
-        "description": "Starts a direct upload of a build-context tar of up to 1 GiB. When the project already holds a verified upload of the same archive in the region, the response is that upload with `state` `ready` and no parts. Otherwise `PUT` each part's bytes to its URL, then call `POST /build-contexts/{id}/complete`.",
+        "description": "Starts a direct upload of a build-context tar of up to 1 GiB. When the project can reuse a verified upload of the same archive for this build, the response is that upload with `state` `ready` and no parts. Otherwise `PUT` each part's bytes to its URL, then call `POST /build-contexts/{id}/complete`.",
         "operationId": "create_build_context_upload",
         "requestBody": {
           "content": {
@@ -15859,7 +15979,7 @@
               }
             }
           },
-          "description": "Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `region_id`, `cpu_arch`, `create_timeout_seconds`, and the file field `context` (a build-context tar).",
+          "description": "Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `builder_sandbox` (a JSON object; set `builder_sandbox.region_id` to choose a region) before `context`, `cpu_arch`, `create_timeout_seconds`, and the file field `context` (a build-context tar).",
           "required": true
         },
         "responses": {
@@ -15955,7 +16075,7 @@
                 }
               }
             },
-            "description": "Build contexts are not available in the region or are at capacity, or a named source's image is not in the target region yet; retry. A named source's image was deleted or replaced during the request (`SERVICE_UNAVAILABLE`)",
+            "description": "Build contexts are not available in the region or are at capacity, or a named source's image is not ready in the target region yet; retry. A named source's image was deleted or replaced during the request (`SERVICE_UNAVAILABLE`)",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/Retry-After"
@@ -31637,6 +31757,131 @@
         ]
       }
     },
+    "/reservations/purchase": {
+      "get": {
+        "description": "Check a purchase from the original project without retrying any charges. Use the original region's API or send X-Daytona-Region. A request still in flight may not be visible yet, so keep the same key if you retry.",
+        "operationId": "get_reservation_purchase",
+        "parameters": [
+          {
+            "description": "`true` for `POST /reservations/bulk`, `false` for `POST /reservations`. The two routes have separate keys.",
+            "in": "query",
+            "name": "bulk",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The key sent with the original purchase",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The purchase region when using the shared API URL",
+            "in": "header",
+            "name": "X-Daytona-Region",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MacPurchaseReceipt"
+                }
+              }
+            },
+            "description": "The purchase receipt",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The idempotency key or purchase type is missing or invalid (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Reservation purchase not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Payment or a refund for this purchase is not confirmed (`CONFLICT`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "api_key": [
+              "read:sandboxes"
+            ]
+          },
+          {
+            "platform_token": [
+              "read:sandboxes"
+            ]
+          }
+        ],
+        "summary": "Get a Mac reservation purchase",
+        "tags": [
+          "reservations"
+        ]
+      }
+    },
     "/reservations/{id}": {
       "get": {
         "operationId": "get_reservation",
@@ -32814,7 +33059,7 @@
                 }
               }
             },
-            "description": "The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The Mac of the named reservation isn't starting sandboxes at the moment, and another Mac of the organization can take this create without the reservation (`RESERVATION_UNAVAILABLE`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`).",
+            "description": "The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The Mac of the named reservation isn't starting sandboxes at the moment, and another Mac of the organization can take this create without the reservation (`RESERVATION_UNAVAILABLE`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, desktop resolution, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -40824,7 +41069,9 @@
       "status": 408
     },
     "SERVICE_UNAVAILABLE": {
-      "extras": [],
+      "extras": [
+        "retry_after_seconds"
+      ],
       "status": 503
     },
     "TOO_MANY_REQUESTS": {

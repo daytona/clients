@@ -1520,6 +1520,7 @@ func (e MacReservationEndReason) Valid() bool {
 // Defines values for MacReservationFeature.
 const (
 	MacReservationFeatureCaCertificates           MacReservationFeature = "ca_certificates"
+	MacReservationFeatureDesktopResolution        MacReservationFeature = "desktop_resolution"
 	MacReservationFeatureIdentityFetch            MacReservationFeature = "identity_fetch"
 	MacReservationFeatureIdentityTokens           MacReservationFeature = "identity_tokens"
 	MacReservationFeatureNetworkPolicy            MacReservationFeature = "network_policy"
@@ -1533,6 +1534,8 @@ const (
 func (e MacReservationFeature) Valid() bool {
 	switch e {
 	case MacReservationFeatureCaCertificates:
+		return true
+	case MacReservationFeatureDesktopResolution:
 		return true
 	case MacReservationFeatureIdentityFetch:
 		return true
@@ -3176,6 +3179,14 @@ type BuildLogsUrl struct {
 	Url string `json:"url"`
 }
 
+// BuilderSandbox defines model for BuilderSandbox.
+type BuilderSandbox struct {
+	// RegionId The region to create the image in. When omitted, the project's default
+	// region is used, then the organization's, then the platform's default
+	// region.
+	RegionId *string `json:"region_id,omitempty"`
+}
+
 // ChangeImpact defines model for ChangeImpact.
 type ChangeImpact struct {
 	// RevokedApiKeys The number of API keys the change would revoke.
@@ -3378,15 +3389,19 @@ type CpuType struct {
 
 // CreateBuildContextUploadRequest defines model for CreateBuildContextUploadRequest.
 type CreateBuildContextUploadRequest struct {
+	// BuilderSandbox Where the upload and its build are placed. Only `region_id` is
+	// accepted. The response's `region_id` is the region the upload, its
+	// completion and its build must use.
+	BuilderSandbox *BuilderSandbox `json:"builder_sandbox,omitempty"`
+
 	// Bytes The size of the build-context tar in bytes, at most 1 GiB.
 	Bytes int64 `json:"bytes"`
 
 	// Dockerfile Path of the Dockerfile within the context. Defaults to `Dockerfile`.
 	Dockerfile *string `json:"dockerfile,omitempty"`
 
-	// RegionId The region the image will be built in. When omitted, the project's
-	// default region is used, then the organization's, then the platform's
-	// default region. A build can use the upload only in this region.
+	// RegionId Deprecated: use `builder_sandbox.region_id`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	RegionId *string `json:"region_id,omitempty"`
 
 	// Sha256 The SHA-256 of the build-context tar, as 64 lowercase hex characters.
@@ -3532,6 +3547,10 @@ type CreateImageDiskSizeRequest struct {
 // CreateImageMultipartRequest The `multipart/form-data` variant of `POST /images`: a Dockerfile build
 // with an uploaded build context.
 type CreateImageMultipartRequest struct {
+	// BuilderSandbox Where the image is built, as one JSON object part sent before
+	// `context`. Only `region_id` is accepted.
+	BuilderSandbox *BuilderSandbox `json:"builder_sandbox,omitempty"`
+
 	// Context The build-context tar, at most 64 MiB. Upload a larger context, up to
 	// 1 GiB, with `POST /build-contexts` and build it with `context_upload_id`.
 	Context openapi_types.File `json:"context"`
@@ -3552,14 +3571,16 @@ type CreateImageMultipartRequest struct {
 	// Name The project-unique image name. Omit it to create an anonymous image.
 	Name *string `json:"name,omitempty"`
 
-	// RegionId The region to create the image in. When omitted, the project's default
-	// region is used, then the organization's, then the platform's default
-	// region.
+	// RegionId Deprecated: use `builder_sandbox.region_id`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	RegionId *string `json:"region_id,omitempty"`
 }
 
 // CreateImageRequest defines model for CreateImageRequest.
 type CreateImageRequest struct {
+	// BuilderSandbox Where the image is built. Only `region_id` is accepted.
+	BuilderSandbox *BuilderSandbox `json:"builder_sandbox,omitempty"`
+
 	// ContextUploadId A `ready` build-context upload from `POST /build-contexts` to build:
 	// the Dockerfile at the upload's `dockerfile` path, with the uploaded
 	// archive as its context. The image must be created in the upload's
@@ -3589,9 +3610,8 @@ type CreateImageRequest struct {
 	// Name The project-unique image name. Omit it to create an anonymous image.
 	Name *string `json:"name,omitempty"`
 
-	// RegionId The region to create the image in. When omitted, the project's default
-	// region is used, then the organization's, then the platform's default
-	// region.
+	// RegionId Deprecated: use `builder_sandbox.region_id`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	RegionId *string `json:"region_id,omitempty"`
 
 	// Source A registry image or an existing project image. Mutually exclusive with
@@ -3627,8 +3647,14 @@ type CreateMacosSandboxRequest struct {
 	// Cores CPU cores for this sandbox, at least 4. A Mac core is one CPU of the Mac (Apple Silicon has no SMT). Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).
 	Cores *int32 `json:"cores,omitempty"`
 
-	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400, and the time includes the conversion. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
+
+	// Desktop Choose the macOS desktop resolution. An empty object or no desktop
+	// setting keeps the default of 1280x800. The size applies to the live
+	// desktop, screenshots, recordings and mouse coordinates. It survives
+	// stop and start, including on another Mac, and pause and resume.
+	Desktop *MacDesktop `json:"desktop,omitempty"`
 
 	// DiskMib Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
 	DiskMib *int32 `json:"disk_mib,omitempty"`
@@ -3652,8 +3678,9 @@ type CreateMacosSandboxRequest struct {
 	IdentityTokens *[]SandboxIdentityToken `json:"identity_tokens,omitempty"`
 
 	// Image The name or `img_…` ID of a platform macOS image such as `base-macos`,
-	// or a macOS image in this project. You can also use a named project
-	// image from another eligible region when regional sharing is enabled.
+	// or a macOS image in this project. You can also use a project image
+	// from another eligible region when regional sharing is enabled; use
+	// the ID for an anonymous image.
 	Image string `json:"image"`
 
 	// Labels User-defined labels. Not visible inside the sandbox.
@@ -5264,6 +5291,18 @@ type MacCatalogRegion struct {
 	Models []MacCatalogModel `json:"models"`
 }
 
+// MacDesktop defines model for MacDesktop.
+type MacDesktop struct {
+	// Resolution Desktop size in pixels. Choose one of: 1280x800, 1600x900, 1920x1080. Omit for 1280x800.
+	Resolution *struct {
+		// Height Height in pixels.
+		Height int32 `json:"height"`
+
+		// Width Width in pixels.
+		Width int32 `json:"width"`
+	} `json:"resolution,omitempty"`
+}
+
 // MacModel A Mac model.
 type MacModel struct {
 	// Cores CPU cores in the Mac. A Mac core is one CPU (Apple Silicon has no SMT).
@@ -5314,6 +5353,30 @@ type MacPrice struct {
 
 	// TermPrices The price of each reservation term on sale for this model. Not set when no term is on sale.
 	TermPrices *[]MacTermPrice `json:"term_prices,omitempty"`
+}
+
+// MacPurchaseOutcome defines model for MacPurchaseOutcome.
+type MacPurchaseOutcome struct {
+	// EndReason Why the reservation ended, or null while it is live.
+	EndReason *MacReservationEndReason `json:"end_reason"`
+
+	// Id Reservation ID.
+	Id openapi_types.UUID `json:"id"`
+
+	// Status Current reservation status.
+	Status MacReservationStatus `json:"status"`
+}
+
+// MacPurchaseReceipt The original purchase and the current outcome of each reservation it created.
+type MacPurchaseReceipt struct {
+	// Requested Number of Macs requested.
+	Requested int32 `json:"requested"`
+
+	// Reservations Current outcomes, ordered by reservation ID.
+	Reservations []MacPurchaseOutcome `json:"reservations"`
+
+	// Reserved Number of reservation records created, including failed and ended reservations.
+	Reserved int32 `json:"reserved"`
 }
 
 // MacReservation A Mac reservation.
@@ -5438,6 +5501,7 @@ type MacReservationEndReason string
 // - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.
 // - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.
 // - `ca_certificates`: trust your own certificate authorities with `ca_certificates`.
+// - `desktop_resolution`: choose the desktop size with `desktop.resolution`.
 type MacReservationFeature string
 
 // MacReservationListItem A Mac reservation with its pagination cursor.
@@ -7642,8 +7706,9 @@ type Sandbox struct {
 	// Desktop Desktop settings this sandbox was created with: the create request, or for
 	// a restored or forked sandbox the settings captured from its source. Not
 	// live state: a desktop restart can change them. GET /computeruse/display/info
-	// reports the live display size. Omitted when the sandbox has no desktop, and
-	// from batch-wait (`GET /sandboxes/batch-wait`) snapshots.
+	// reports the live display size. Omitted when the sandbox has no desktop, for
+	// every macOS sandbox, also one created with `desktop.resolution`, and from
+	// batch-wait (`GET /sandboxes/batch-wait`) snapshots.
 	Desktop *DesktopSettings `json:"desktop,omitempty"`
 
 	// DiskMaxMib Maximum writable disk size in MiB.
@@ -8193,8 +8258,9 @@ type SandboxListItem struct {
 	// Desktop Desktop settings this sandbox was created with: the create request, or for
 	// a restored or forked sandbox the settings captured from its source. Not
 	// live state: a desktop restart can change them. GET /computeruse/display/info
-	// reports the live display size. Omitted when the sandbox has no desktop, and
-	// from batch-wait (`GET /sandboxes/batch-wait`) snapshots.
+	// reports the live display size. Omitted when the sandbox has no desktop, for
+	// every macOS sandbox, also one created with `desktop.resolution`, and from
+	// batch-wait (`GET /sandboxes/batch-wait`) snapshots.
 	Desktop *DesktopSettings `json:"desktop,omitempty"`
 
 	// DiskMaxMib Maximum writable disk size in MiB.
@@ -10760,6 +10826,18 @@ type CreateReservationParams struct {
 type CreateReservationsBulkParams struct {
 	// IdempotencyKey Unique per organization. A replay checks the original region, model, Mac count, minimum count, and number of periods or term. It does not apply changes to auto-renew settings.
 	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
+// GetReservationPurchaseParams defines parameters for GetReservationPurchase.
+type GetReservationPurchaseParams struct {
+	// Bulk `true` for `POST /reservations/bulk`, `false` for `POST /reservations`. The two routes have separate keys.
+	Bulk bool `form:"bulk" json:"bulk"`
+
+	// IdempotencyKey The key sent with the original purchase
+	IdempotencyKey string `json:"Idempotency-Key"`
+
+	// XDaytonaRegion The purchase region when using the shared API URL
+	XDaytonaRegion *string `json:"X-Daytona-Region,omitempty"`
 }
 
 // CreateReservationRenewalJSONBody defines parameters for CreateReservationRenewal.
