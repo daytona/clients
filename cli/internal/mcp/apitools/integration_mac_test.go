@@ -57,6 +57,18 @@ func TestRuntimeMacCreateUsesNamedReservationWithCleanupDefaults(t *testing.T) {
 		string(body["lifecycle_policy"]))
 }
 
+func TestRuntimeMacPurchaseLookupRequiresTheOriginalKey(t *testing.T) {
+	// Given
+	deps := &runtimeDeps{kind: "api_key"}
+	session := runtimeSession(t, deps)
+	// When
+	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_read",
+		Arguments: map[string]any{"operation": "get_reservation_purchase", "query_params": map[string]bool{"bulk": false}}})
+	// Then
+	require.Contains(t, runtimeError(t, result, "UNSUPPORTED_OPERATION"), "Idempotency-Key")
+	require.Zero(t, deps.apiCalls.Load())
+}
+
 func TestRuntimeMacReservationAutoRenewRequiresPurchaseConfirmation(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
