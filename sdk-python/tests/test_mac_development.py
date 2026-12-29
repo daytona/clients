@@ -10,6 +10,7 @@ from test_core import _sandbox_detail_payload
 
 from daytona import AsyncDaytona, Daytona, DaytonaConfig
 from daytona.v2 import MacDevelopment
+from daytona.v2.errors import BadRequestError
 
 
 @pytest.mark.parametrize("included", [True, False, None])
@@ -20,6 +21,14 @@ def test_mac_catalog_distinguishes_project_access_from_rentals(included: bool | 
     with respx.mock(base_url="http://api.invalid") as router, Daytona(DaytonaConfig(api_key="key")) as root:
         router.get("/mac-catalog").respond(200, json={"regions": [region]})
         assert root.v2.mac_models.catalog().regions[0].included is included
+
+
+def test_rejects_explicit_null_mac_development() -> None:
+    detail = _sandbox_detail_payload("sbx", "running", sandbox_class="macos", persistent=True)
+    with respx.mock(base_url="http://api.invalid") as router, Daytona(DaytonaConfig(api_key="key")) as root:
+        router.get("/sandboxes/sbx").respond(200, json={**detail, "mac_development": None})
+        with pytest.raises(BadRequestError, match="mac_development"):
+            root.v2.get("sbx")
 
 
 def test_mac_development_reports_only_the_current_attempt() -> None:

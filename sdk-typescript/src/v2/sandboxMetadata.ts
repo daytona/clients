@@ -90,7 +90,7 @@ const SANDBOX: ResponseFields = {
   mac_development: nested({
     pause_limit_seconds: 'integer', pause_deadline_at: 'timestamp?', runner_build: 'string?',
     base_digest: 'string?', boot_step: 'string?', boot_outcome: 'string?',
-  }, true),
+  }, 'omittable'),
 }
 
 /**
@@ -134,7 +134,7 @@ export function metadataFromSandbox(sandbox: SandboxDto): SandboxMetadata {
     state: sandboxState(sandbox.status),
     error: sandbox.error ?? undefined,
     macBootMode: sandbox.mac_boot_mode ?? undefined,
-    macDevelopment: development == null ? undefined : Object.freeze({
+    macDevelopment: development === undefined ? undefined : Object.freeze({
       pauseLimitSeconds: development.pause_limit_seconds,
       pauseDeadlineAt: development.pause_deadline_at ?? undefined,
       runnerBuild: development.runner_build ?? undefined,

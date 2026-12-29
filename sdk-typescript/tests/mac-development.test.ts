@@ -77,13 +77,14 @@ it('keeps the last Mac development detail when a batch wait omits it', async () 
 })
 
 it.each([
-  { mac_development: {}, field: 'pause_limit_seconds' },
-  { mac_development: { pause_limit_seconds: 600, pause_deadline_at: 'later' }, field: 'pause_deadline_at' },
+  { mac_development: null, field: 'mac_development' },
+  { mac_development: {}, field: 'mac_development.pause_limit_seconds' },
+  { mac_development: { pause_limit_seconds: 600, pause_deadline_at: 'later' }, field: 'mac_development.pause_deadline_at' },
 ])('rejects malformed Mac development metadata: $field', async ({ mac_development, field }) => {
   const api = await startFakeApi([{ status: 200, body: { ...detail, mac_development } }])
   const client = clientAt(api.url)
   try {
-    await expect(client.v2.get('mac')).rejects.toThrow(`mac_development.${field}`)
+    await expect(client.v2.get('mac')).rejects.toThrow(field)
   } finally {
     await client.close()
     await api.close()

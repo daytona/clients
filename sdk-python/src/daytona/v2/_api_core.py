@@ -672,6 +672,8 @@ def expect_sandbox_detail(value: TransportPayload) -> Sandbox:
         sandbox_id = value.get("id")
         if isinstance(sandbox_id, str) and not usable_path_id(sandbox_id):
             raise create_error("sandbox detail response has an unusable id", 400, "BAD_REQUEST", "SDK")
+        if "mac_development" in value and value["mac_development"] is None:
+            raise create_error("sandbox detail response has a null mac_development", 400, "BAD_REQUEST", "SDK")
         # The contract's int32 bound, which the generated model does not check.
         port = value.get("ssh_gateway_port")
         if isinstance(port, int) and not isinstance(port, bool) and port > INT32_MAX:

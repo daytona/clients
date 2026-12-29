@@ -165,6 +165,7 @@ func TestGet_whenResponseFieldsAreMalformed(t *testing.T) {
 		{"labels", []string{}},
 		{"image", map[string]any{"id": 4}},
 		{"spot", "true"},
+		{"mac_development", nil},
 		{"mac_development", map[string]any{}},
 		{"mac_development", map[string]any{"pause_limit_seconds": int64(9223372037)}},
 		{"mac_development", map[string]any{"pause_limit_seconds": 900, "pause_deadline_at": "not-a-time"}},

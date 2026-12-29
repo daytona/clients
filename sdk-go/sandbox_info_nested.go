@@ -73,7 +73,7 @@ func sandboxOptionalFields(object jsonObject, info *SandboxInfo) error {
 }
 
 func parseMacDevelopment(raw json.RawMessage) (*MacDevelopment, error) {
-	if !present(raw) {
+	if raw == nil {
 		return nil, nil //nolint:nilnil // Only included macOS sandbox details report development attempts.
 	}
 	object, err := parseObject(raw, "mac_development")
