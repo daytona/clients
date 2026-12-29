@@ -55,6 +55,7 @@ MacReservationFeature = Literal[
     "identity_tokens",
     "identity_fetch",
     "ca_certificates",
+    "desktop_resolution",
     "unknown",
 ]
 # How a macOS sandbox resumed, as reported by the API.
