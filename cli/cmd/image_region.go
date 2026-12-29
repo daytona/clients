@@ -32,11 +32,14 @@ func addImageRegionFlags(cmd *cobra.Command, verb string) {
 
 // takeImageRegion removes region_id and builder_sandbox from body and returns
 // the region the flags and --file select for the image's builder, "" for the
-// default. Flags override the file; the two names of one level may not
-// disagree. It warns once when a deprecated name is used.
+// default. Flags override the file, a wrong-typed region_id included; the two
+// names of one level may not disagree. It warns once when a deprecated name is used.
 func takeImageRegion(cmd *cobra.Command, a *app.App, body input.Body) (string, error) {
+	builderRegion := cmd.Flags().Lookup("builder-region")
+	flagOld, oldFlag := a.Globals.Region, cmd.Flags().Changed("region")
+	flagNew, newFlag := builderRegion.Value.String(), builderRegion.Changed
 	fileOld, oldInFile, err := takeRegionID(body, "region_id")
-	if err != nil {
+	if err != nil && !oldFlag && !newFlag {
 		return "", err
 	}
 	fileNew, newInFile := "", false
@@ -56,9 +59,6 @@ func takeImageRegion(cmd *cobra.Command, a *app.App, body input.Body) (string, e
 	if oldInFile && newInFile && !sameRegion(fileOld, fileNew) {
 		return "", cerr.Usage("--file: region_id and builder_sandbox.region_id name different regions").WithHint("set only builder_sandbox.region_id")
 	}
-	builderRegion := cmd.Flags().Lookup("builder-region")
-	flagOld, oldFlag := a.Globals.Region, cmd.Flags().Changed("region")
-	flagNew, newFlag := builderRegion.Value.String(), builderRegion.Changed
 	if oldFlag && newFlag && !sameRegion(flagOld, flagNew) {
 		return "", cerr.Usage("--region and --builder-region name different regions").WithHint("pass only --builder-region")
 	}
@@ -88,9 +88,9 @@ func takeRegionID(object map[string]any, name string) (region string, given bool
 	if value == nil {
 		return "", false, nil
 	}
-	region, given = value.(string)
-	if !given {
-		return "", false, cerr.Usage("--file: %q must be a string", name)
+	region, ok := value.(string)
+	if !ok {
+		return "", true, cerr.Usage("--file: %q must be a string", name)
 	}
 	return region, true, nil
 }

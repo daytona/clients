@@ -9,14 +9,19 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/daytona/clients/cli/internal/cerr"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-const imageRegionID = "11111111-1111-1111-1111-111111111111"
+const (
+	imageRegionID     = "11111111-1111-1111-1111-111111111111"
+	capturedSandboxID = "22222222-2222-2222-2222-222222222222"
+)
 
 // imageRegionRun runs `image create` or `image build` with args and a --file
 // holding fields, and returns the region_id the request carried.
@@ -125,35 +130,71 @@ func TestImageCreateAndBuild_refuseRegionsBeforeAnyRequest(t *testing.T) {
 	}
 }
 
-// withoutRegionFields drops region_id and region_ids from a fixture.
-func withoutRegionFields(fixture string) string {
-	for _, field := range []string{`"region_ids":["region-b"],`, `"region_id":"region-b",`} {
-		fixture = strings.ReplaceAll(fixture, field, "")
+func TestImageCreate_flagsOverrideAFileRegionOfAnotherType(t *testing.T) {
+	for _, flag := range []string{"--region", "--builder-region"} {
+		t.Run(flag, func(t *testing.T) {
+			region, stderr, err := imageRegionRun(t, false, `{"region_id":5}`, []string{flag, "eu"}, false)
+			require.NoError(t, err)
+			require.Equal(t, "eu", region)
+			require.Equal(t, 1, strings.Count(stderr, "Image region is deprecated."), stderr)
+		})
 	}
-	return fixture
+}
+
+var regionFieldPattern = regexp.MustCompile(`"region_id":"[^"]*",|"region_ids":\[[^\]]*\],`)
+
+// withoutRegionFields drops region_id and region_ids from an image or snapshot
+// fixture.
+func withoutRegionFields(fixture string) string {
+	return regionFieldPattern.ReplaceAllString(fixture, "")
+}
+
+// forEachRegionShape runs test on items as the API sends them today, and on
+// items without region fields.
+func forEachRegionShape(t *testing.T, test func(t *testing.T, items func(string) string)) {
+	t.Helper()
+	t.Run("with regions", func(t *testing.T) { test(t, func(page string) string { return page }) })
+	t.Run("without regions", func(t *testing.T) {
+		test(t, func(page string) string {
+			page = withoutRegionFields(page)
+			assert.NotContains(t, page, `"region_id`)
+			return page
+		})
+	})
 }
 
 func TestImagesAndSnapshots_areReadWithoutRegions(t *testing.T) {
 	image, snapshot := withoutRegionFields(imageFixture(imageRegionID, "ready")), withoutRegionFields(snapshotFixture(imageRegionID, "full", "ready"))
+	sandbox := expectedRequest{method: http.MethodGet, path: "/sandboxes/" + capturedSandboxID, status: 200, response: sandboxDetailFixture(capturedSandboxID, "linux", "running")}
+	accepted := func(path string) expectedRequest {
+		return expectedRequest{method: http.MethodPost, path: path, status: 202, response: `{"id":"` + imageRegionID + `","status":"pending"}`, check: func(*testing.T, *http.Request, []byte) {}}
+	}
+	read := func(path, response string) expectedRequest {
+		return expectedRequest{method: http.MethodGet, path: path, status: 200, response: response, skipResponseContract: true}
+	}
+	contextFile := writeContextFile(t, []byte("tar-bytes"))
 	images, snapshots := withSearchTotals(t, withoutRegionFields(imagePageFixture(imageRegionID))), withSearchTotals(t, withoutRegionFields(snapshotPageFixture(imageRegionID)))
 	for _, fixture := range []string{image, snapshot, images, snapshots} {
 		require.NotContains(t, fixture, "region")
 	}
 	for _, tc := range []struct {
-		args           []string
-		path, response string
+		args     []string
+		expected []expectedRequest
 	}{
-		{[]string{"image", "get", imageRegionID}, "/images/" + imageRegionID, image},
-		{[]string{"image", "list"}, "/images/search", images},
-		{[]string{"snapshot", "get", imageRegionID}, "/snapshots/" + imageRegionID, snapshot},
-		{[]string{"snapshot", "list"}, "/snapshots/search", snapshots},
+		{[]string{"image", "get", imageRegionID}, []expectedRequest{read("/images/"+imageRegionID, image)}},
+		{[]string{"image", "list"}, []expectedRequest{read("/images/search", images)}},
+		{[]string{"image", "create", "img", "--ref", "python:3.12"}, []expectedRequest{accepted("/images"), read("/images/"+imageRegionID, image)}},
+		{[]string{"image", "build", "img", "--dockerfile", "Dockerfile", "--context", contextFile}, []expectedRequest{accepted("/images"), read("/images/"+imageRegionID, image)}},
+		{[]string{"image", "capture", capturedSandboxID, "--name", "img"}, []expectedRequest{sandbox, accepted("/sandboxes/" + capturedSandboxID + "/images"), read("/images/"+imageRegionID, image)}},
+		{[]string{"image", "promote", imageRegionID, "img"}, []expectedRequest{{method: http.MethodPatch, path: "/images/" + imageRegionID, status: 200, bodyJSON: `{"name":"img"}`, response: image, skipResponseContract: true}}},
+		{[]string{"snapshot", "get", imageRegionID}, []expectedRequest{read("/snapshots/"+imageRegionID, snapshot)}},
+		{[]string{"snapshot", "list"}, []expectedRequest{read("/snapshots/search", snapshots)}},
+		{[]string{"snapshot", "create", capturedSandboxID, "--name", "snap"}, []expectedRequest{sandbox, accepted("/sandboxes/" + capturedSandboxID + "/snapshots"), read("/snapshots/"+imageRegionID, snapshot)}},
 	} {
-		for _, format := range []string{"json", "table"} {
+		for _, format := range []string{"json", "yaml", "table"} {
 			t.Run(strings.Join(tc.args[:2], " ")+"/"+format, func(t *testing.T) {
 				// When reading an item that has no region fields.
-				stdout, stderr, err := runCLIWithOutput(t, format, tc.args, []expectedRequest{
-					{method: http.MethodGet, path: tc.path, status: 200, response: tc.response, skipResponseContract: true},
-				})
+				stdout, stderr, err := runCLIWithOutput(t, format, tc.args, tc.expected)
 				// Then it is printed, with no region and no warning.
 				require.NoError(t, err)
 				require.Contains(t, stdout, imageRegionID)

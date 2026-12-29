@@ -291,7 +291,6 @@ func validateFlagRules(cmd *cobra.Command) error {
 			return cerr.Usage("--%s is empty", name).WithHint("pass a region id (`daytona region list` shows them), or omit --%s", name)
 		}
 	}
-
 	return nil
 }
 
