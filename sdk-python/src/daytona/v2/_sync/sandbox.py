@@ -909,7 +909,8 @@ class Sandbox:
         (:class:`DesktopSettings`).
 
         On macOS this is always ``None``, even if you set ``desktop.resolution``
-        at creation. Use ``computer_use.display.info()`` for the live display size.
+        at creation. Use ``sandbox.computer_use.display.info()`` for the
+        live display size.
 
         Read from every response that carries it: ``get()``,
         ``refresh_data()`` and ``list()`` / ``search()`` items. ``None`` for a
