@@ -1,0 +1,37 @@
+sdk-typescript/tests/image-region.test.ts
+  s_97d5e889302da1::t_b83a82fc4c53f5 112,123-125
+sdk-typescript/README.md
+  s_97d5e889302da1::t_b83a82fc4c53f5 959-960
+sdk-go/images_example_test.go
+  s_97d5e889302da1::t_b83a82fc4c53f5 42
+sdk-typescript/src/v2/imageRegion.ts
+  s_97d5e889302da1::t_b83a82fc4c53f5 6,27,42-49
+cli/cmd/image_create.go
+  s_97d5e889302da1::t_b83a82fc4c53f5 36,110
+cli/cmd/image_region_test.go
+  s_97d5e889302da1::t_b83a82fc4c53f5 138-150
+sdk-go/image_options.go
+  s_97d5e889302da1::t_b83a82fc4c53f5 22-23,25-30,46,48-49
+sdk-typescript/src/v2/types.ts
+  s_97d5e889302da1::t_b83a82fc4c53f5 915-920,945,948
+cli/cmd/image_region.go
+  s_97d5e889302da1::t_b83a82fc4c53f5 17,29,52-58
+cli/README.md
+  s_97d5e889302da1::t_b83a82fc4c53f5 398-400
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8d0852a02bc5c17cf730a0343780bddfb1330040",
+  "prompts": {},
+  "sessions": {
+    "s_97d5e889302da1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d40f4ab53ffeq6645L7iUf5zeM",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
