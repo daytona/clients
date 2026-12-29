@@ -72,7 +72,7 @@ export interface paths {
         put?: never;
         /**
          * Create a build-context upload
-         * @description Starts a direct upload of a build-context tar of up to 1 GiB. When the project already holds a verified upload of the same archive in the region, the response is that upload with `state` `ready` and no parts. Otherwise `PUT` each part's bytes to its URL, then call `POST /build-contexts/{id}/complete`.
+         * @description Starts a direct upload of a build-context tar of up to 1 GiB. When the project can reuse a verified upload of the same archive for this build, the response is that upload with `state` `ready` and no parts. Otherwise `PUT` each part's bytes to its URL, then call `POST /build-contexts/{id}/complete`.
          */
         post: operations["create_build_context_upload"];
         delete?: never;
@@ -4418,6 +4418,14 @@ export interface components {
             /** @description The URL for reading the build logs. */
             url: string;
         };
+        BuilderSandbox: {
+            /**
+             * @description The region to create the image in. When omitted, the project's default
+             *     region is used, then the organization's, then the platform's default
+             *     region.
+             */
+            region_id?: string | null;
+        };
         ChangeImpact: {
             /**
              * Format: int64
@@ -4603,6 +4611,12 @@ export interface components {
         };
         CreateBuildContextUploadRequest: {
             /**
+             * @description Where the upload and its build are placed. Only `region_id` is
+             *     accepted. The response's `region_id` is the region the upload, its
+             *     completion and its build must use.
+             */
+            builder_sandbox?: components["schemas"]["BuilderSandbox"];
+            /**
              * Format: int64
              * @description The size of the build-context tar in bytes, at most 1 GiB.
              * @example 10240
@@ -4614,9 +4628,8 @@ export interface components {
              */
             dockerfile?: string | null;
             /**
-             * @description The region the image will be built in. When omitted, the project's
-             *     default region is used, then the organization's, then the platform's
-             *     default region. A build can use the upload only in this region.
+             * @deprecated
+             * @description Deprecated: use `builder_sandbox.region_id`.
              */
             region_id?: string | null;
             /**
@@ -4788,6 +4801,11 @@ export interface components {
          */
         CreateImageMultipartRequest: {
             /**
+             * @description Where the image is built, as one JSON object part sent before
+             *     `context`. Only `region_id` is accepted.
+             */
+            builder_sandbox?: components["schemas"]["BuilderSandbox"];
+            /**
              * Format: binary
              * @description The build-context tar, at most 64 MiB. Upload a larger context, up to
              *     1 GiB, with `POST /build-contexts` and build it with `context_upload_id`.
@@ -4814,13 +4832,14 @@ export interface components {
              */
             name?: string | null;
             /**
-             * @description The region to create the image in. When omitted, the project's default
-             *     region is used, then the organization's, then the platform's default
-             *     region.
+             * @deprecated
+             * @description Deprecated: use `builder_sandbox.region_id`.
              */
             region_id?: string | null;
         };
         CreateImageRequest: {
+            /** @description Where the image is built. Only `region_id` is accepted. */
+            builder_sandbox?: components["schemas"]["BuilderSandbox"];
             /**
              * Format: uuid
              * @description A `ready` build-context upload from `POST /build-contexts` to build:
@@ -4865,9 +4884,8 @@ export interface components {
              */
             name?: string | null;
             /**
-             * @description The region to create the image in. When omitted, the project's default
-             *     region is used, then the organization's, then the platform's default
-             *     region.
+             * @deprecated
+             * @description Deprecated: use `builder_sandbox.region_id`.
              */
             region_id?: string | null;
             /**
@@ -4907,7 +4925,7 @@ export interface components {
             cores?: number | null;
             /**
              * Format: int64
-             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400, and the time includes the conversion. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
              */
             create_timeout_seconds?: number | null;
             /**
@@ -4946,8 +4964,9 @@ export interface components {
             identity_tokens?: components["schemas"]["SandboxIdentityToken"][];
             /**
              * @description The name or `img_…` ID of a platform macOS image such as `base-macos`,
-             *     or a macOS image in this project. You can also use a named project
-             *     image from another eligible region when regional sharing is enabled.
+             *     or a macOS image in this project. You can also use a project image
+             *     from another eligible region when regional sharing is enabled; use
+             *     the ID for an anonymous image.
              * @example base-macos
              */
             image: string;
@@ -11999,7 +12018,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `region_id`, `cpu_arch`, `create_timeout_seconds`, and the file field `context` (a build-context tar). */
+        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `builder_sandbox` (a JSON object; set `builder_sandbox.region_id` to choose a region) before `context`, `cpu_arch`, `create_timeout_seconds`, and the file field `context` (a build-context tar). */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateImageRequest"];
@@ -12060,7 +12079,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
-            /** @description Build contexts are not available in the region or are at capacity, or a named source's image is not in the target region yet; retry. A named source's image was deleted or replaced during the request (`SERVICE_UNAVAILABLE`) */
+            /** @description Build contexts are not available in the region or are at capacity, or a named source's image is not ready in the target region yet; retry. A named source's image was deleted or replaced during the request (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];

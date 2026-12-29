@@ -3179,6 +3179,14 @@ type BuildLogsUrl struct {
 	Url string `json:"url"`
 }
 
+// BuilderSandbox defines model for BuilderSandbox.
+type BuilderSandbox struct {
+	// RegionId The region to create the image in. When omitted, the project's default
+	// region is used, then the organization's, then the platform's default
+	// region.
+	RegionId *string `json:"region_id,omitempty"`
+}
+
 // ChangeImpact defines model for ChangeImpact.
 type ChangeImpact struct {
 	// RevokedApiKeys The number of API keys the change would revoke.
@@ -3381,15 +3389,19 @@ type CpuType struct {
 
 // CreateBuildContextUploadRequest defines model for CreateBuildContextUploadRequest.
 type CreateBuildContextUploadRequest struct {
+	// BuilderSandbox Where the upload and its build are placed. Only `region_id` is
+	// accepted. The response's `region_id` is the region the upload, its
+	// completion and its build must use.
+	BuilderSandbox *BuilderSandbox `json:"builder_sandbox,omitempty"`
+
 	// Bytes The size of the build-context tar in bytes, at most 1 GiB.
 	Bytes int64 `json:"bytes"`
 
 	// Dockerfile Path of the Dockerfile within the context. Defaults to `Dockerfile`.
 	Dockerfile *string `json:"dockerfile,omitempty"`
 
-	// RegionId The region the image will be built in. When omitted, the project's
-	// default region is used, then the organization's, then the platform's
-	// default region. A build can use the upload only in this region.
+	// RegionId Deprecated: use `builder_sandbox.region_id`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	RegionId *string `json:"region_id,omitempty"`
 
 	// Sha256 The SHA-256 of the build-context tar, as 64 lowercase hex characters.
@@ -3535,6 +3547,10 @@ type CreateImageDiskSizeRequest struct {
 // CreateImageMultipartRequest The `multipart/form-data` variant of `POST /images`: a Dockerfile build
 // with an uploaded build context.
 type CreateImageMultipartRequest struct {
+	// BuilderSandbox Where the image is built, as one JSON object part sent before
+	// `context`. Only `region_id` is accepted.
+	BuilderSandbox *BuilderSandbox `json:"builder_sandbox,omitempty"`
+
 	// Context The build-context tar, at most 64 MiB. Upload a larger context, up to
 	// 1 GiB, with `POST /build-contexts` and build it with `context_upload_id`.
 	Context openapi_types.File `json:"context"`
@@ -3555,14 +3571,16 @@ type CreateImageMultipartRequest struct {
 	// Name The project-unique image name. Omit it to create an anonymous image.
 	Name *string `json:"name,omitempty"`
 
-	// RegionId The region to create the image in. When omitted, the project's default
-	// region is used, then the organization's, then the platform's default
-	// region.
+	// RegionId Deprecated: use `builder_sandbox.region_id`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	RegionId *string `json:"region_id,omitempty"`
 }
 
 // CreateImageRequest defines model for CreateImageRequest.
 type CreateImageRequest struct {
+	// BuilderSandbox Where the image is built. Only `region_id` is accepted.
+	BuilderSandbox *BuilderSandbox `json:"builder_sandbox,omitempty"`
+
 	// ContextUploadId A `ready` build-context upload from `POST /build-contexts` to build:
 	// the Dockerfile at the upload's `dockerfile` path, with the uploaded
 	// archive as its context. The image must be created in the upload's
@@ -3592,9 +3610,8 @@ type CreateImageRequest struct {
 	// Name The project-unique image name. Omit it to create an anonymous image.
 	Name *string `json:"name,omitempty"`
 
-	// RegionId The region to create the image in. When omitted, the project's default
-	// region is used, then the organization's, then the platform's default
-	// region.
+	// RegionId Deprecated: use `builder_sandbox.region_id`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	RegionId *string `json:"region_id,omitempty"`
 
 	// Source A registry image or an existing project image. Mutually exclusive with
@@ -3630,7 +3647,7 @@ type CreateMacosSandboxRequest struct {
 	// Cores CPU cores for this sandbox, at least 4. A Mac core is one CPU of the Mac (Apple Silicon has no SMT). Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).
 	Cores *int32 `json:"cores,omitempty"`
 
-	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400, and the time includes the conversion. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
 	// Desktop Choose the macOS desktop resolution. An empty object or no desktop
@@ -3661,8 +3678,9 @@ type CreateMacosSandboxRequest struct {
 	IdentityTokens *[]SandboxIdentityToken `json:"identity_tokens,omitempty"`
 
 	// Image The name or `img_…` ID of a platform macOS image such as `base-macos`,
-	// or a macOS image in this project. You can also use a named project
-	// image from another eligible region when regional sharing is enabled.
+	// or a macOS image in this project. You can also use a project image
+	// from another eligible region when regional sharing is enabled; use
+	// the ID for an anonymous image.
 	Image string `json:"image"`
 
 	// Labels User-defined labels. Not visible inside the sandbox.

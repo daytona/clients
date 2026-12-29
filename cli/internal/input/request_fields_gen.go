@@ -97,6 +97,9 @@ var requestFields = map[string]*Fields{
 		"wait_seconds": nil,
 	}},
 	"api.CreateImageRequest": &Fields{Object: map[string]*Fields{
+		"builder_sandbox": &Fields{Object: map[string]*Fields{
+			"region_id": nil,
+		}},
 		"context_upload_id":      nil,
 		"cpu_arch":               nil,
 		"create_timeout_seconds": nil,

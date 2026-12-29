@@ -45,6 +45,7 @@ from daytona.v2._gen.api.models.build_log_source_changed import BuildLogSourceCh
 from daytona.v2._gen.api.models.build_log_state import BuildLogState as BuildLogState
 from daytona.v2._gen.api.models.build_log_unavailable import BuildLogUnavailable as BuildLogUnavailable
 from daytona.v2._gen.api.models.build_logs_url import BuildLogsUrl as BuildLogsUrl
+from daytona.v2._gen.api.models.builder_sandbox import BuilderSandbox as BuilderSandbox
 from daytona.v2._gen.api.models.change_impact import ChangeImpact as ChangeImpact
 from daytona.v2._gen.api.models.charge import Charge as Charge
 from daytona.v2._gen.api.models.charge_page import ChargePage as ChargePage

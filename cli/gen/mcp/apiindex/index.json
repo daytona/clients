@@ -727,6 +727,17 @@
       "request_body": {
         "type": "object",
         "properties": {
+          "builder_sandbox": {
+            "type": "object",
+            "description": "Where the image is built. Only `region_id` is accepted.",
+            "properties": {
+              "region_id": {
+                "type": "string",
+                "description": "The region to create the image in. When omitted, the project's default\nregion is used, then the organization's, then the platform's default\nregion.",
+                "nullable": true
+              }
+            }
+          },
           "context_upload_id": {
             "type": "string",
             "format": "uuid",
@@ -762,7 +773,7 @@
           },
           "region_id": {
             "type": "string",
-            "description": "The region to create the image in. When omitted, the project's default\nregion is used, then the organization's, then the platform's default\nregion.",
+            "description": "Deprecated: use `builder_sandbox.region_id`.",
             "nullable": true
           },
           "source": {
@@ -1224,7 +1235,7 @@
           },
           "image": {
             "type": "string",
-            "description": "The name or `img_…` ID of a platform macOS image such as `base-macos`,\nor a macOS image in this project. You can also use a named project\nimage from another eli"
+            "description": "The name or `img_…` ID of a platform macOS image such as `base-macos`,\nor a macOS image in this project. You can also use a project image\nfrom another eligible "
           },
           "labels": {
             "type": "object",
