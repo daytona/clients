@@ -102,7 +102,7 @@ func TestSnapshotsGet_whenFieldTypesAreMalformed(t *testing.T) {
 		{"kind", []any{}},
 		{"status", nil},
 		{"region_id", 1},
-		{"region_id", 1},
+		{"region_ids", "us"},
 		{"region_ids", []any{nil}},
 		{"region_ids", []any{false}},
 		{"created_at", false},

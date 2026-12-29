@@ -23,7 +23,9 @@ const (
 type BuilderSandbox struct {
 	// Region is the region the build or import runs in. Empty, blank or
 	// "local" uses the default. To choose where a sandbox runs, set the region
-	// when you create it.
+	// when you create it. An empty value counts as unset beside a deprecated
+	// BuildImageOptions.Region, which then selects the region; a blank one or
+	// "local" beside another region returns ErrBadRequest.
 	Region string
 }
 
