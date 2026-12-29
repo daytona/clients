@@ -3986,7 +3986,7 @@
         },
         "dockerfileNotes": {
           "py": [
-            "Build the image first with {client}.v2.images.build_from_context(context, dockerfile=dockerfile, builder_sandbox=BuilderSandbox(region=region)), wait with images.get(image.id, wait=\"ready\"), and pass image.id to create_gpu(image.id, ...); a GB10 image must be imported from a registry instead",
+            "Build the image first with {client}.v2.images.build_from_context(context, dockerfile=dockerfile, builder_sandbox=BuilderSandbox(region=region)) (from daytona.v2 import BuilderSandbox), wait with images.get(image.id, wait=\"ready\"), and pass image.id to create_gpu(image.id, ...); a GB10 image must be imported from a registry instead",
             "v0 Image.from_dockerfile(path) uploaded the files its COPY and ADD lines name from the Dockerfile's directory; in v2, pass that directory (its path, or a tar archive of it: its bytes or the path of a .tar file, up to 1 GiB) and the Dockerfile's path inside it as dockerfile; a directory uploads everything .dockerignore does not exclude, so add one for secrets and large files"
           ],
           "ts": [
