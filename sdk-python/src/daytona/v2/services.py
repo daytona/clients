@@ -1615,6 +1615,7 @@ def _mac_reservation_feature(value: MacReservationFeatureWire) -> MacReservation
         "outbound_proxy",
         "outbound_proxy_credentials",
         "outbound_proxy_identity",
+        "outbound_proxy_transparent_tcp",
         "passthrough_domains",
         "identity_tokens",
         "identity_fetch",

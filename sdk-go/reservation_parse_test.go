@@ -150,8 +150,8 @@ func reservationWithSoftware(t *testing.T, software any) (*MacReservation, error
 func TestReservationsReadMacSoftware(t *testing.T) {
 	known := []string{
 		"network_policy", "outbound_proxy", "outbound_proxy_credentials", "outbound_proxy_identity",
-		"passthrough_domains", "identity_tokens", "identity_fetch", "ca_certificates",
-		"desktop_resolution",
+		"outbound_proxy_transparent_tcp", "passthrough_domains", "identity_tokens", "identity_fetch",
+		"ca_certificates", "desktop_resolution",
 	}
 	features := make([]MacReservationFeature, len(known))
 	for i, value := range known {
@@ -167,10 +167,12 @@ func TestReservationsReadMacSoftware(t *testing.T) {
 			MacReservationSoftware{Features: features, RawFeatures: known},
 		},
 		"an unknown feature keeps its name and position": {
-			map[string]any{"features": []string{"future_option", "ca_certificates"}},
+			map[string]any{"features": []string{"future_option", "outbound_proxy_transparent_tcp", "ca_certificates"}},
 			MacReservationSoftware{
-				Features:    []MacReservationFeature{MacReservationFeatureUnknown, MacReservationFeatureCACertificates},
-				RawFeatures: []string{"future_option", "ca_certificates"},
+				Features: []MacReservationFeature{
+					MacReservationFeatureUnknown, MacReservationFeatureOutboundProxyTransparentTCP, MacReservationFeatureCACertificates,
+				},
+				RawFeatures: []string{"future_option", "outbound_proxy_transparent_tcp", "ca_certificates"},
 			},
 		},
 		"null details and no features": {
