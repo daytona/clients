@@ -6,5 +6,6 @@ are deprecated: use the builder's region (`builder_sandbox` / `builderSandbox` /
 `BuilderSandbox`, `--builder-region`, `builder_sandbox.region_id`). They keep
 working. Python raises a `FutureWarning` at the calling line (at an `asyncio`
 line when the coroutine is handed straight to `asyncio.gather()`,
-`create_task()` or `wait_for()`), TypeScript in Node.js emits one `DeprecationWarning` process warning per process, and the CLI
-prints one line on stderr per command.
+`create_task()` or `wait_for()`), TypeScript in Node.js emits one
+`DeprecationWarning` process warning per process, and the CLI prints one line
+on stderr per command.
