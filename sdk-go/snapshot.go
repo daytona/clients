@@ -33,10 +33,12 @@ type Snapshot struct {
 	CreatedAt time.Time
 	// UpdatedAt is the last update time.
 	UpdatedAt time.Time
-	// Bytes is the disk size, or nil when unreported.
+	// Bytes mirrors the API's bytes field. For measured disk data, use DiskBytes.
 	Bytes *int64
 	// MemoryBytes is the saved memory size, or nil when unreported.
 	MemoryBytes *int64
+	// DiskBytes is the measured disk data of a full snapshot in bytes, or nil when unreported.
+	DiskBytes *int64
 	// SandboxID identifies the captured sandbox, when reported.
 	SandboxID string
 }

@@ -43,7 +43,7 @@ const IMAGE: ResponseFields = {
 const SNAPSHOT: ResponseFields = {
   id: 'string', name: 'string', class: 'string', kind: 'string', status: 'string', region_id: 'string',
   region_ids: arrayOf('string'), created_at: 'timestamp', updated_at: 'timestamp', bytes: 'integer?', memory_bytes: 'integer?',
-  error: 'string?', sandbox_id: 'string?',
+  disk_bytes: 'integer?', error: 'string?', sandbox_id: 'string?',
 }
 
 export class Image implements ImageModel {
@@ -172,6 +172,8 @@ export class Snapshot {
   public readonly updatedAt: string
   public readonly bytes?: number
   public readonly memoryBytes?: number
+  /** Measured disk data of a full snapshot, in bytes, when reported. */
+  public readonly diskBytes?: number
   public readonly sandboxId?: string
 
   /** @internal */
@@ -195,6 +197,7 @@ export class Snapshot {
     this.updatedAt = snapshot.updated_at
     this.bytes = snapshot.bytes ?? undefined
     this.memoryBytes = snapshot.memory_bytes ?? undefined
+    this.diskBytes = snapshot.disk_bytes ?? undefined
     this.sandboxId = snapshot.sandbox_id ?? undefined
     Object.freeze(this)
   }
