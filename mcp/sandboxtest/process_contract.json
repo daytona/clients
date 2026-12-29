@@ -34,7 +34,7 @@
       "delete":{"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"204":{},"400":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorEnvelope"}}}},"403":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorEnvelope"}}}},"404":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorEnvelope"}}}}}}
     },
     "/processes/{id}/logs": {"get":{
-      "parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}},{"in":"query","name":"cursor","schema":{"type":"string"}},{"in":"query","name":"limit","schema":{"minimum":0,"type":"integer"}},{"in":"query","name":"encoding","schema":{"type":"string"}},{"in":"query","name":"follow","schema":{"type":"boolean"}},{"in":"header","name":"Last-Event-ID","schema":{"type":["string","null"]}}],
+      "parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}},{"in":"query","name":"cursor","schema":{"type":"string"}},{"in":"query","name":"limit","schema":{"minimum":1,"type":"integer"}},{"in":"query","name":"encoding","schema":{"type":"string"}},{"in":"query","name":"follow","schema":{"type":"boolean"}},{"in":"header","name":"Last-Event-ID","schema":{"type":["string","null"]}}],
       "responses":{
         "200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ProcessLogsResponse"}},"text/event-stream":{}}},
         "400":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorEnvelope"}}}},

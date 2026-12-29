@@ -53,11 +53,11 @@ func parseLogOptions(query url.Values) (logOptions, *failure) {
 		return logOptions{}, bad
 	}
 	if query.Has("limit") {
-		limit, err := strconv.Atoi(query.Get("limit"))
-		if err != nil || limit < 0 {
+		limit, err := strconv.ParseUint(query.Get("limit"), 10, 64)
+		if err != nil {
 			return logOptions{}, bad
 		}
-		options.limit = min(limit, 5000)
+		options.limit = int(min(limit, 5000))
 	}
 	return options, nil
 }
