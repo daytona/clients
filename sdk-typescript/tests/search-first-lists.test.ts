@@ -168,7 +168,9 @@ describe.each(['memory_bytes', 'disk_bytes'])('snapshot %s', (field) => {
       async (client) => ({ items: [await client.v2.snapshots.get('snap-one')] }))
     expect(result.paths).toEqual(['/snapshots/snap-one'])
     expect(result.error).toBeInstanceOf(BadRequestError)
-    expect(result.error).toMatchObject({ source: 'SDK', message: expect.stringContaining(field) })
+    expect(result.error).toMatchObject({
+      statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining(field),
+    })
   })
 })
 

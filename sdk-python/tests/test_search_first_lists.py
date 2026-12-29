@@ -276,7 +276,8 @@ async def test_snapshot_rejects_non_integer_sizes(field: str, value: str | float
     )
     assert paths == ["/snapshots/snap_1"]
     assert isinstance(error, BadRequestError)
-    assert error.source == "SDK" and field in str(error)
+    assert (error.status_code, error.code, error.source) == (400, "BAD_REQUEST", "SDK")
+    assert field in str(error)
 
 
 @pytest.mark.parametrize(("status", "code"), [(501, "SEARCH_NOT_CONFIGURED"), (404, "NOT_FOUND")])

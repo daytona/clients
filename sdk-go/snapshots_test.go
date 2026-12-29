@@ -125,6 +125,12 @@ func TestSnapshotsGet_whenFieldTypesAreMalformed(t *testing.T) {
 			_, err := client.Snapshots().Get(t.Context(), "snap", nil)
 			// Then no invalid snapshot is returned.
 			require.ErrorIs(t, err, ErrBadRequest)
+			var detail *Error
+			require.ErrorAs(t, err, &detail)
+			require.Equal(t, http.StatusBadRequest, detail.StatusCode)
+			require.Equal(t, CodeBadRequest, detail.Code)
+			require.Equal(t, SourceSDK, detail.Source)
+			require.Contains(t, detail.Message, tt.field)
 		})
 	}
 }
