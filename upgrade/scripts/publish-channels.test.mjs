@@ -462,7 +462,7 @@ test('CLI release: an unknown channel fails before anything is published', (cont
 // one repeats). watchExit: the tap run's result. runsReadable: whether the
 // token can list the tap's runs.
 // v0Running / v0ReleaseRunning: the counts of in-progress release/v0
-// release-2x.yaml / release.yaml runs successive checks see.
+// sdk_publish.yaml / release.yaml runs successive checks see.
 // urlRepo: the repository the formula's url lines download from;
 // beforeUrlRepo: the one they name before the tap run.
 function homebrewGh(root, { v0Running = ['0'], v0ReleaseRunning = ['0'], before = '0.231.0', formulaVersion, watchExit = 0, runsReadable = true, clockStep = 100, urlRepo = 'daytona/clients', beforeUrlRepo = urlRepo }) {
@@ -481,7 +481,7 @@ function homebrewGh(root, { v0Running = ['0'], v0ReleaseRunning = ['0'], before 
   executable(join(root, 'bin/gh'), [
     'echo "$*" >> "$GH_LOG"',
     'if [[ "$*" == "run list --repo daytona/clients"* ]]; then',
-    '  q="$ROOT/v0-running"; [[ "$*" != *"--workflow release.yaml "* ]] || q="$ROOT/v0-release-running"',
+    '  case "$*" in *"--workflow sdk_publish.yaml "*) q="$ROOT/v0-running" ;; *"--workflow release.yaml "*) q="$ROOT/v0-release-running" ;; *) echo "unexpected gh $*" >&2; exit 1 ;; esac',
     '  [[ "$*" == *"--branch release/v0 --status in_progress"* ]] || { echo "unexpected gh $*" >&2; exit 1; }',
     '  head -n 1 "$q"; if [ "$(wc -l < "$q")" -gt 0 ]; then sed -i 1d "$q"; fi; exit 0',
     'fi',

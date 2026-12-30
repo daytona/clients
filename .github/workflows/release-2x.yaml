@@ -1883,11 +1883,11 @@ jobs:
           tap=daytonaio/homebrew-cli
           [ -n "$FORMULA" ] && [ -n "$EVENT" ] && [ -n "$TAP_WORKFLOW" ] || { echo "::error::the gate derived no Homebrew formula for channel '${CHANNEL}'"; exit 1; }
           if [ "$CHANNEL" = stable ]; then
-            # release/v0's release-2x.yaml may still move the formula, and
+            # release/v0's sdk_publish.yaml (Publish 0.x) may still move the formula, and
             # its release.yaml re-pins GitHub's Latest.
             for i in $(seq 1 60); do
               running=0
-              for workflow in release-2x.yaml release.yaml; do
+              for workflow in sdk_publish.yaml release.yaml; do
                 n="$(GH_TOKEN="$REPO_TOKEN" gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --branch release/v0 --status in_progress --json databaseId --jq 'length')"
                 running=$(( running + n ))
               done
