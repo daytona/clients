@@ -34,6 +34,11 @@ type apiRequest struct {
 	defaultTTL     bool
 	defaultAction  bool
 	idempotencyKey string
+	// region is sent as x-daytona-region: the region of the reservation the
+	// call names, when the router cannot find it (routeReservation).
+	region string
+	// routeNote is set when routeReservation could not name the region.
+	routeNote string
 	// retryKey is the key of a sandbox create or fork as the caller would
 	// send it back: the body's idempotency_key, else the generated header
 	// key. bodyKey says which.
@@ -111,6 +116,9 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 	}
 	if call.idempotencyKey != "" {
 		req.Header.Set("Idempotency-Key", call.idempotencyKey)
+	}
+	if call.region != "" {
+		req.Header.Set("X-Daytona-Region", call.region)
 	}
 	// The underlying transport retains authentication/relay behavior, but the
 	// HTTP wrapper follows no redirect and performs no implicit write replay.

@@ -201,8 +201,8 @@ func TestReservationGet_showsMacSoftware(t *testing.T) {
 		want     [4]string
 	}{
 		"present": {
-			`,"software":{"version":"2.0.0","build_sha":"0123456789abcdef","built_at":"2026-10-01T00:00:00Z","features":["network_policy","future_option"]}`,
-			[4]string{"2.0.0", "0123456789abcdef", "2026-10-01T00:00:00Z", "network_policy,future_option"},
+			`,"software":{"version":"2.0.0","build_sha":"0123456789abcdef","built_at":"2026-10-01T00:00:00Z","features":["network_policy","outbound_proxy_transparent_tcp","future_option"]}`,
+			[4]string{"2.0.0", "0123456789abcdef", "2026-10-01T00:00:00Z", "network_policy,outbound_proxy_transparent_tcp,future_option"},
 		},
 		"null details, no features": {
 			`,"software":{"version":null,"build_sha":null,"built_at":null,"features":[]}`,

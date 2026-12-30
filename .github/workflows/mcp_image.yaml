@@ -8,8 +8,9 @@
 # A tag is never moved: when both already exist on one digest the run is a
 # no-op; any other existing state fails.
 #
-# sdk_publish.yaml calls this after a CLI release that carries the MCP module.
-# Dispatch it by hand to publish the image of an existing release:
+# sdk_publish.yaml calls this after a CLI release that carries the MCP module;
+# that run's own approval covers the image. Dispatch it by hand to publish the
+# image of an existing release (one approval):
 #   gh workflow run mcp_image.yaml -f version=v2.10.0
 #
 # The binaries come from the published GitHub release and are checked against
@@ -46,12 +47,33 @@ env:
   BUILDX_NO_DEFAULT_ATTESTATIONS: 1
 
 jobs:
+  # Every run asks for the one approval here, on `release-approval` (required
+  # reviewers, holds nothing), before `image` uses `release` (the credentials,
+  # no reviewers). The only exception is a call from this repository's
+  # sdk_publish.yaml, which calls this only after its own approval: in a
+  # reusable workflow `github.workflow_ref` names the CALLING workflow, so no
+  # other caller and no dispatch can skip this job.
+  approve:
+    name: Approve ghcr.io/daytona/mcp:${{ inputs.version }}
+    if: ${{ !startsWith(github.workflow_ref, format('{0}/.github/workflows/sdk_publish.yaml@', github.repository)) }}
+    runs-on: ubuntu-latest
+    environment: release-approval
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          VERSION: ${{ inputs.version }}
+        run: echo "Approved publishing ghcr.io/daytona/mcp:${VERSION}"
+
   image:
     name: Publish ghcr.io/daytona/mcp:${{ inputs.version }}
+    needs: approve
+    if: >-
+      !cancelled() && (needs.approve.result == 'success'
+      || (needs.approve.result == 'skipped' && startsWith(github.workflow_ref, format('{0}/.github/workflows/sdk_publish.yaml@', github.repository))))
     runs-on: ubuntu-latest
-    # The release environment's reviewers approve every publish, as for the
-    # other release targets: a release/* name alone proves nothing about who
-    # wrote the branch.
+    # Runs only behind an approval, as every release target does: a branch
+    # name alone proves nothing about who wrote the branch.
     environment: release
     permissions:
       contents: read      # the release, its assets and tags
@@ -61,12 +83,12 @@ jobs:
     steps:
       # The Dockerfile comes from the dispatch ref and tags are never moved,
       # so only a protected ref may publish (as sdk_publish.yaml requires).
-      - name: Require main or release/*
+      - name: Require main or release/v0
         run: |
           set -euo pipefail
           case "$GITHUB_REF" in
-            refs/heads/main|refs/heads/release/*) ;;
-            *) echo "::error::run this workflow from main or a release/* branch (got '${GITHUB_REF}'): the image's tags are permanent"; exit 1 ;;
+            refs/heads/main|refs/heads/release/v0) ;;
+            *) echo "::error::run this workflow from main or release/v0 (got '${GITHUB_REF}'): the image's tags are permanent and the release environments admit no other ref"; exit 1 ;;
           esac
 
       - name: Resolve the release

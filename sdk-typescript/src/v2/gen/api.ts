@@ -2265,7 +2265,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List reservations */
+        /**
+         * List reservations
+         * @description Returns the organization's open reservations and those that ended in the last 30 days, newest first. Both filters apply before pagination. To keep the same selection, repeat the filters on each page.
+         */
         get: operations["list_reservations"];
         put?: never;
         /** Create a reservation */
@@ -6942,13 +6945,14 @@ export interface components {
          *     - `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`.
          *     - `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`.
          *     - `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`.
+         *     - `outbound_proxy_transparent_tcp`: send outbound TCP connections through that proxy with `outbound_proxy.transparent_tcp`. You cannot combine it with allow lists or passthrough domains.
          *     - `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them.
          *     - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.
          *     - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.
          *     - `ca_certificates`: trust your own certificate authorities with `ca_certificates`.
          *     - `desktop_resolution`: choose the desktop size with `desktop.resolution`.
          */
-        MacReservationFeature: ("network_policy" | "outbound_proxy" | "outbound_proxy_credentials" | "outbound_proxy_identity" | "passthrough_domains" | "identity_tokens" | "identity_fetch" | "ca_certificates" | "desktop_resolution") | (string & {});
+        MacReservationFeature: ("network_policy" | "outbound_proxy" | "outbound_proxy_credentials" | "outbound_proxy_identity" | "outbound_proxy_transparent_tcp" | "passthrough_domains" | "identity_tokens" | "identity_fetch" | "ca_certificates" | "desktop_resolution") | (string & {});
         /** @description A Mac reservation with its pagination cursor. */
         MacReservationListItem: components["schemas"]["MacReservation"] & {
             /** @description Opaque token that resumes immediately after this reservation. */
@@ -21113,6 +21117,10 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque continuation token returned as `next_cursor` by a previous request */
                 cursor?: components["parameters"]["Cursor"];
+                /** @description Comma-separated reservation statuses. Return reservations matching any of them. */
+                status?: components["schemas"]["MacReservationStatus"][];
+                /** @description Return only reservations that belong to this project, including those moved to it. */
+                project_id?: string;
             };
             header?: never;
             path?: never;
@@ -21130,7 +21138,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReservationPage"];
                 };
             };
-            /** @description The limit or cursor is invalid (`BAD_REQUEST`) */
+            /** @description The limit, cursor, status or project ID is invalid (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];

@@ -671,9 +671,10 @@ one image's id and another image's name is ambiguous: `list_builds` and
   addresses. Port 80 is for HTTP and port 443 requires TLS with a server name,
   so SSH on 443 closes. Enabling this mode ends open connections. Omit the
   allow lists and `passthrough_domains`, and omit `block_all` or set it to
-  `True`. You need a reserved Mac that supports transparent TCP and cannot
-  attach volumes. These limits also apply to copies of disks that received
-  stand-in addresses, even after opting out.
+  `True`. Use an existing reservation where `reservation.software is not None`
+  and `"outbound_proxy_transparent_tcp" in reservation.software.features`.
+  You cannot attach volumes. These limits also apply to copies of disks that
+  received stand-in addresses, even after opting out.
 
   **An update replaces the whole policy.** Omitting `transparent_tcp` turns
   it off, even if you keep the proxy. Keep `block_all=True` to continue

@@ -52,6 +52,7 @@ WIRE: Final = {
             "outbound_proxy",
             "outbound_proxy_credentials",
             "outbound_proxy_identity",
+            "outbound_proxy_transparent_tcp",
             "passthrough_domains",
             "identity_tokens",
             "identity_fetch",
@@ -198,10 +199,11 @@ def test_the_known_mac_features_are_the_contracts() -> None:
 
 @pytest.mark.anyio
 async def test_an_unknown_mac_feature_keeps_its_name_and_position() -> None:
-    result = await _get_with_software({"features": ["future_option", "ca_certificates"]})
+    raw = ("future_option", "outbound_proxy_transparent_tcp", "ca_certificates")
+    result = await _get_with_software({"features": list(raw)})
     # version, build_sha and built_at are omitted: each reads None.
     assert result.software == MacReservationSoftware(
-        features=("unknown", "ca_certificates"), raw_features=("future_option", "ca_certificates")
+        features=("unknown", "outbound_proxy_transparent_tcp", "ca_certificates"), raw_features=raw
     )
 
 

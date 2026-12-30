@@ -93,6 +93,9 @@ func (e executor) prepare(ctx context.Context, in executionInput) (apiRequest, e
 			return apiRequest{}, err
 		}
 	}
+	if err := e.routeReservation(ctx, &call, in); err != nil {
+		return apiRequest{}, err
+	}
 	if err := e.defaults(ctx, &call); err != nil {
 		return apiRequest{}, err
 	}
@@ -137,13 +140,23 @@ func (e executor) execute(ctx context.Context, in executionInput) (result *mcp.C
 			out, err = call.run(ctx)
 		}
 		if err != nil {
+			hints := []string{}
 			if hint := call.retryKeyHint(err); hint != "" {
-				err = &hintedError{err: err, hint: hint}
+				hints = append(hints, hint)
+			}
+			if call.routeNote != "" {
+				hints = append(hints, call.routeNote)
+			}
+			if len(hints) > 0 {
+				err = &hintedError{err: err, hint: strings.Join(hints, "; ")}
 			}
 			return fail(err)
 		}
 	}
 	out.Notes = append(out.Notes, call.notes...)
+	if call.routeNote != "" {
+		out.Notes = append(out.Notes, call.routeNote)
+	}
 	out, err = fitResponse(out)
 	if err != nil {
 		return fail(err)

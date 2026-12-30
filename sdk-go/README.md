@@ -744,7 +744,9 @@ UDP, is blocked. Port 80 accepts only HTTP and port 443 only TLS with a server
 name, so SSH on port 443 closes. Enabling this on a running sandbox closes
 its open connections.
 
-Use an existing reservation on a Mac that supports transparent TCP.
+Use an existing reservation whose `Software` is not nil and whose
+`Software.Features` contains `MacReservationFeatureOutboundProxyTransparentTCP`
+(`outbound_proxy_transparent_tcp`).
 `Reservation: "new"` is rejected and auto-reserve is unavailable. Do not
 attach volumes. These limits also apply to copies of disks that received
 stand-in addresses, even after opting out. Omit `AllowDomains`, `AllowCIDRs`

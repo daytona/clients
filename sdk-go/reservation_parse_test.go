@@ -4,6 +4,7 @@
 package daytona
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -148,16 +149,31 @@ func reservationWithSoftware(t *testing.T, software any) (*MacReservation, error
 }
 
 func TestReservationsReadMacSoftware(t *testing.T) {
-	known := []string{
-		"network_policy", "outbound_proxy", "outbound_proxy_credentials", "outbound_proxy_identity",
-		"passthrough_domains", "identity_tokens", "identity_fetch", "ca_certificates",
-		"desktop_resolution",
+	features := []MacReservationFeature{
+		MacReservationFeatureNetworkPolicy, MacReservationFeatureOutboundProxy,
+		MacReservationFeatureOutboundProxyCredentials, MacReservationFeatureOutboundProxyIdentity,
+		MacReservationFeatureOutboundProxyTransparentTCP, MacReservationFeaturePassthroughDomains,
+		MacReservationFeatureIdentityTokens, MacReservationFeatureIdentityFetch,
+		MacReservationFeatureCACertificates, MacReservationFeatureDesktopResolution,
 	}
-	features := make([]MacReservationFeature, len(known))
-	for i, value := range known {
-		require.True(t, wire.MacReservationFeature(value).Valid(), value)
-		features[i] = MacReservationFeature(value)
+	known := make([]string, len(features))
+	for i, feature := range features {
+		require.True(t, wire.MacReservationFeature(feature).Valid(), feature)
+		known[i] = string(feature)
 	}
+	t.Run("every contract feature has a name", func(t *testing.T) {
+		var contract struct {
+			Components struct {
+				Schemas struct {
+					MacReservationFeature struct {
+						Enum []string `json:"enum"`
+					} `json:"MacReservationFeature"`
+				} `json:"schemas"`
+			} `json:"components"`
+		}
+		require.NoError(t, json.Unmarshal(readRouteSibling(t, "../contract/api-openapi.json"), &contract))
+		require.ElementsMatch(t, contract.Components.Schemas.MacReservationFeature.Enum, known)
+	})
 	for name, test := range map[string]struct {
 		software any
 		want     MacReservationSoftware
@@ -167,10 +183,12 @@ func TestReservationsReadMacSoftware(t *testing.T) {
 			MacReservationSoftware{Features: features, RawFeatures: known},
 		},
 		"an unknown feature keeps its name and position": {
-			map[string]any{"features": []string{"future_option", "ca_certificates"}},
+			map[string]any{"features": []string{"future_option", "outbound_proxy_transparent_tcp", "ca_certificates"}},
 			MacReservationSoftware{
-				Features:    []MacReservationFeature{MacReservationFeatureUnknown, MacReservationFeatureCACertificates},
-				RawFeatures: []string{"future_option", "ca_certificates"},
+				Features: []MacReservationFeature{
+					MacReservationFeatureUnknown, MacReservationFeatureOutboundProxyTransparentTCP, MacReservationFeatureCACertificates,
+				},
+				RawFeatures: []string{"future_option", "outbound_proxy_transparent_tcp", "ca_certificates"},
 			},
 		},
 		"null details and no features": {
