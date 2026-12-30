@@ -1,0 +1,19 @@
+changelog.d/hosted-mcp-reservation-region.fixed.md
+  s_5bfc2eb2408bf8::t_89c0886ce33d27 8-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6adc54d450d109592eb65df849adff0ab268dcdb",
+  "prompts": {},
+  "sessions": {
+    "s_5bfc2eb2408bf8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d67600927ffeXX6UU5D4aEE6XE",
+        "model": "claude-opus-5-5-fast"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
