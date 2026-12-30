@@ -881,7 +881,8 @@ test('attest-cli: only the attesting job can write attestations, and it attests 
 // Every job of every workflow file, with the keys that decide when it may use
 // credentials. Job names may be any GitHub job id; `environment:` may be a
 // scalar (quoted or not) or a mapping with `name:`; `if:` may be folded.
-const OPAQUE_YAML = /^\s*(- +)?\?(\s|$)|^\s*(- +)?<<\s*:|[:\-,[{]\s+[&*][A-Za-z0-9_-]+/;
+// Explicit keys, merge keys, anchors/aliases, and double-quoted keys with escapes.
+const OPAQUE_YAML = /^\s*(- +)?\?(\s|$)|^\s*(- +)?<<\s*:|[:\-,[{]\s+[&*][A-Za-z0-9_-]+|^\s*(- +)?"[^"]*\\[^"]*"\s*:(\s|$)/;
 const JOB_HEADER = /^ {2}(['"]?)([A-Za-z_][A-Za-z0-9_-]*)\1:\s*(#.*)?$/;
 
 function workflowJobs(text) {
@@ -970,10 +971,10 @@ test('release environment: every job holding the credentials runs behind the one
   const found = {};
   for (const file of files) {
     const text = readFileSync(join(dir, file), 'utf8');
-    // Fail closed: explicit keys (`? key`), merge keys and anchors/aliases can
-    // give a job an environment this line-based reader does not see.
+    // Fail closed: explicit keys (`? key`), merge keys, anchors/aliases and escaped
+    // quoted keys can give a job an environment this line-based reader does not see.
     const opaque = text.split('\n').find((line) => !/^\s*#/.test(line) && OPAQUE_YAML.test(line));
-    assert.equal(opaque, undefined, `${file}: no explicit keys, merge keys, anchors or aliases`);
+    assert.equal(opaque, undefined, `${file}: no explicit keys, merge keys, anchors, aliases or escaped keys`);
     const jobs = workflowJobs(text);
     // Fail closed: each environment key is a plain job-level literal, and the jobs below account for all of them.
     const keys = environmentKeys(text);
