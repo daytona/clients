@@ -24,8 +24,8 @@ env:
   CLI_BINARY_NAME: ${{ github.ref == 'refs/heads/release/v0' && vars.DAYTONA_V0_CUTOVER == 'true' && 'daytona-v0' || 'daytona' }}
 
 jobs:
-  # Off the environment, so its summary is on the run page while `release`
-  # waits for approval.
+  # Off the environments, so its summary is on the run page while `approve`
+  # waits.
   plan:
     name: Show the plan
     if: github.repository == 'daytona/clients'
@@ -51,7 +51,7 @@ jobs:
             echo "|---|---|"
             echo "| \`version\` | \`${VERSION}\` |"
             echo
-            echo "After approval of the \`release\` environment, \`release\`:"
+            echo "After approval (\`release-approval\`), \`release\`:"
             echo
             echo "1. validates \`${VERSION}\` (vX.Y.Z[-suffix]; on a release/vN branch, only vN.x) — this plan does not check it, a refused version fails here before anything is tagged;"
             echo "2. pushes the Go module tags \`api-client-go/${VERSION}\`, \`toolbox-api-client-go/${VERSION}\`, \`sdk-go/${VERSION}\` (existing ones are skipped);"
@@ -62,14 +62,29 @@ jobs:
             echo "\`attest_cli\` then attests the uploaded CLI binaries. No SDK is published to a registry and the Homebrew tap is not touched (that is SDK and CLI Publish)."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  release:
+  # The run's one approval: the only job on `release-approval`, which has the
+  # required reviewers and holds nothing. `release` holds the credentials and
+  # no reviewers, so `release` runs only after this job.
+  approve:
+    name: Approve
     needs: plan
     if: github.repository == 'daytona/clients'
+    runs-on: ubuntu-latest
+    environment: release-approval
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: echo "Approved releasing ${VERSION_INPUT}"
+
+  release:
+    needs: approve
+    if: github.repository == 'daytona/clients'
     runs-on: blacksmith-16vcpu-ubuntu-2404
-    # GITHUBBOT_TOKEN lives only in the `release` environment; the run waits
-    # for required-reviewer approval before secrets resolve. This is the only
-    # job on the environment, so a run needs a single approval; keep new
-    # environment work (such as the go.sum sync below) inside it.
+    # GITHUBBOT_TOKEN lives only in the `release` environment, which has no
+    # reviewers: this job runs only after `approve`. Keep new environment work
+    # (such as the go.sum sync below) inside it, or behind `approve`.
     environment: release
     permissions:
       contents: write

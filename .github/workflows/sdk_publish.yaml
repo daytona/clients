@@ -44,8 +44,8 @@ env:
 permissions: {}
 
 jobs:
-  # Off the environment, so its summary is on the run page while `publish`
-  # waits for approval. The tap row mirrors "Resolve Homebrew tap updates" and
+  # Off the environments, so its summary is on the run page while `approve`
+  # waits. The tap row mirrors "Resolve Homebrew tap updates" and
   # "Validate daytona-v0 version" below; keep them in sync.
   plan:
     name: Show the plan
@@ -104,7 +104,7 @@ jobs:
             echo "| \`rubygems_pkg_version\` | $(or_dash "$RUBYGEMS_PKG_VERSION") |"
             echo "| \`maven_pkg_version\` | $(or_dash "$MAVEN_PKG_VERSION") |"
             echo
-            echo "After approval of the \`release\` environment, the \`publish\` legs run in parallel:"
+            echo "After approval (\`release-approval\`), the \`publish\` legs run in parallel:"
             echo
             echo "| Leg | Version | Goes to |"
             echo "|---|---|---|"
@@ -116,15 +116,29 @@ jobs:
             echo "| CLI (Homebrew tap) | $(or_dash "$VERSION") | ${tap} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  publish:
+  # The run's one approval: the only job on `release-approval`, which has the
+  # required reviewers and holds nothing. `release` holds the credentials and
+  # no reviewers, so `publish` runs only after this job.
+  approve:
+    name: Approve
     needs: plan
     if: github.repository == 'daytona/clients'
     runs-on: ubuntu-latest
-    # Publish credentials live in the `release` environment: every run waits
-    # for required-reviewer approval before secrets resolve. Any branch may
-    # deploy (alpha/beta prereleases publish from non-main refs). This is the
-    # only job on the environment, and all its matrix legs wait at once, so a
-    # run needs a single approval; keep new environment work inside it.
+    environment: release-approval
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: echo "Approved publishing ${VERSION_INPUT}"
+
+  publish:
+    needs: approve
+    if: github.repository == 'daytona/clients'
+    runs-on: ubuntu-latest
+    # Publish credentials live in the `release` environment, which has no
+    # reviewers: every matrix leg runs only after `approve`. Keep new
+    # environment work inside this job, or behind `approve`.
     environment: release
     permissions:
       contents: read

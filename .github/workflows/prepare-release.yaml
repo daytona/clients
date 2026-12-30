@@ -17,8 +17,8 @@ env:
   BASE_BRANCH: ${{ startsWith(github.ref, 'refs/heads/release/') && github.ref_name || 'main' }}
 
 jobs:
-  # Off the environment, so its summary is on the run page while `prepare`
-  # waits for approval.
+  # Off the environments, so its summary is on the run page while `approve`
+  # waits.
   plan:
     name: Show the plan
     if: github.repository == 'daytona/clients'
@@ -44,7 +44,7 @@ jobs:
             echo "|---|---|"
             echo "| \`version\` | \`${VERSION}\` |"
             echo
-            echo "After approval of the \`release\` environment, \`prepare\`:"
+            echo "After approval (\`release-approval\`), \`prepare\`:"
             echo
             echo "1. validates \`${VERSION}\` (vX.Y.Z[-suffix]; on a release/vN branch, only vN.x) — this plan does not check it, a refused version fails here with nothing pushed;"
             echo "2. runs \`yarn prepare-release\` on branch \`prepare-release-${VERSION}\` (the nx \`prepare-release\` targets commit the version bumps);"
@@ -53,12 +53,28 @@ jobs:
             echo "Nothing is published or tagged."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  prepare:
+  # The run's one approval: the only job on `release-approval`, which has the
+  # required reviewers and holds nothing. `release` holds the credentials and
+  # no reviewers, so `prepare` runs only after this job.
+  approve:
+    name: Approve
     needs: plan
     if: github.repository == 'daytona/clients'
+    runs-on: ubuntu-latest
+    environment: release-approval
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: echo "Approved preparing ${VERSION_INPUT}"
+
+  prepare:
+    needs: approve
+    if: github.repository == 'daytona/clients'
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    # GITHUBBOT_TOKEN lives only in the `release` environment; the run waits
-    # for required-reviewer approval before secrets resolve.
+    # GITHUBBOT_TOKEN lives only in the `release` environment, which has no
+    # reviewers: this job runs only after `approve`.
     environment: release
     permissions:
       contents: write
