@@ -1,0 +1,75 @@
+AGENTS.md
+  s_97d5e889302da1::t_3ba16657028850 1181-1182
+changelog.d/image-region-request.changed.md
+  s_97d5e889302da1::t_c3481bdeb80948 1-9
+cli/README.md
+  s_97d5e889302da1::t_147fc5ffac4f34 1976
+cli/cmd/image_create.go
+  s_97d5e889302da1::t_43beafa5272914 18,68,80
+cli/cmd/image_direct_upload.go
+  s_97d5e889302da1::t_6fd66ec421d95e 21,168,182,196
+cli/cmd/image_list.go
+  s_97d5e889302da1::t_e58e3861e0d5f5 68
+cli/cmd/image_multipart.go
+  s_97d5e889302da1::t_d4d5abf0edc92c 25,42,180,214
+cli/cmd/image_region.go
+  s_97d5e889302da1::t_074ff8bd4ccb28 10,38,67,70,87
+cli/internal/mcp/tools/create_import_test.go
+  s_97d5e889302da1::t_0c06e7977d62ef 106-138
+cli/internal/mcp/tools/create_wait.go
+  s_97d5e889302da1::t_227db40e3c944e 16,32-35,45
+cli/internal/regions/image_builder.go
+  s_97d5e889302da1::t_83298f2b1c574a 1-48
+cli/internal/regions/image_builder_test.go
+  s_97d5e889302da1::t_98d6c7114ed4a6 1-26
+docs/adr/0006-image-builder-local-context.md
+  s_97d5e889302da1::t_002d1bd6f9b38a 129-133
+sdk-go/api_supplied_url_test.go
+  s_97d5e889302da1::t_259d391ebf480b 190,228
+sdk-go/capture_acknowledgement_test.go
+  s_97d5e889302da1::t_326ad8c32292d8 73
+sdk-go/context_upload.go
+  s_97d5e889302da1::t_22c77d3e3f741c 46,57,92,95
+sdk-go/context_upload_cleanup_test.go
+  s_97d5e889302da1::t_08bfcd1c94b8a5 60,118-122,125-128
+sdk-go/context_upload_port_test.go
+  s_97d5e889302da1::t_0fd676b5df9d28 35
+sdk-go/context_upload_reopen_unix_test.go
+  s_97d5e889302da1::t_c175892d43308b 66
+sdk-go/context_upload_response_test.go
+  s_97d5e889302da1::t_b37f8ac3204861 57,76,100,119
+sdk-go/context_upload_test.go
+  s_97d5e889302da1::t_063decb3275452 65,107,145
+sdk-go/image_options.go
+  s_97d5e889302da1::t_28799eb0d9ec9a 124-125,128
+sdk-go/images_build.go
+  s_97d5e889302da1::t_2d542eea19f3ab 54,58-59,138,142-143
+sdk-python/src/daytona/v2/_context_upload.py
+  s_97d5e889302da1::t_d36452680fe9a6 27,38,367,369-370,376-378,386,395-396
+sdk-python/src/daytona/v2/_core.py
+  s_97d5e889302da1::t_e4138ccb3eeabb 320
+sdk-python/src/daytona/v2/services.py
+  s_97d5e889302da1::t_73170ffbfb1efb 276,298
+sdk-python/tests/test_api_supplied_urls.py
+  s_97d5e889302da1::t_6e50afb380509f 301,324
+sdk-python/tests/test_interpreter_shutdown.py
+  s_97d5e889302da1::t_799f70ac4321b7 459
+sdk-typescript/src/v2/Images.ts
+  s_97d5e889302da1::t_7ddafae941a804 35,180,191,193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "273caafcc45e0cf0e1070f171a5ffcb36ff39c9a",
+  "prompts": {},
+  "sessions": {
+    "s_97d5e889302da1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d40f4ab53ffeq6645L7iUf5zeM",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
