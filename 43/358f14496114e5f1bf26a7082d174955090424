@@ -1,0 +1,29 @@
+.github/workflows/mcp_image.yaml
+  s_1cb13272f141d3::t_8e10862c046d07 11-13,32-36,55-70,73-76,78-79
+.github/workflows/prepare-release.yaml
+  s_1cb13272f141d3::t_a62a5613caba85 5,27-28,60,66,69-72,76-89,174
+.github/workflows/sdk_publish.yaml
+  s_1cb13272f141d3::t_7df4f348983261 1,3,12,77-81,93-100,153-161,233-234,604-606,664,702,706-724,1005,1092,1192,1267,1273,1276-1278,1280-1282,1289,1291-1292,1662,2188-2190,2205,2209,2223,2283,2318,2320,2363
+cli/README.md
+  s_1cb13272f141d3::t_237d4a728141c1 75
+docs/RELEASING.md
+  s_1cb13272f141d3::t_3d8a17fc12fcf9 13,68-72,166-173,191-195,264,271,364-365,403,587
+upgrade/scripts/publish-channels.test.mjs
+  s_1cb13272f141d3::t_f37cffc79f7e12 881-915,965,977-997
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "43358f14496114e5f1bf26a7082d174955090424",
+  "prompts": {},
+  "sessions": {
+    "s_1cb13272f141d3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d4700c469ffe5UqlpySWZZ74Ej",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
