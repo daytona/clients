@@ -1,0 +1,16 @@
+cli/README.md
+  h_5fc330b445be98 352-353
+sdk-go/sandbox_lifecycle_fork.go
+  h_5fc330b445be98 19-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "720c4bd62825a8d819cb647f55a196128a054834",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
