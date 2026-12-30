@@ -42,6 +42,25 @@ SENSITIVE_PROPERTIES = frozenset(
         ("BuildContextUploadPart", "url"),
         # The signed token is the hostname's first label.
         ("SignedPreviewUrl", "url"),
+        # A signed file link; the signature and the visible fields recompose it.
+        ("SignedFileUrl", "signature"),
+        ("SignedFileUrl", "url"),
+        # The link embeds the invitation token.
+        ("InvitationWithToken", "accept_url"),
+        # Single-use value that opens the event stream.
+        ("SandboxEventTicket", "ticket"),
+        # Whoever holds one of these links can open the session it was issued for.
+        ("SsoSetupLink", "url"),
+        ("BillingSession", "url"),
+        # Whoever holds one of these hosted links can open the invoice or
+        # receipt without signing in to Daytona.
+        ("Charge", "invoice_url"),
+        ("Charge", "receipt_url"),
+        ("Invoice", "file_url"),
+        # Every git config value is redacted on purpose, harmless ones included:
+        # one can be an http.<url>.extraheader Authorization header.
+        ("SetConfigRequest", "value"),
+        ("GitConfigResponse", "value"),
     }
 )
 REF_PREFIX = "#/components/schemas/"

@@ -19,21 +19,59 @@ from pydantic import BaseModel
 from daytona.v2._gen import api as api_models
 from daytona.v2._gen import toolbox as toolbox_models
 from daytona.v2._gen.api.models.aws_secret_credentials import AwsSecretCredentials
+from daytona.v2._gen.api.models.billing_session import BillingSession
 from daytona.v2._gen.api.models.build_context_upload import BuildContextUpload
+from daytona.v2._gen.api.models.charge import Charge
+from daytona.v2._gen.api.models.charge_page import ChargePage
+from daytona.v2._gen.api.models.invitation_with_token import InvitationWithToken
+from daytona.v2._gen.api.models.invoice import Invoice
+from daytona.v2._gen.api.models.invoice_page import InvoicePage
 from daytona.v2._gen.api.models.lookup_invitation_request import LookupInvitationRequest
 from daytona.v2._gen.api.models.preview_url import PreviewUrl
 from daytona.v2._gen.api.models.project_api_key_with_token import ProjectApiKeyWithToken
+from daytona.v2._gen.api.models.sandbox_event_ticket import SandboxEventTicket
 from daytona.v2._gen.api.models.set_registry_request import SetRegistryRequest
 from daytona.v2._gen.api.models.set_secret_request import SetSecretRequest
+from daytona.v2._gen.api.models.signed_file_url import SignedFileUrl
 from daytona.v2._gen.api.models.signed_preview_url import SignedPreviewUrl
+from daytona.v2._gen.api.models.sso_setup_link import SsoSetupLink
 from daytona.v2._gen.api.models.update_secret_request import UpdateSecretRequest
 from daytona.v2._gen.api.models.webhook_portal_access import WebhookPortalAccess
 from daytona.v2._gen.toolbox.models.clone_request import CloneRequest
+from daytona.v2._gen.toolbox.models.git_config_response import GitConfigResponse
+from daytona.v2._gen.toolbox.models.set_config_request import SetConfigRequest
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET = "s3cr3t-credential-value"
 PREVIEW_URL = "https://8080-sbx.example.test/"
 REPO_URL = "https://git.example.test/repo.git"
+CHARGE = {
+    "id": "ch_1",
+    "amount_cents": 1000,
+    "currency": "usd",
+    "status": "succeeded",
+    "description": "Top-up",
+    "created_at": "2026-01-01T00:00:00Z",
+    "has_pdf": True,
+    "has_invoice": True,
+    "invoice_url": f"https://billing.example.test/invoice/{SECRET}",
+    "receipt_url": f"https://billing.example.test/receipt/{SECRET}",
+}
+INVOICE = {
+    "id": "in_1",
+    "number": "INV-1",
+    "payment_overdue": False,
+    "type": "subscription",
+    "status": "finalized",
+    "payment_status": "pending",
+    "currency": "usd",
+    "subtotal_amount_cents": 1000,
+    "total_amount_cents": 1000,
+    "total_due_amount_cents": 1000,
+    "taxes_amount_cents": 0,
+    "file_url": f"https://billing.example.test/invoice/{SECRET}",
+    "has_pdf": True,
+}
 
 
 def _generated_models() -> list[type[BaseModel]]:
@@ -71,6 +109,83 @@ def test_diagnostics_redact_credentials_but_serialization_keeps_them(model: Base
     assert SECRET in model.to_json()  # type: ignore[attr-defined]
     assert SECRET in json.dumps(model.to_dict())  # type: ignore[attr-defined]
     assert SECRET in json.dumps(model.model_dump(by_alias=True))
+
+
+@pytest.mark.parametrize(
+    ("model_type", "payload", "secrets"),
+    [
+        (
+            SignedFileUrl,
+            {
+                "url": f"https://files.example.test/w/a.txt?signature={SECRET}",
+                "method": "GET",
+                "path": "/w/a.txt",
+                "expires_at": "2026-01-01T00:00:00Z",
+                "signature": SECRET,
+            },
+            {"url", "signature"},
+        ),
+        (
+            InvitationWithToken,
+            {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "org_id": "00000000-0000-0000-0000-000000000002",
+                "email": "dev@example.test",
+                "roles": ["member"],
+                "status": "pending",
+                "created_at": "2026-01-01T00:00:00Z",
+                "expires_at": "2026-01-08T00:00:00Z",
+                "accept_url": f"https://app.example.test/invitations?token={SECRET}",
+            },
+            {"accept_url"},
+        ),
+        (
+            SandboxEventTicket,
+            {"ticket": SECRET, "expires_in_ms": 30000, "subprotocol": "daytona.events.v1"},
+            {"ticket"},
+        ),
+        (SsoSetupLink, {"url": f"https://sso.example.test/setup?token={SECRET}"}, {"url"}),
+        (BillingSession, {"url": f"https://billing.example.test/session/{SECRET}"}, {"url"}),
+        (Charge, CHARGE, {"invoice_url", "receipt_url"}),
+        (Invoice, INVOICE, {"file_url"}),
+        (
+            SetConfigRequest,
+            {
+                "key": "http.https://git.example.test/.extraheader",
+                "value": f"Authorization: Basic {SECRET}",
+                "scope": "global",
+            },
+            {"value"},
+        ),
+        (GitConfigResponse, {"value": f"Authorization: Basic {SECRET}"}, {"value"}),
+    ],
+)
+def test_links_tickets_and_git_config_values_stay_out_of_diagnostics(
+    model_type: type[BaseModel], payload: dict[str, object], secrets: set[str]
+) -> None:
+    model = model_type.from_dict(payload)  # type: ignore[attr-defined]
+
+    for diagnostic in (model.to_str(), repr(model), str(model)):
+        assert SECRET not in diagnostic
+        assert diagnostic.count("<redacted>") == len(secrets)
+    for serialized in (model.to_dict(), json.loads(model.to_json()), model.model_dump(by_alias=True)):
+        assert {name: serialized[name] for name in secrets} == {name: payload[name] for name in secrets}
+
+
+def test_billing_pages_hide_the_links_of_their_items() -> None:
+    charges = ChargePage.from_dict({"charges": [CHARGE]})
+    invoices = InvoicePage.from_dict({"invoices": [INVOICE]})
+    assert charges is not None and invoices is not None
+
+    for page in (charges, invoices):
+        for diagnostic in (page.to_str(), repr(page), str(page)):
+            assert SECRET not in diagnostic
+            assert "<redacted>" in diagnostic
+    for dumped in (charges.to_dict(), json.loads(charges.to_json()), charges.model_dump(by_alias=True)):
+        for name in ("invoice_url", "receipt_url"):
+            assert dumped["charges"][0][name] == CHARGE[name]
+    for dumped in (invoices.to_dict(), json.loads(invoices.to_json()), invoices.model_dump(by_alias=True)):
+        assert dumped["invoices"][0]["file_url"] == INVOICE["file_url"]
 
 
 def test_redaction_keeps_other_fields_and_missing_credentials_visible() -> None:
@@ -161,6 +276,15 @@ def test_generated_redaction_matches_the_marking_of_the_contract() -> None:
         "CloneRequest": {"username", "password"},
         "SignedPreviewUrl": {"token", "url"},
         "BuildContextUploadPart": {"url"},
+        "SignedFileUrl": {"signature", "url"},
+        "InvitationWithToken": {"accept_url"},
+        "SandboxEventTicket": {"ticket"},
+        "SsoSetupLink": {"url"},
+        "BillingSession": {"url"},
+        "Charge": {"invoice_url", "receipt_url"},
+        "Invoice": {"file_url"},
+        "SetConfigRequest": {"value"},
+        "GitConfigResponse": {"value"},
     }.items():
         assert props <= expected[model], model
 
