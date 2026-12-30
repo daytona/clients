@@ -1,0 +1,45 @@
+.github/workflows/upgrade-tool-ci.yaml
+  s_61721e1e95c107::t_1e28c7addec9cf 15-17,27-29
+CHANGELOG.md
+  s_b494c8e501bf74::t_8b4dc142becff9 15-19
+docs/RELEASING.md
+  s_613689bf95e01f::t_9d8179e76d5a48 252-254
+docs/adr/0002-versioning-and-release-lines.md
+  s_61721e1e95c107::t_2c2cd20b376715 71-74
+scripts/release-notes.sh
+  s_61721e1e95c107::t_593b2f4bd7ae52 33-34
+scripts/release-notes_test.sh
+  s_61721e1e95c107::t_1f1ba01654112e 87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "386446cc7e9b256f0290f54323bf7745933f70ea",
+  "prompts": {},
+  "sessions": {
+    "s_613689bf95e01f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d38c9c2b4ffe8fEdBstaMl8Q6L",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_61721e1e95c107": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d38a3c2d9ffe20uW7LT6Llnk3M",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_b494c8e501bf74": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d38c9d780ffeVTwbC7GtSPpKH8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
