@@ -1288,7 +1288,8 @@ class AsyncDaytona:
         kvm = config.get("kvm")
         # The region the sandbox reports, as a read returns it; a response
         # without one keeps the requested region, else the id's tag. Requests
-        # and event sockets still follow the id, never this value.
+        # still follow the id, and event sockets the id's region tag; only an
+        # id without a tag keys its event socket on this value.
         reported_region = data.get("region_id")
         region = reported_region if isinstance(reported_region, str) and reported_region else target
         info = _SandboxInfo(

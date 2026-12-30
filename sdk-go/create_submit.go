@@ -185,8 +185,9 @@ func (c *Client) parseCreated(raw JSONValue, prepared preparedCreate) (*Sandbox,
 		init.Info.Persistent = &ephemeral
 	}
 	// The region the sandbox reports, as a read returns it; a response without
-	// one keeps the requested region, else the id's tag. Requests and event
-	// sockets still follow the id, never this value.
+	// one keeps the requested region, else the id's tag. Requests still follow
+	// the id, and event sockets the id's region tag; only an id without a tag
+	// keys its event socket on this value.
 	if reported := createResponseText(object, "region_id"); reported != "" {
 		init.Info.Region = reported
 	}

@@ -5,5 +5,6 @@
 region the API reports for the sandbox, from the create response's
 `region_id`, instead of the region the create asked for (such as `earth`).
 An API that does not send it leaves the earlier behavior: the requested region,
-else the region tag of the sandbox id. Requests and event streams still follow
-the sandbox id, never the reported region.
+else the region tag of the sandbox id. Requests still follow the sandbox id,
+and event streams follow the id's region tag; only an id without a region tag
+uses the reported region for its event stream.
