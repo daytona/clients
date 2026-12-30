@@ -69,6 +69,8 @@ const (
 	MacReservationFeatureOutboundProxyCredentials MacReservationFeature = "outbound_proxy_credentials"
 	// MacReservationFeatureOutboundProxyIdentity sends the sandbox's identity token to that proxy.
 	MacReservationFeatureOutboundProxyIdentity MacReservationFeature = "outbound_proxy_identity"
+	// MacReservationFeatureOutboundProxyTransparentTCP allows routing all outbound TCP through the proxy.
+	MacReservationFeatureOutboundProxyTransparentTCP MacReservationFeature = "outbound_proxy_transparent_tcp"
 	// MacReservationFeaturePassthroughDomains relays TLS connections to passthrough domains without decrypting them.
 	MacReservationFeaturePassthroughDomains MacReservationFeature = "passthrough_domains"
 	// MacReservationFeatureIdentityTokens adds identity tokens to a sandbox's requests.
@@ -116,9 +118,9 @@ func reservationFeature(raw string) MacReservationFeature {
 	switch MacReservationFeature(raw) {
 	case MacReservationFeatureUnknown, MacReservationFeatureNetworkPolicy, MacReservationFeatureOutboundProxy,
 		MacReservationFeatureOutboundProxyCredentials, MacReservationFeatureOutboundProxyIdentity,
-		MacReservationFeaturePassthroughDomains, MacReservationFeatureIdentityTokens,
-		MacReservationFeatureIdentityFetch, MacReservationFeatureCACertificates,
-		MacReservationFeatureDesktopResolution:
+		MacReservationFeatureOutboundProxyTransparentTCP, MacReservationFeaturePassthroughDomains,
+		MacReservationFeatureIdentityTokens, MacReservationFeatureIdentityFetch,
+		MacReservationFeatureCACertificates, MacReservationFeatureDesktopResolution:
 		return MacReservationFeature(raw)
 	default:
 		return MacReservationFeatureUnknown

@@ -706,7 +706,10 @@ region serves, or `reservation create --dry-run` does not prompt.
 `reservation update --auto-renew=false` needs no confirmation.
 With `--outbound-proxy-transparent-tcp`, `sandbox create-macos` uses only
 an existing reservation. Omit `--reservation` to let the API choose one that
-fits, or pass its ID. It cannot buy a reservation and does not prompt.
+fits, or pass its ID. Before naming a reservation, check that
+`daytona reservation get ID -o table` lists `outbound_proxy_transparent_tcp`
+under `software_features` (`software.features` in JSON). This mode cannot
+buy a reservation and does not prompt.
 
 For both Linux and macOS, stop and pause need a persistent sandbox
 (`sandbox create --persistent` or `sandbox create-macos --persistent`).
@@ -1715,10 +1718,11 @@ never prompts:
   DNS lookups return stand-in addresses; the proxy resolves the names. Other
   traffic, including UDP, is blocked. Port 80 accepts only HTTP and port 443
   only TLS with a server name, so SSH over port 443 does not work.
-  This needs a supported reserved Mac and no volumes. Those limits also
-  apply to copies of disks that received stand-in addresses, even after
-  turning the option off. Do not pass `--block-all=false`, `--allow-domain`,
-  `--allow-cidr` or `--passthrough-domain`.
+  Use a reserved Mac where `daytona reservation get ID -o table` lists
+  `outbound_proxy_transparent_tcp` under `software_features`. Do not attach
+  volumes. These limits also apply to copies of disks that received stand-in
+  addresses, even after turning the option off. Do not pass `--block-all=false`,
+  `--allow-domain`, `--allow-cidr` or `--passthrough-domain`.
   `sandbox network-policy set <sandbox> --outbound-proxy https://proxy.example.com --outbound-proxy-transparent-tcp`
   implies `--block-all`. Turning it on closes existing connections.
   `set` replaces the policy: omitting `--outbound-proxy-transparent-tcp`

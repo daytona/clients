@@ -1519,15 +1519,16 @@ func (e MacReservationEndReason) Valid() bool {
 
 // Defines values for MacReservationFeature.
 const (
-	MacReservationFeatureCaCertificates           MacReservationFeature = "ca_certificates"
-	MacReservationFeatureDesktopResolution        MacReservationFeature = "desktop_resolution"
-	MacReservationFeatureIdentityFetch            MacReservationFeature = "identity_fetch"
-	MacReservationFeatureIdentityTokens           MacReservationFeature = "identity_tokens"
-	MacReservationFeatureNetworkPolicy            MacReservationFeature = "network_policy"
-	MacReservationFeatureOutboundProxy            MacReservationFeature = "outbound_proxy"
-	MacReservationFeatureOutboundProxyCredentials MacReservationFeature = "outbound_proxy_credentials"
-	MacReservationFeatureOutboundProxyIdentity    MacReservationFeature = "outbound_proxy_identity"
-	MacReservationFeaturePassthroughDomains       MacReservationFeature = "passthrough_domains"
+	MacReservationFeatureCaCertificates              MacReservationFeature = "ca_certificates"
+	MacReservationFeatureDesktopResolution           MacReservationFeature = "desktop_resolution"
+	MacReservationFeatureIdentityFetch               MacReservationFeature = "identity_fetch"
+	MacReservationFeatureIdentityTokens              MacReservationFeature = "identity_tokens"
+	MacReservationFeatureNetworkPolicy               MacReservationFeature = "network_policy"
+	MacReservationFeatureOutboundProxy               MacReservationFeature = "outbound_proxy"
+	MacReservationFeatureOutboundProxyCredentials    MacReservationFeature = "outbound_proxy_credentials"
+	MacReservationFeatureOutboundProxyIdentity       MacReservationFeature = "outbound_proxy_identity"
+	MacReservationFeatureOutboundProxyTransparentTcp MacReservationFeature = "outbound_proxy_transparent_tcp"
+	MacReservationFeaturePassthroughDomains          MacReservationFeature = "passthrough_domains"
 )
 
 // Valid indicates whether the value is a known member of the MacReservationFeature enum.
@@ -1548,6 +1549,8 @@ func (e MacReservationFeature) Valid() bool {
 	case MacReservationFeatureOutboundProxyCredentials:
 		return true
 	case MacReservationFeatureOutboundProxyIdentity:
+		return true
+	case MacReservationFeatureOutboundProxyTransparentTcp:
 		return true
 	case MacReservationFeaturePassthroughDomains:
 		return true
@@ -5355,6 +5358,30 @@ type MacPrice struct {
 	TermPrices *[]MacTermPrice `json:"term_prices,omitempty"`
 }
 
+// MacPurchaseOutcome defines model for MacPurchaseOutcome.
+type MacPurchaseOutcome struct {
+	// EndReason Why the reservation ended, or null while it is live.
+	EndReason *MacReservationEndReason `json:"end_reason"`
+
+	// Id Reservation ID.
+	Id openapi_types.UUID `json:"id"`
+
+	// Status Current reservation status.
+	Status MacReservationStatus `json:"status"`
+}
+
+// MacPurchaseReceipt The original purchase and the current outcome of each reservation it created.
+type MacPurchaseReceipt struct {
+	// Requested Number of Macs requested.
+	Requested int32 `json:"requested"`
+
+	// Reservations Current outcomes, ordered by reservation ID.
+	Reservations []MacPurchaseOutcome `json:"reservations"`
+
+	// Reserved Number of reservation records created, including failed and ended reservations.
+	Reserved int32 `json:"reserved"`
+}
+
 // MacReservation A Mac reservation.
 type MacReservation struct {
 	// ActivatedAt When the reservation became active.
@@ -5473,6 +5500,7 @@ type MacReservationEndReason string
 // - `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`.
 // - `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`.
 // - `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`.
+// - `outbound_proxy_transparent_tcp`: send outbound TCP connections through that proxy with `outbound_proxy.transparent_tcp`. You cannot combine it with allow lists or passthrough domains.
 // - `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them.
 // - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.
 // - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.
@@ -10787,6 +10815,12 @@ type ListReservationsParams struct {
 
 	// Cursor Opaque continuation token returned as `next_cursor` by a previous request
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Status Comma-separated reservation statuses. Return reservations matching any of them.
+	Status *[]MacReservationStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// ProjectId Return only reservations that belong to this project, including those moved to it.
+	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // CreateReservationParams defines parameters for CreateReservation.
@@ -10799,6 +10833,18 @@ type CreateReservationParams struct {
 type CreateReservationsBulkParams struct {
 	// IdempotencyKey Unique per organization. A replay checks the original region, model, Mac count, minimum count, and number of periods or term. It does not apply changes to auto-renew settings.
 	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
+// GetReservationPurchaseParams defines parameters for GetReservationPurchase.
+type GetReservationPurchaseParams struct {
+	// Bulk `true` for `POST /reservations/bulk`, `false` for `POST /reservations`. The two routes have separate keys.
+	Bulk bool `form:"bulk" json:"bulk"`
+
+	// IdempotencyKey The key sent with the original purchase
+	IdempotencyKey string `json:"Idempotency-Key"`
+
+	// XDaytonaRegion The purchase region when using the shared API URL
+	XDaytonaRegion *string `json:"X-Daytona-Region,omitempty"`
 }
 
 // CreateReservationRenewalJSONBody defines parameters for CreateReservationRenewal.

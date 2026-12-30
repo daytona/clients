@@ -165,6 +165,8 @@ from daytona.v2._gen.api.models.mac_desktop_resolution import MacDesktopResoluti
 from daytona.v2._gen.api.models.mac_model import MacModel as MacModel
 from daytona.v2._gen.api.models.mac_model_list import MacModelList as MacModelList
 from daytona.v2._gen.api.models.mac_price import MacPrice as MacPrice
+from daytona.v2._gen.api.models.mac_purchase_outcome import MacPurchaseOutcome as MacPurchaseOutcome
+from daytona.v2._gen.api.models.mac_purchase_receipt import MacPurchaseReceipt as MacPurchaseReceipt
 from daytona.v2._gen.api.models.mac_reservation import MacReservation as MacReservation
 from daytona.v2._gen.api.models.mac_reservation_batch import MacReservationBatch as MacReservationBatch
 from daytona.v2._gen.api.models.mac_reservation_end_reason import MacReservationEndReason as MacReservationEndReason
