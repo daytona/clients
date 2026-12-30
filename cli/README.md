@@ -376,8 +376,9 @@ declares none; JSON/YAML output
 carries the API's `classes` field as it was sent.
 `--class <class>` keeps the regions that can run any of the given classes
 (repeatable or comma-separated, as in `--class gpu,linux`) and those that
-declare no classes, filtering on the client: `daytona region list --class gpu`
-lists the regions a GPU create can name. A filtered table is not indented,
+declare no classes, which may run any, filtering on the client:
+`daytona region list --class gpu` lists the regions that declare GPU support plus
+those that declare no classes. A filtered table is not indented,
 since a kept region's parents may be left out, and JSON/YAML output carries a
 null `default_region_id` when the default region is filtered out. PRICE
 MULTIPLIER is what
