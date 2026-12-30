@@ -32,7 +32,9 @@ type SandboxInfo struct {
 	Resources Resources
 	// User is the default operating-system user.
 	User string
-	// Region is the explicit region, or the tag inferred from ID.
+	// Region is the region the sandbox reports (after a create, the one
+	// its response reports), else the region the create named, else the
+	// tag inferred from ID.
 	Region string
 	// MacBootMode is an open server-defined macOS boot mode.
 	MacBootMode MacBootMode
