@@ -142,7 +142,7 @@ func stageImageContext(ctx context.Context, upload imageContextUpload) (*stagedI
 // postImageDirectContext stages the context and uploads it directly. Staging
 // and the part uploads end with the raw context error when the caller's
 // context ends; it is reported as the CLI's interrupt or timeout instead.
-func postImageDirectContext(ctx context.Context, client *api.Client, meta map[string]string, dockerfilePath string, upload imageContextUpload) (api.Raw[gen.AsyncOperation], error) {
+func postImageDirectContext(ctx context.Context, client *api.Client, meta imageBuildMeta, dockerfilePath string, upload imageContextUpload) (api.Raw[gen.AsyncOperation], error) {
 	staged, err := stageImageContext(ctx, upload)
 	if err == nil {
 		defer staged.cleanup()
@@ -159,15 +159,12 @@ func postImageDirectContext(ctx context.Context, client *api.Client, meta map[st
 
 // postImageDirect uploads the context to storage, then builds from the
 // verified upload.
-func postImageDirect(ctx context.Context, client *api.Client, meta map[string]string, dockerfilePath string, staged *stagedImageContext) (api.Raw[gen.AsyncOperation], error) {
+func postImageDirect(ctx context.Context, client *api.Client, meta imageBuildMeta, dockerfilePath string, staged *stagedImageContext) (api.Raw[gen.AsyncOperation], error) {
 	var created api.Raw[gen.AsyncOperation]
 	if staged.size > imageContextDirectMaxBytes {
 		return created, cerr.Usage("build context exceeds the 1 GiB limit (%d bytes)", staged.size)
 	}
-	declare := gen.CreateBuildContextUploadRequest{Dockerfile: &dockerfilePath, Bytes: staged.size, Sha256: staged.sha256}
-	if region := meta["region_id"]; region != "" {
-		declare.RegionId = &region
-	}
+	declare := gen.CreateBuildContextUploadRequest{Dockerfile: &dockerfilePath, Bytes: staged.size, Sha256: staged.sha256, BuilderSandbox: builderSandbox(meta.region)}
 	var upload gen.BuildContextUpload
 	if err := client.Do(ctx, http.MethodPost, "/build-contexts", nil, declare, &upload); err != nil {
 		return created, err
@@ -181,21 +178,21 @@ func postImageDirect(ctx context.Context, client *api.Client, meta map[string]st
 		}
 	}
 	// The build must name the region the upload was verified in.
-	build := gen.CreateImageRequest{ContextUploadId: &upload.Id, RegionId: &upload.RegionId}
-	if name := meta["name"]; name != "" {
+	build := gen.CreateImageRequest{ContextUploadId: &upload.Id, BuilderSandbox: builderSandbox(upload.RegionId)}
+	if name := meta.fields["name"]; name != "" {
 		build.Name = &name
 	}
-	if arch := meta["cpu_arch"]; arch != "" {
+	if arch := meta.fields["cpu_arch"]; arch != "" {
 		build.CpuArch = &arch
 	}
-	if raw := meta["create_timeout_seconds"]; raw != "" {
+	if raw := meta.fields["create_timeout_seconds"]; raw != "" {
 		seconds, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
 			return created, cerr.Usage("invalid create timeout %q", raw)
 		}
 		build.CreateTimeoutSeconds = &seconds
 	}
-	err := client.Do(ctx, http.MethodPost, "/images", nil, build, &created)
+	err := client.DoWithHeaders(ctx, http.MethodPost, "/images", nil, deprecatedHeader(meta.deprecated), build, &created)
 	return created, err
 }
 

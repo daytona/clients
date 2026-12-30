@@ -69,6 +69,15 @@ func TestCreateKeepsTheCallersRegionWhenTheImportHasNone(t *testing.T) {
 					case "/regions":
 						_, _ = io.WriteString(w, `{"regions":[{"id":"eu","name":"EU","available":true,"parent_region_ids":[]}],"default_region_id":null,"default_region_pinned":false}`)
 					case "/images":
+						var imported map[string]any
+						assert.NoError(t, json.NewDecoder(req.Body).Decode(&imported))
+						want := map[string]any{"source": map[string]any{"type": "registry", "ref": "python:3.12"}}
+						if region := args["region"]; region != nil {
+							want["builder_sandbox"] = map[string]any{"region_id": region}
+						}
+						assert.Equal(t, want, imported)
+						// The caller named a sandbox region, not a deprecated image option.
+						assert.Equal(t, "none", req.Header.Get("X-Daytona-Deprecated"))
 						_, _ = io.WriteString(w, `{"id":"img_import","status":"building"}`)
 					case "/images/img_import":
 						_, _ = io.WriteString(w, image)

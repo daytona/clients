@@ -4,8 +4,10 @@
 package cmd
 
 import (
+	"net/http"
 	"strings"
 
+	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/app"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/input"
@@ -35,46 +37,48 @@ func addImageRegionFlags(cmd *cobra.Command, verb string) {
 // the region the flags and --file select for the image's builder, "" for the
 // default. Flags override the file, a lone wrong-typed region_id included; the
 // two names of one level may not disagree. As in the SDKs, a blank region and
-// "local" are the default. It warns once when a deprecated name is used.
-func takeImageRegion(cmd *cobra.Command, a *app.App, body input.Body) (string, error) {
+// "local" are the default. It warns once when a deprecated name is used, and
+// deprecated is what the submission declares of it (deprecatedHeader).
+func takeImageRegion(cmd *cobra.Command, a *app.App, body input.Body) (region, deprecated string, err error) {
 	builderRegion := cmd.Flags().Lookup("builder-region")
 	flagOld, oldFlag := a.Globals.Region, cmd.Flags().Changed("region")
 	flagNew, newFlag := builderRegion.Value.String(), builderRegion.Changed
 	fileOld, oldInFile, oldErr := takeRegionID(body, "region_id")
 	if oldErr != nil && !oldFlag && !newFlag {
-		return "", oldErr
+		return "", "", oldErr
 	}
 	fileNew, newInFile := "", false
 	if value, ok := body["builder_sandbox"]; ok {
 		delete(body, "builder_sandbox")
 		object, isObject := value.(map[string]any)
 		if !isObject && value != nil {
-			return "", cerr.Usage("--file: %q must be an object", "builder_sandbox").WithHint(builderSandboxHint)
+			return "", "", cerr.Usage("--file: %q must be an object", "builder_sandbox").WithHint(builderSandboxHint)
 		}
 		if _, misnamed := object["region"]; misnamed {
-			return "", cerr.Usage("--file: unknown field %q (in %q)", "region", "builder_sandbox").WithHint(builderSandboxHint)
+			return "", "", cerr.Usage("--file: unknown field %q (in %q)", "region", "builder_sandbox").WithHint(builderSandboxHint)
 		}
 		if err := input.CheckKeys(builderSandboxFields, map[string]any{"builder_sandbox": value}); err != nil {
-			return "", err
+			return "", "", err
 		}
-		var err error
 		if fileNew, newInFile, err = takeRegionID(object, "builder_sandbox.region_id"); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	if oldErr != nil && newInFile {
-		return "", oldErr
+		return "", "", oldErr
 	}
 	if oldInFile && newInFile && !sameRegion(fileOld, fileNew) {
-		return "", cerr.Usage("--file: region_id and builder_sandbox.region_id name different regions").WithHint("set only builder_sandbox.region_id")
+		return "", "", cerr.Usage("--file: region_id and builder_sandbox.region_id name different regions").WithHint("set only builder_sandbox.region_id")
 	}
 	if oldFlag && newFlag && !sameRegion(flagOld, flagNew) {
-		return "", cerr.Usage("--region and --builder-region name different regions").WithHint("pass only --builder-region")
+		return "", "", cerr.Usage("--region and --builder-region name different regions").WithHint("pass only --builder-region")
 	}
+	deprecated = "none"
 	if oldInFile || oldFlag {
 		a.Info(imageRegionDeprecation)
+		deprecated = "image-region"
 	}
-	region := fileOld
+	region = fileOld
 	switch {
 	case newFlag:
 		region = flagNew
@@ -84,9 +88,27 @@ func takeImageRegion(cmd *cobra.Command, a *app.App, body input.Body) (string, e
 		region = fileNew
 	}
 	if normalizeRegion(region) == "" {
-		return "", nil
+		return "", deprecated, nil
 	}
-	return region, nil
+	return region, deprecated, nil
+}
+
+// builderSandbox is the wire form of the region an image is made in, nil for
+// the default region.
+func builderSandbox(region string) *gen.BuilderSandbox {
+	if region == "" {
+		return nil
+	}
+	return &gen.BuilderSandbox{RegionId: &region}
+}
+
+// deprecatedHeader names the deprecated inputs a request's caller used, so the
+// API can count their use; nil for none to name.
+func deprecatedHeader(inputs string) http.Header {
+	if inputs == "" {
+		return nil
+	}
+	return http.Header{"X-Daytona-Deprecated": {inputs}}
 }
 
 // takeRegionID removes the region id from object and returns it; given is

@@ -1146,7 +1146,7 @@ async def test_a_datetime_whose_offset_fails_is_refused(api: FakeApi, offset: ob
 
 @pytest.mark.parametrize("region", ["", "  ", "local", " LOCAL "])
 @pytest.mark.parametrize("route", ["build", "pull"])
-async def test_an_image_call_with_a_default_region_sends_no_region_id(route: str, region: str) -> None:
+async def test_an_image_call_with_a_default_region_sends_no_region(route: str, region: str) -> None:
     with FakeApi([PlannedResponse(500, {"message": "stop"})]) as fake:
         os.environ["DAYTONA_V2_API_URL"] = fake.url
         async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
@@ -1158,7 +1158,7 @@ async def test_an_image_call_with_a_default_region_sends_no_region_id(route: str
     # The request went out and the fake's own 500 ended the call (not a refusal).
     _assert_server_stop(raised.value)
     assert len(fake.requests) == 1
-    assert "region_id" not in json.loads(fake.requests[0].body)
+    assert json.loads(fake.requests[0].body) == {"source": {"type": "registry", "ref": "alpine"}}
 
 
 @pytest.mark.parametrize("region", [" us", "us ", 5], ids=["leading", "trailing", "number"])
@@ -1187,7 +1187,7 @@ async def test_an_image_call_sends_a_named_region(route: str) -> None:
                     await root.v2.images.pull("alpine", region="us", wait=False)
     _assert_server_stop(raised.value)
     assert len(fake.requests) == 1
-    assert json.loads(fake.requests[0].body)["region_id"] == "us"
+    assert json.loads(fake.requests[0].body)["builder_sandbox"] == {"region_id": "us"}
 
 
 # The two SDKs check a call's arguments in the same order, so the first bad

@@ -6,13 +6,16 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	apiinternal "github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,8 +27,9 @@ const (
 )
 
 // imageRegionRun runs `image create` or `image build` with args and a --file
-// holding fields, and returns the region_id the request carried.
-func imageRegionRun(t *testing.T, build bool, fields string, args []string, refused bool) (region any, stderr string, err error) {
+// holding fields, and returns the builder region and the deprecated inputs the
+// request carried.
+func imageRegionRun(t *testing.T, build bool, fields string, args []string, refused bool) (region any, declared, stderr string, err error) {
 	t.Helper()
 	body := map[string]any{}
 	require.NoError(t, json.Unmarshal([]byte(fields), &body))
@@ -37,18 +41,28 @@ func imageRegionRun(t *testing.T, build bool, fields string, args []string, refu
 		request.contentType = "multipart/form-data"
 		request.check = func(t *testing.T, r *http.Request, sent []byte) {
 			parts := readMultipartParts(t, r.Header.Get("Content-Type"), sent)
-			require.NotContains(t, parts, "builder_sandbox")
-			if value, ok := parts["region_id"]; ok {
-				region = value
+			require.NotContains(t, parts, "region_id")
+			if value, ok := parts["builder_sandbox"]; ok {
+				var builder map[string]any
+				require.NoError(t, json.Unmarshal([]byte(value), &builder))
+				require.Len(t, builder, 1)
+				region = builder["region_id"]
+				// The API reads the fields it gets before the context only.
+				require.Less(t, strings.Index(string(sent), `name="builder_sandbox"`), strings.Index(string(sent), `name="context"`))
 			}
+			declared = r.Header.Get("X-Daytona-Deprecated")
 		}
 	} else {
 		body["source"] = map[string]any{"type": "registry", "ref": "python:3.12"}
-		request.check = func(t *testing.T, _ *http.Request, sent []byte) {
+		request.check = func(t *testing.T, r *http.Request, sent []byte) {
 			var decoded map[string]any
 			require.NoError(t, json.Unmarshal(sent, &decoded))
-			require.NotContains(t, decoded, "builder_sandbox")
-			region = decoded["region_id"]
+			require.NotContains(t, decoded, "region_id")
+			if value, ok := decoded["builder_sandbox"]; ok {
+				require.Len(t, value, 1)
+				region = value.(map[string]any)["region_id"]
+			}
+			declared = r.Header.Get("X-Daytona-Deprecated")
 		}
 	}
 	raw, err := json.Marshal(body)
@@ -60,7 +74,7 @@ func imageRegionRun(t *testing.T, build bool, fields string, args []string, refu
 		expected = nil
 	}
 	_, stderr, err = runCLI(t, append(append(command, "--file", path), args...), expected)
-	return region, stderr, err
+	return region, declared, stderr, err
 }
 
 func TestImageCreateAndBuild_selectTheBuilderRegion(t *testing.T) {
@@ -93,14 +107,16 @@ func TestImageCreateAndBuild_selectTheBuilderRegion(t *testing.T) {
 		for _, build := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/build=%t", tc.name, build), func(t *testing.T) {
 				// When the region is named by those flags and that file.
-				region, stderr, err := imageRegionRun(t, build, tc.file, tc.args, false)
-				// Then the request carries it in one field, and a deprecated name warns once.
+				region, declared, stderr, err := imageRegionRun(t, build, tc.file, tc.args, false)
+				// Then the request carries it under the builder and declares a
+				// deprecated name, which also warns once.
 				require.NoError(t, err)
 				require.Equal(t, tc.region, region)
-				want := 0
+				want, token := 0, "none"
 				if tc.warns {
-					want = 1
+					want, token = 1, "image-region"
 				}
+				require.Equal(t, token, declared)
 				require.Equal(t, want, strings.Count(stderr, "Image region is deprecated. Use --builder-region or builder_sandbox.region_id."), stderr)
 			})
 		}
@@ -126,7 +142,7 @@ func TestImageCreateAndBuild_refuseRegionsBeforeAnyRequest(t *testing.T) {
 	} {
 		for _, build := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/build=%t", tc.name, build), func(t *testing.T) {
-				_, stderr, err := imageRegionRun(t, build, tc.file, tc.args, true)
+				_, _, stderr, err := imageRegionRun(t, build, tc.file, tc.args, true)
 				require.ErrorContains(t, err, tc.message)
 				require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
 				require.NotContains(t, stderr, "Image region is deprecated")
@@ -139,7 +155,7 @@ func TestImageCreateAndBuild_showTheBuilderSandboxOfAFile(t *testing.T) {
 	for _, file := range []string{`{"builder_sandbox":{"region":"eu"}}`, `{"builder_sandbox":"eu"}`} {
 		for _, build := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/build=%t", file, build), func(t *testing.T) {
-				_, _, err := imageRegionRun(t, build, file, nil, true)
+				_, _, _, err := imageRegionRun(t, build, file, nil, true)
 				var usage *cerr.Error
 				require.ErrorAs(t, err, &usage)
 				require.Contains(t, usage.Hint, `{"builder_sandbox": {"region_id": "<region>"}}`)
@@ -151,8 +167,9 @@ func TestImageCreateAndBuild_showTheBuilderSandboxOfAFile(t *testing.T) {
 func TestImageCreate_flagsOverrideAFileRegionOfAnotherType(t *testing.T) {
 	for _, flag := range []string{"--region", "--builder-region"} {
 		t.Run(flag, func(t *testing.T) {
-			region, stderr, err := imageRegionRun(t, false, `{"region_id":5}`, []string{flag, "eu"}, false)
+			region, declared, stderr, err := imageRegionRun(t, false, `{"region_id":5}`, []string{flag, "eu"}, false)
 			require.NoError(t, err)
+			require.Equal(t, "image-region", declared)
 			require.Equal(t, "eu", region)
 			require.Equal(t, 1, strings.Count(stderr, "Image region is deprecated."), stderr)
 		})
@@ -240,13 +257,98 @@ func TestImageList_warnsOnceWhenFilteringByRegion(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			// Given an API that records the deprecated inputs of every request.
+			var searched []string
+			for i := range expected {
+				search := expected[i].path == "/images/search"
+				expected[i].check = func(t *testing.T, r *http.Request, _ []byte) {
+					if declared := r.Header.Values("X-Daytona-Deprecated"); search {
+						searched = append(searched, strings.Join(declared, ","))
+					} else {
+						require.Empty(t, declared)
+					}
+				}
+			}
 			// When every page is listed with the deprecated filter.
 			stdout, stderr, err := runCLI(t, []string{"image", "list", "--all", "--region", "region-b"}, expected)
 			// Then the filter still works and warns once for all the pages.
 			require.NoError(t, err)
 			require.Len(t, requireJSONStdout(t, stdout)["items"], 2)
 			require.Equal(t, 1, strings.Count(stderr, "Filtering images by region is deprecated and will stop working."), stderr)
+			// And only the first search of the command declares it.
+			require.Equal(t, "artifact-region-filter", searched[0])
+			for _, later := range searched[1:] {
+				require.Empty(t, later)
+			}
 		})
+	}
+}
+
+func TestImageList_declaresNothingWithoutTheRegionFilter(t *testing.T) {
+	page := expectedRequest{method: http.MethodGet, path: "/images/search", status: 200, response: withSearchTotals(t, imagePageFixture(imageRegionID)), check: func(t *testing.T, r *http.Request, _ []byte) {
+		require.NotContains(t, r.Header, "X-Daytona-Deprecated")
+	}}
+	_, _, err := runCLI(t, []string{"image", "list"}, []expectedRequest{page})
+	require.NoError(t, err)
+}
+
+func TestPostImageMultipart_sendsTheBuilderOnEveryPath(t *testing.T) {
+	oldReplay, oldMultipart := imageContextReplayLimit, imageContextMaxBytes
+	t.Cleanup(func() { imageContextReplayLimit, imageContextMaxBytes = oldReplay, oldMultipart })
+	contextPath := writeContextFile(t, []byte("0123456789"))
+	for name, limits := range map[string][2]int64{"buffered": {100, 100}, "streamed": {5, 100}, "direct": {5, 5}} {
+		for _, region := range []string{"us", ""} {
+			t.Run(fmt.Sprintf("%s/region=%q", name, region), func(t *testing.T) {
+				imageContextReplayLimit, imageContextMaxBytes = limits[0], limits[1]
+				builder := func(region string) map[string]any {
+					if region == "" {
+						return map[string]any{}
+					}
+					return map[string]any{"builder_sandbox": map[string]any{"region_id": region}}
+				}
+				// Given an API that reuses every upload, verified in its own region.
+				var got []string
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					sent, err := io.ReadAll(r.Body)
+					assert.NoError(t, err)
+					fields := map[string]any{}
+					if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+						if value, ok := readMultipartParts(t, r.Header.Get("Content-Type"), sent)["builder_sandbox"]; ok {
+							fields["builder_sandbox"] = json.RawMessage(value)
+							sent, err = json.Marshal(fields)
+							assert.NoError(t, err)
+						} else {
+							sent = []byte("{}")
+						}
+					}
+					assert.NoError(t, json.Unmarshal(sent, &fields))
+					want := builder(region)
+					if r.URL.Path == "/images" && name == "direct" {
+						want = builder("verified")
+					}
+					assert.Equal(t, want["builder_sandbox"], fields["builder_sandbox"])
+					assert.NotContains(t, fields, "region_id")
+					got = append(got, r.URL.Path+" "+r.Header.Get("X-Daytona-Deprecated"))
+					w.Header().Set("Content-Type", "application/json")
+					if r.URL.Path == "/build-contexts" {
+						_, _ = io.WriteString(w, `{"id":"`+directUploadID+`","state":"ready","region_id":"verified","parts":[]}`)
+						return
+					}
+					_, _ = io.WriteString(w, `{"id":"`+imageRegionID+`","status":"pending"}`)
+				}))
+				defer server.Close()
+				// When the context is sent.
+				_, err := postImageMultipart(t.Context(), apiinternal.New(server.URL, "k", "test"),
+					imageBuildMeta{fields: map[string]string{"name": "img"}, region: region, deprecated: "image-region"}, "Dockerfile", contextPath)
+				// Then only the submission declares the deprecated name.
+				require.NoError(t, err)
+				want := []string{"/images image-region"}
+				if name == "direct" {
+					want = append([]string{"/build-contexts "}, want...)
+				}
+				require.Equal(t, want, got)
+			})
+		}
 	}
 }
 

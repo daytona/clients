@@ -99,7 +99,7 @@ async def test_builder_files_are_uploaded_and_the_verified_context_is_built(
     assert peer.json("POST", f"/build-contexts/{UPLOAD_ID}/complete") == {"region_id": "region-c"}
     assert peer.json("POST", "/images") == {
         "context_upload_id": UPLOAD_ID,
-        "region_id": "region-c",
+        "builder_sandbox": {"region_id": "region-c"},
         "name": "local-image",
     }
     assert image.id == "img-ctx"
@@ -220,7 +220,10 @@ async def test_directory_context_selects_its_ignore_and_keeps_required_files(
     declared = peer.json("POST", "/build-contexts")
     assert declared["bytes"] == len(data)
     assert declared["sha256"] == hashlib.sha256(data).hexdigest()
-    assert peer.json("POST", "/images") == {"context_upload_id": UPLOAD_ID, "region_id": "region-c"}
+    assert peer.json("POST", "/images") == {
+        "context_upload_id": UPLOAD_ID,
+        "builder_sandbox": {"region_id": "region-c"},
+    }
 
 
 @pytest.mark.anyio

@@ -55,7 +55,7 @@ func TestImageR3BuildOmitsDefaultSeparatorRegion(t *testing.T) {
 			client := newTestClient(t, fake.Server)
 			// When submitting a registry build.
 			_, err := client.Images().Build(t.Context(), NewImageBuilder("alpine"), &BuildImageOptions{Region: region})
-			// Then the default placement is selected without sending region_id.
+			// Then the default placement is selected without sending a region.
 			require.NoError(t, err)
 			require.JSONEq(t, `{"source":{"type":"registry","ref":"alpine"}}`, string(fake.requests()[0].Body))
 		})

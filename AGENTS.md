@@ -1175,9 +1175,14 @@ TypeScript tool).
   (Python `FutureWarning`, TS one process warning, Go `// Deprecated:`, the
   CLI one stderr line per invocation unless `--quiet`), as is
   `image list --region`; two names
-  for different regions are refused before any request. One place per language
-  writes the wire field: Python `set_builder_region`, TS `builderRegionBody`,
-  Go `imageBuildRequest.Region` and the upload declaration.
+  for different regions are refused before any request. On the wire it is
+  `builder_sandbox.region_id` only, never a top-level `region_id` (a build
+  context's completion keeps its own). One place per language writes it:
+  Python `set_builder_region`, TS `builderRegionBody`, Go and the CLI
+  `builderSandbox`. Every `POST /images` sends `X-Daytona-Deprecated`:
+  `image-region` when the caller used a deprecated name, else `none`
+  (`createFromBuild` and the MCP import included). `image list --region`
+  sends `artifact-region-filter` on the command's first search request only.
 - **Region is per create, never config.** `region=` / `{ region }` on every
   create and on `find_by_name` / `findByName`; neither the root nor the v2
   config carries a region or reads `DAYTONA_TARGET`.

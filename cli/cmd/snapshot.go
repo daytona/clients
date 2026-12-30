@@ -114,7 +114,7 @@ func newSnapshotListCommand() *cobra.Command {
 			probe := &searchProbe{}
 			fetch := func(ctx context.Context, cursor string) (output.List[api.Raw[gen.SnapshotListItem]], error) {
 				// A deployment with search serves the list from it.
-				if list, served, err := getRawSearchPage[gen.SnapshotListItem](ctx, probe, client, "/snapshots/search", query(cursor), "snapshots"); served {
+				if list, served, err := getRawSearchPage[gen.SnapshotListItem](ctx, probe, client, "/snapshots/search", query(cursor), nil, "snapshots"); served {
 					return list, err
 				}
 				return getRawList[gen.SnapshotListItem](ctx, client, "/snapshots", query(cursor), "snapshots")

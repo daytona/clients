@@ -125,7 +125,8 @@ paths, remote paths and `build_from_context(context, /)`. The optional
   `Dockerfile` at the root (the rendered Dockerfile), then each local source
   under its archive path. The archive goes through the build-context upload
   (the same code as `build_from_context`), and `POST /images` names the
-  verified upload with `context_upload_id` and the upload's `region_id`. The
+  verified upload with `context_upload_id` and the upload's region
+  (`builder_sandbox.region_id`). The
    temporary file is removed when the call returns or fails. The entries are
   collected before the temporary directory is created, so a temporary root
   inside the source tree is never archived. On Python

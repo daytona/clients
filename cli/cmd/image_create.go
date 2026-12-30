@@ -54,12 +54,9 @@ func newImageImportCommand() *cobra.Command {
 			if err := setImageIdleExpiry(cmd, body, idle); err != nil {
 				return err
 			}
-			region, err := takeImageRegion(cmd, a, body)
+			region, deprecated, err := takeImageRegion(cmd, a, body)
 			if err != nil {
 				return err
-			}
-			if region != "" {
-				body.Set("region_id", region)
 			}
 			workload.SetIfChanged(body, cmd.Flags(), "ref", "source", map[string]any{"type": string(gen.PublicImageSource0TypeRegistry), "ref": ref})
 			workload.SetIfChanged(body, cmd.Flags(), "create-timeout", "create_timeout_seconds", createTimeout.seconds)
@@ -67,6 +64,7 @@ func newImageImportCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			req.BuilderSandbox = builderSandbox(region)
 			if seconds := req.CreateTimeoutSeconds; seconds != nil && (*seconds == 0 || *seconds < -1) {
 				return cerr.Usage("create_timeout_seconds must be greater than zero, or -1 for the deployment's maximum (got %d)", *seconds)
 			}
@@ -78,7 +76,7 @@ func newImageImportCommand() *cobra.Command {
 				return err
 			}
 			var created api.Raw[gen.AsyncOperation]
-			if err := client.Do(cmd.Context(), http.MethodPost, "/images", nil, req, &created); err != nil {
+			if err := client.DoWithHeaders(cmd.Context(), http.MethodPost, "/images", nil, deprecatedHeader(deprecated), req, &created); err != nil {
 				return err
 			}
 			return printCreatedImage(cmd.Context(), a, client, created)
@@ -116,7 +114,7 @@ func newImageBuildCommand() *cobra.Command {
 				return err
 			}
 			if cmd.Flags().Changed("create-timeout") {
-				meta["create_timeout_seconds"] = strconv.FormatInt(createTimeout.seconds, 10)
+				meta.fields["create_timeout_seconds"] = strconv.FormatInt(createTimeout.seconds, 10)
 			}
 			if err := checkImageDockerfile(contextFile, dockerfile); err != nil {
 				return err
@@ -151,38 +149,34 @@ func addImageCreateTimeoutFlag(cmd *cobra.Command, target *secondsFlag) {
 		"When it passes the image ends failed with queue_timed_out (exit code 8); once a builder starts, the build's own limits apply")
 }
 
-func buildImageMultipartMeta(cmd *cobra.Command, a *app.App, name, dockerfilePath, contextPath string) (map[string]string, string, string, error) {
+func buildImageMultipartMeta(cmd *cobra.Command, a *app.App, name, dockerfilePath, contextPath string) (imageBuildMeta, string, string, error) {
+	meta := imageBuildMeta{fields: map[string]string{"name": name}}
 	body, err := input.Load(a.Globals.File, os.Stdin, false)
 	if err != nil {
-		return nil, "", "", err
+		return meta, "", "", err
 	}
 	for field, value := range body {
 		switch field {
 		case "name", "region_id", "cpu_arch", "dockerfile", "context":
 			if _, ok := value.(string); !ok {
-				return nil, "", "", cerr.Usage("image build field %q must be a string", field)
+				return meta, "", "", cerr.Usage("image build field %q must be a string", field)
 			}
 		case "builder_sandbox":
 		default:
-			return nil, "", "", cerr.Usage("--file: unknown field %q (image build takes name, context, dockerfile, builder_sandbox, cpu_arch, region_id (deprecated))", field)
+			return meta, "", "", cerr.Usage("--file: unknown field %q (image build takes name, context, dockerfile, builder_sandbox, cpu_arch, region_id (deprecated))", field)
 		}
 	}
-	meta := map[string]string{"name": name}
-	region, err := takeImageRegion(cmd, a, body)
-	if err != nil {
-		return nil, "", "", err
-	}
-	if region != "" {
-		meta["region_id"] = region
+	if meta.region, meta.deprecated, err = takeImageRegion(cmd, a, body); err != nil {
+		return meta, "", "", err
 	}
 	if value, ok := body["cpu_arch"].(string); ok && value != "" {
-		meta["cpu_arch"] = value
+		meta.fields["cpu_arch"] = value
 	}
 	// An explicit flag wins over --file, even an explicitly empty one (which
 	// is then refused rather than replaced by the file's value).
 	if cmd.Flags().Changed("dockerfile") {
 		if strings.TrimSpace(dockerfilePath) == "" {
-			return nil, "", "", cerr.Usage("--dockerfile is empty; omit it to use Dockerfile")
+			return meta, "", "", cerr.Usage("--dockerfile is empty; omit it to use Dockerfile")
 		}
 	} else if value, ok := body["dockerfile"].(string); ok && strings.TrimSpace(value) != "" {
 		dockerfilePath = value
@@ -196,7 +190,7 @@ func buildImageMultipartMeta(cmd *cobra.Command, a *app.App, name, dockerfilePat
 		dockerfilePath = "Dockerfile"
 	}
 	if strings.TrimSpace(contextPath) == "" {
-		return nil, "", "", cerr.Usage("--context is required")
+		return meta, "", "", cerr.Usage("--context is required")
 	}
 	return meta, dockerfilePath, contextPath, nil
 }

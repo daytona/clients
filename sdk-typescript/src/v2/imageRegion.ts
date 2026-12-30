@@ -57,16 +57,16 @@ export function builderRegion(options: { readonly region?: unknown; readonly bui
   return deprecated
 }
 
-/**
- * A copy of `options` with the builder's region resolved now, for a build that
- * waits before it sends the region. It names no deprecated `region`.
- * @internal
- */
-export function withBuilderRegion<T extends { readonly region?: unknown; readonly builderSandbox?: unknown }>(options: T): T {
-  return { ...options, region: undefined, builderSandbox: { region: builderRegion(options) } }
+/** The builder's region as the field of an image request or its build context declaration. @internal */
+export function builderRegionBody(region: string | undefined): { builder_sandbox?: { region_id: string } } {
+  return region === undefined ? {} : { builder_sandbox: { region_id: region } }
 }
 
-/** The builder's region as the field of an image request or its build context declaration. @internal */
-export function builderRegionBody(region: string | undefined): { region_id?: string } {
-  return region === undefined ? {} : { region_id: region }
+/**
+ * The headers of `POST /images`: they say whether the caller used the
+ * deprecated `region`, so the API can count its use.
+ * @internal
+ */
+export function imageRequestHeaders(region: unknown): { 'X-Daytona-Deprecated': string } {
+  return { 'X-Daytona-Deprecated': region === undefined || region === null ? 'none' : 'image-region' }
 }

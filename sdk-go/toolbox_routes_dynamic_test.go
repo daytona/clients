@@ -20,7 +20,6 @@ var routeForwarders = map[string][]sdkRoute{
 	"resource_search.go|GET|r.reader.path": apiRouteUses("GET", "/secrets", "/volumes"),
 	"image_wait.go|GET|":                   apiRouteUses("GET", "/images/{param}", "/snapshots/{param}"),
 	"images_ready.go|GET|":                 apiRouteUses("GET", "/images/{param}"),
-	"images_build.go|GET|":                 nil, // Request options populated before POST; assignment inventoried below.
 	"sandbox_wait_read.go|GET|":            nil, // Zero-valued requests returned with errors, never sent.
 	"sandbox_wait_read.go|GET|w.path":      apiRouteUses("GET", "/sandboxes/{param}"),
 	"confirm_batch.go|GET|fetch.path":      apiRouteUses("GET", "/sandboxes/{param}"),
@@ -79,7 +78,6 @@ var routeAnchors = map[string][]sdkRoute{
 	"snapshots.go|artifactPath(\"/snapshots\", id)":                                                                           nil,
 	"secret.go|artifactListReader{s.client, \"/secrets\", &s.client.secretSearchFallback}":                                    nil,
 	"volume.go|artifactListReader{v.client, \"/volumes\", &v.client.volumeSearchFallback}":                                    nil,
-	"images_build.go|request.Method, request.Path, request.Result = http.MethodPost, \"/images\", &raw":                       apiRouteUses("POST", "/images"),
 	"macos_create.go|prepared.path, prepared.class = \"/sandboxes/macos\", SandboxClassMacOS":                                 nil,
 	"gpu_create.go|prepared.path, prepared.ephemeral = \"/sandboxes/gpu\", true":                                              nil,
 	"sandbox_create.go|prepared.path, prepared.class = \"/sandboxes\", SandboxClassLinux":                                     nil,

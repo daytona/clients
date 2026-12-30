@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,7 +30,7 @@ function decoded<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-interface Sent { readonly path?: string; readonly body: Record<string, unknown> }
+interface Sent { readonly path?: string; readonly body: Record<string, unknown>; readonly deprecated: unknown }
 
 /** An API that reuses every build context and records what it is sent. */
 function buildApi(): { readonly http: AxiosInstance; readonly images: ImagesService; readonly sent: Sent[] } {
@@ -38,9 +39,9 @@ function buildApi(): { readonly http: AxiosInstance; readonly images: ImagesServ
     let data: unknown = decoded(imageWire({ id: 'img', ...ABSENT }))
     if (config.method === 'post') {
       const body = JSON.parse(String(config.data)) as Record<string, unknown>
-      sent.push({ path: config.url, body })
+      sent.push({ path: config.url, body, deprecated: config.headers.get('X-Daytona-Deprecated') ?? undefined })
       data = config.url === '/build-contexts'
-        ? { region_id: 'default-region', ...body, id: 'ctx', state: 'ready', parts: [] }
+        ? { region_id: (body.builder_sandbox as { region_id: string } | undefined)?.region_id ?? 'default-region', id: 'ctx', state: 'ready', parts: [] }
         : { id: 'img', status: 'pending' }
     }
     return { data, status: 200, statusText: 'OK', headers: new AxiosHeaders(), config }
@@ -53,6 +54,11 @@ const CALLS: Readonly<Record<string, (images: ImagesService, options: BuildImage
   build: (images, options) => images.build(ImageBuilder.fromRegistry('alpine').runCommands('true'), options),
   'build with local files': (images, options) => images.build(ImageBuilder.fromRegistry('alpine').addLocalFile(__filename, '/test.ts'), options),
   buildFromContext: (images, options) => images.buildFromContext(new TextEncoder().encode('archive bytes'), options),
+  'buildFromContext with a directory': async (images, options) => {
+    const directory = mkdtempSync(join(tmpdir(), 'image-region-'))
+    writeFileSync(join(directory, 'Dockerfile'), 'FROM alpine')
+    try { return await images.buildFromContext(directory, options) } finally { rmSync(directory, { recursive: true }) }
+  },
 }
 
 let emit: jest.SpyInstance
@@ -86,19 +92,22 @@ describe('image and snapshot regions', () => {
 })
 
 describe.each(Object.entries(CALLS))('the builder region of %s', (_name, call) => {
-  function expectRegion(sent: readonly Sent[]): void {
+  function expectRegion(sent: readonly Sent[], region: string | undefined, deprecated: string): void {
     expect(sent[sent.length - 1]?.path).toBe('/images')
-    // Today's wire: one top-level field, on the declaration and the submission.
-    for (const { body } of sent) {
-      expect(body.region_id).toBe('eu')
-      expect(body).not.toHaveProperty('builder_sandbox')
+    for (const { path, body, deprecated: declared } of sent) {
+      // An uploaded build names the region its context was uploaded in.
+      const expected = region ?? (path === '/images' && 'context_upload_id' in body ? 'default-region' : undefined)
+      expect(body.builder_sandbox).toEqual(expected === undefined ? undefined : { region_id: expected })
+      expect(body).not.toHaveProperty('region_id')
+      // Only the submission says whether the deprecated option was used.
+      expect(declared).toBe(path === '/images' ? deprecated : undefined)
     }
   }
 
   it('is selected by builderSandbox without a warning', async () => {
     const { images, sent } = buildApi()
     await call(images, { builderSandbox: { region: 'eu' } })
-    expectRegion(sent)
+    expectRegion(sent, 'eu', 'none')
     expect(emit).not.toHaveBeenCalled()
   })
 
@@ -106,7 +115,7 @@ describe.each(Object.entries(CALLS))('the builder region of %s', (_name, call) =
     const { images, sent } = buildApi()
     await call(images, options)
     await call(images, options)
-    expectRegion(sent)
+    expectRegion(sent, 'eu', 'image-region')
     expect(emit).toHaveBeenCalledTimes(1)
     expect(emit).toHaveBeenCalledWith(
       'The region option of images.build(), images.buildFromContext() and images.pull() is deprecated; use builderSandbox: { region: \'<region>\' }.',
@@ -136,13 +145,13 @@ describe.each(Object.entries(CALLS))('the builder region of %s', (_name, call) =
   it.each<BuildImageOptions>([{}, { builderSandbox: {} }, { builderSandbox: { region: ' LOCAL ' } }, { builderSandbox: null as never }])('is not sent for %j', async (options) => {
     const { images, sent } = buildApi()
     await call(images, options)
-    const submission = sent.pop()
-    // An uploaded build names the region its context was uploaded in.
-    if (sent.length === 0) expect(submission?.body).not.toHaveProperty('region_id')
-    else {
-      expect(sent[0]?.body).not.toHaveProperty('region_id')
-      expect(submission?.body.region_id).toBe('default-region')
-    }
+    expectRegion(sent, undefined, 'none')
+  })
+
+  it.each(['', ' local '])('is not sent for the deprecated default %j, whose use is still declared', async (region) => {
+    const { images, sent } = buildApi()
+    await call(images, { region })
+    expectRegion(sent, undefined, 'image-region')
   })
 })
 
@@ -173,7 +182,8 @@ describe('a build whose options change after the call', () => {
     await building
     // Then the first build is declared and submitted with what it was given.
     expect(sent.map(({ path }) => path)).toEqual(['/build-contexts', '/images'])
-    expect(sent.map(({ body }) => body.region_id)).toEqual(['eu', 'eu'])
+    expect(sent.map(({ body }) => body.builder_sandbox)).toEqual([{ region_id: 'eu' }, { region_id: 'eu' }])
+    expect(sent[1]?.deprecated).toBe(option === 'region' ? 'image-region' : 'none')
     expect(sent[1]?.body.name).toBe('first')
   })
 
@@ -185,7 +195,7 @@ describe('a build whose options change after the call', () => {
     }
     const { images, sent } = buildApi()
     await builds[context]!(images, new Options())
-    expect(sent.map(({ body }) => body.region_id)).toEqual(['eu', 'eu'])
+    expect(sent.map(({ body }) => body.builder_sandbox)).toEqual([{ region_id: 'eu' }, { region_id: 'eu' }])
     expect(sent[1]?.body).toMatchObject({ name: 'first', cpu_arch: 'arm64' })
   })
 })
@@ -197,6 +207,9 @@ it.each([
   const { images, sent } = buildApi()
   const { image } = await buildSandboxImage(images, builder, { region: 'eu' })
   expect(image.id).toBe('img')
-  expect(sent.map(({ body }) => body.region_id)).toEqual(['eu'])
+  expect(sent.map(({ body }) => body.builder_sandbox)).toEqual([{ region_id: 'eu' }])
+  expect(sent[0]?.body).not.toHaveProperty('region_id')
+  // The caller named a sandbox region, not the deprecated image option.
+  expect(sent[0]?.deprecated).toBe('none')
   expect(emit).not.toHaveBeenCalled()
 })

@@ -104,10 +104,18 @@ async def test_create_from_build_uploads_context_and_creates_from_the_built_imag
         "dockerfile": "Dockerfile",
         "bytes": len(expected),
         "sha256": hashlib.sha256(expected).hexdigest(),
-        "region_id": "region-c",
+        "builder_sandbox": {"region_id": "region-c"},
     }
     assert uploaded_bytes(storage) == expected
-    assert json.loads(api.requests[2].body) == {"context_upload_id": UPLOAD_ID, "region_id": "region-c"}
+    assert json.loads(api.requests[2].body) == {
+        "context_upload_id": UPLOAD_ID,
+        "builder_sandbox": {"region_id": "region-c"},
+    }
+    assert [request.headers.get("X-Daytona-Deprecated") for request in api.requests[:3]] == [
+        None,
+        None,
+        "none",
+    ]
     sandbox_body = json.loads(api.requests[-1].body)
     assert sandbox_body["image"] == "img-local"
     assert sandbox_body["region_id"] == "region-c"

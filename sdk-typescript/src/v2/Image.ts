@@ -268,8 +268,8 @@ export function artifactRefOf(ref: api.ImageReference | api.SnapshotReference | 
  * request, as in Python; `null` / `undefined` are omitted.
  * @internal
  */
-export function imageOptionsBody(options: { readonly name?: unknown; readonly idleExpirySeconds?: unknown; readonly region?: unknown; readonly builderSandbox?: unknown; readonly cpuArch?: unknown; readonly createTimeoutSeconds?: unknown }): { name?: string; idle_expiry_seconds?: number; region_id?: string; cpu_arch?: string; create_timeout_seconds?: number } {
-  const body: { name?: string; idle_expiry_seconds?: number; region_id?: string; cpu_arch?: string; create_timeout_seconds?: number } = {}
+export function imageOptionsBody(options: { readonly name?: unknown; readonly idleExpirySeconds?: unknown; readonly region?: unknown; readonly builderSandbox?: unknown; readonly cpuArch?: unknown; readonly createTimeoutSeconds?: unknown }): { name?: string; idle_expiry_seconds?: number; builder_sandbox?: { region_id: string }; cpu_arch?: string; create_timeout_seconds?: number } {
+  const body: { name?: string; idle_expiry_seconds?: number; builder_sandbox?: { region_id: string }; cpu_arch?: string; create_timeout_seconds?: number } = {}
   for (const [key, wire] of [['name', 'name'], ['region', undefined], ['cpuArch', 'cpu_arch']] as const) {
     const value: unknown = options[key]
     if (key === 'region') {

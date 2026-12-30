@@ -69,13 +69,19 @@ func TestCreateFromBuild_whenImageBecomesReady(t *testing.T) {
 	var build struct {
 		Dockerfile string `json:"dockerfile"`
 		Region     string `json:"region_id"`
+		Builder    struct {
+			Region string `json:"region_id"`
+		} `json:"builder_sandbox"`
 		CPUArch    string `json:"cpu_arch"`
 		IdleExpiry int    `json:"idle_expiry_seconds"`
 		Name       string `json:"name"`
 	}
 	require.NoError(t, json.Unmarshal(requests[0].Body, &build))
 	require.Equal(t, dockerfile, build.Dockerfile)
-	require.Equal(t, "us", build.Region)
+	require.Equal(t, "us", build.Builder.Region)
+	require.Empty(t, build.Region)
+	// The caller named a sandbox region, not the deprecated image option.
+	require.Equal(t, "none", requests[0].Header.Get("X-Daytona-Deprecated"))
 	require.Equal(t, "arm64", build.CPUArch)
 	require.Equal(t, 120, build.IdleExpiry)
 	require.Empty(t, build.Name, "sandbox names must not make the image permanent")

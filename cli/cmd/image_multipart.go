@@ -31,6 +31,17 @@ var imageContextReplayLimit int64 = 32 << 20
 // larger ones are uploaded directly (postImageDirect).
 var imageContextMaxBytes int64 = 64 << 20
 
+// imageBuildMeta is what an image build sends besides its Dockerfile path and
+// context.
+type imageBuildMeta struct {
+	// fields are the text fields, named as the API names them.
+	fields map[string]string
+	// region is the builder's; empty is the default region.
+	region string
+	// deprecated is what the submission declares (deprecatedHeader).
+	deprecated string
+}
+
 type imageContextUpload struct {
 	name string
 	size int64
@@ -39,7 +50,7 @@ type imageContextUpload struct {
 	file string
 }
 
-func postImageMultipart(ctx context.Context, client *api.Client, meta map[string]string, dockerfilePath, contextPath string) (api.Raw[gen.AsyncOperation], error) {
+func postImageMultipart(ctx context.Context, client *api.Client, meta imageBuildMeta, dockerfilePath, contextPath string) (api.Raw[gen.AsyncOperation], error) {
 	contextUpload, err := imageContextUploadForPath(contextPath, dockerfilePath)
 	if err != nil {
 		return api.Raw[gen.AsyncOperation]{}, err
@@ -122,7 +133,7 @@ func unsupportedImageContextEntryError(contextPath, entryPath string) error {
 	return cerr.Usage("build context %q contains unsupported entry %q (only regular files, directories, and symlinks are allowed)", contextPath, entryPath)
 }
 
-func postBufferedImageMultipart(ctx context.Context, client *api.Client, meta map[string]string, dockerfilePath string, contextUpload imageContextUpload) (api.Raw[gen.AsyncOperation], error) {
+func postBufferedImageMultipart(ctx context.Context, client *api.Client, meta imageBuildMeta, dockerfilePath string, contextUpload imageContextUpload) (api.Raw[gen.AsyncOperation], error) {
 	reader, err := contextUpload.open()
 	if err != nil {
 		return api.Raw[gen.AsyncOperation]{}, err
@@ -133,10 +144,10 @@ func postBufferedImageMultipart(ctx context.Context, client *api.Client, meta ma
 	if err := writeImageMultipart(writer, meta, dockerfilePath, contextUpload.name, reader); err != nil {
 		return api.Raw[gen.AsyncOperation]{}, err
 	}
-	return decodeImageMultipartResponse(ctx, client, bytes.NewReader(body.Bytes()), writer.FormDataContentType())
+	return decodeImageMultipartResponse(ctx, client, meta.deprecated, bytes.NewReader(body.Bytes()), writer.FormDataContentType())
 }
 
-func postStreamedImageMultipart(ctx context.Context, client *api.Client, meta map[string]string, dockerfilePath string, contextUpload imageContextUpload) (api.Raw[gen.AsyncOperation], error) {
+func postStreamedImageMultipart(ctx context.Context, client *api.Client, meta imageBuildMeta, dockerfilePath string, contextUpload imageContextUpload) (api.Raw[gen.AsyncOperation], error) {
 	pipeReader, pipeWriter := io.Pipe()
 	writer := multipart.NewWriter(pipeWriter)
 	// Large context uploads stream directly into the multipart writer through an
@@ -156,7 +167,7 @@ func postStreamedImageMultipart(ctx context.Context, client *api.Client, meta ma
 		}
 		_ = pipeWriter.Close()
 	}()
-	created, err := decodeImageMultipartResponse(ctx, client, pipeReader, writer.FormDataContentType())
+	created, err := decodeImageMultipartResponse(ctx, client, meta.deprecated, pipeReader, writer.FormDataContentType())
 	if err != nil {
 		_ = pipeReader.CloseWithError(err)
 		return api.Raw[gen.AsyncOperation]{}, err
@@ -164,8 +175,17 @@ func postStreamedImageMultipart(ctx context.Context, client *api.Client, meta ma
 	return created, nil
 }
 
-func writeImageMultipart(writer *multipart.Writer, meta map[string]string, dockerfilePath, contextName string, contextReader io.Reader) error {
-	for key, value := range meta {
+func writeImageMultipart(writer *multipart.Writer, meta imageBuildMeta, dockerfilePath, contextName string, contextReader io.Reader) error {
+	if builder := builderSandbox(meta.region); builder != nil {
+		value, err := json.Marshal(builder)
+		if err != nil {
+			return err
+		}
+		if err := writer.WriteField("builder_sandbox", string(value)); err != nil {
+			return err
+		}
+	}
+	for key, value := range meta.fields {
 		if value == "" {
 			continue
 		}
@@ -188,9 +208,9 @@ func writeImageMultipart(writer *multipart.Writer, meta map[string]string, docke
 	return writer.Close()
 }
 
-func decodeImageMultipartResponse(ctx context.Context, client *api.Client, body io.Reader, contentType string) (api.Raw[gen.AsyncOperation], error) {
+func decodeImageMultipartResponse(ctx context.Context, client *api.Client, deprecated string, body io.Reader, contentType string) (api.Raw[gen.AsyncOperation], error) {
 	var created api.Raw[gen.AsyncOperation]
-	resp, err := client.Stream(ctx, http.MethodPost, "/images", nil, body, contentType)
+	resp, err := client.StreamWithHeaders(ctx, http.MethodPost, "/images", nil, deprecatedHeader(deprecated), body, contentType)
 	if err != nil {
 		return created, err
 	}

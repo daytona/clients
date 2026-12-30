@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,12 +62,17 @@ func newImageListCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var declared http.Header
 			if cmd.Flags().Changed("region") {
 				a.Info(imageListRegionDeprecation)
+				declared = deprecatedHeader("artifact-region-filter")
 			}
 			source := regionalListSource{home: client, catalog: workload.NewCatalogCache(), region: a.Globals.Region, raws: newRawIndex(), search: &searchProbe{}}
 			fetch := func(ctx context.Context, cursor string) (output.List[gen.ImageListItem], error) {
-				return source.fetchImagePage(ctx, listPageRequest{limit: flags.limit, cursor: cursor}, flags.imageListFilters)
+				// One command is one use of the filter, whatever its page count.
+				headers := declared
+				declared = nil
+				return source.fetchImagePage(ctx, listPageRequest{limit: flags.limit, cursor: cursor}, flags.imageListFilters, headers)
 			}
 			var list output.List[gen.ImageListItem]
 			if flags.all {

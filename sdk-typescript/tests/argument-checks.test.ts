@@ -697,13 +697,13 @@ const imageCall = (client: Daytona, route: 'build' | 'pull', region: unknown) =>
   ? client.v2.images.build(ImageBuilder.fromRegistry('alpine'), { region: region as never })
   : client.v2.images.pull('alpine', { region: region as never, wait: false })
 
-it.each((['build', 'pull'] as const).flatMap((route) => ['', '  ', 'local', ' LOCAL '].map((region) => [route, region] as const)))('images.%s with region %j sends no region_id', async (route, region) => {
+it.each((['build', 'pull'] as const).flatMap((route) => ['', '  ', 'local', ' LOCAL '].map((region) => [route, region] as const)))('images.%s with region %j sends no region', async (route, region) => {
   const api = await startFakeApi([{ status: 500, body: { message: 'stop' } }])
   const client = clientAt(api.url)
   try {
     // The request went out and the fake's own 500 ended the call (not a refusal).
     await expect(imageCall(client, route, region)).rejects.toMatchObject(SERVER_STOP)
-    expect(JSON.parse(sentRequest(api, 1).body)).not.toHaveProperty('region_id')
+    expect(JSON.parse(sentRequest(api, 1).body)).toEqual({ source: { type: 'registry', ref: 'alpine' } })
   } finally {
     await client.close()
     await api.close()
@@ -727,7 +727,7 @@ it.each(['build', 'pull'] as const)('images.%s sends a named region', async (rou
   const client = clientAt(api.url)
   try {
     await expect(imageCall(client, route, 'us')).rejects.toMatchObject(SERVER_STOP)
-    expect(JSON.parse(sentRequest(api, 1).body)).toMatchObject({ region_id: 'us' })
+    expect(JSON.parse(sentRequest(api, 1).body)).toMatchObject({ builder_sandbox: { region_id: 'us' } })
   } finally {
     await client.close()
     await api.close()

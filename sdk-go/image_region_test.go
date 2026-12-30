@@ -87,10 +87,10 @@ func TestSnapshotsGet_whenRegionsAreNotReturned(t *testing.T) {
 
 // imageSubmission runs call against an API that reuses every upload and
 // returns the bodies of the upload declaration, when there was one, and of the
-// image submission.
+// image submission, and the deprecated inputs the submission declares.
 func imageSubmission(
 	t *testing.T, call func(client *Client) error,
-) (declaration, submission map[string]any) {
+) (declaration, submission map[string]any, deprecated string) {
 	t.Helper()
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"POST /build-contexts": func(w http.ResponseWriter, r *http.Request) {
@@ -99,11 +99,11 @@ func imageSubmission(
 				t.Error(err)
 				return
 			}
-			body["id"], body["state"], body["parts"] = "ctx", "ready", []any{}
-			if body["region_id"] == nil {
-				body["region_id"] = "default-region"
+			region := any("default-region")
+			if builder, named := body["builder_sandbox"].(map[string]any); named {
+				region = builder["region_id"]
 			}
-			writeJSON(t, w, body)
+			writeJSON(t, w, map[string]any{"id": "ctx", "state": "ready", "parts": []any{}, "region_id": region})
 		},
 		"POST /images":    jsonHandler(t, map[string]string{"id": "img"}),
 		"GET /images/img": jsonHandler(t, imageFixture("img", "ready")),
@@ -113,11 +113,13 @@ func imageSubmission(
 		switch request.Path {
 		case "/build-contexts":
 			require.NoError(t, json.Unmarshal(request.Body, &declaration))
+			require.NotContains(t, request.Header, "X-Daytona-Deprecated")
 		case "/images":
 			require.NoError(t, json.Unmarshal(request.Body, &submission))
+			deprecated = request.Header.Get("X-Daytona-Deprecated")
 		}
 	}
-	return declaration, submission
+	return declaration, submission, deprecated
 }
 
 func TestImages_whenTheBuilderRegionIsNamed(t *testing.T) {
@@ -133,6 +135,11 @@ func TestImages_whenTheBuilderRegionIsNamed(t *testing.T) {
 			_, err := c.Images().Build(t.Context(), NewImageBuilder("alpine").RunCommands("true"), &o)
 			return err
 		},
+		"build with local files": func(c *Client, o BuildImageOptions) error {
+			builder := NewImageBuilder("alpine").AddLocalFile(filepath.Join(directory, "Dockerfile"), "/copied")
+			_, err := c.Images().Build(t.Context(), builder, &o)
+			return err
+		},
 		"context": func(c *Client, o BuildImageOptions) error {
 			_, err := c.Images().BuildFromContext(t.Context(), directory, &BuildFromContextOptions{BuildImageOptions: o})
 			return err
@@ -143,22 +150,28 @@ func TestImages_whenTheBuilderRegionIsNamed(t *testing.T) {
 			return err
 		},
 	}
-	options := map[string]BuildImageOptions{
-		"builder option":    {BuilderSandbox: BuilderSandbox{Region: "eu"}},
-		"deprecated option": {Region: "eu"},
-		"both the same":     {Region: "eu", BuilderSandbox: BuilderSandbox{Region: "eu"}},
+	options := map[string]struct {
+		options    BuildImageOptions
+		deprecated string
+	}{
+		"builder option":    {BuildImageOptions{BuilderSandbox: BuilderSandbox{Region: "eu"}}, "none"},
+		"deprecated option": {BuildImageOptions{Region: "eu"}, "image-region"},
+		"both the same":     {BuildImageOptions{Region: "eu", BuilderSandbox: BuilderSandbox{Region: "eu"}}, "image-region"},
 	}
 	for callName, call := range calls {
 		for optionName, option := range options {
 			t.Run(callName+"/"+optionName, func(t *testing.T) {
 				// When the region is named by either option.
-				declaration, submission := imageSubmission(t, func(client *Client) error { return call(client, option) })
-				// Then the declaration and the submission carry it once, in the same field.
-				require.Equal(t, "eu", submission["region_id"])
-				require.NotContains(t, submission, "builder_sandbox")
+				declaration, submission, deprecated := imageSubmission(t,
+					func(client *Client) error { return call(client, option.options) })
+				// Then the declaration and the submission carry it once, under the
+				// builder, and the submission declares the deprecated option.
+				require.Equal(t, map[string]any{"region_id": "eu"}, submission["builder_sandbox"])
+				require.NotContains(t, submission, "region_id")
+				require.Equal(t, option.deprecated, deprecated)
 				if declaration != nil {
-					require.Equal(t, "eu", declaration["region_id"])
-					require.NotContains(t, declaration, "builder_sandbox")
+					require.Equal(t, map[string]any{"region_id": "eu"}, declaration["builder_sandbox"])
+					require.NotContains(t, declaration, "region_id")
 				}
 			})
 		}
@@ -180,16 +193,19 @@ func TestImages_whenTheBuilderRegionIsNamed(t *testing.T) {
 		}
 		t.Run(callName+"/default region", func(t *testing.T) {
 			// When both options select the default region in different words.
-			declaration, submission := imageSubmission(t, func(client *Client) error {
+			declaration, submission, deprecated := imageSubmission(t, func(client *Client) error {
 				return call(client, BuildImageOptions{Region: "local", BuilderSandbox: BuilderSandbox{Region: "  "}})
 			})
 			// Then no region is requested; an uploaded build names the upload's own.
+			require.Equal(t, "image-region", deprecated)
+			require.NotContains(t, submission, "region_id")
 			if declaration == nil {
-				require.NotContains(t, submission, "region_id")
+				require.NotContains(t, submission, "builder_sandbox")
 				return
 			}
 			require.NotContains(t, declaration, "region_id")
-			require.Equal(t, "default-region", submission["region_id"])
+			require.NotContains(t, declaration, "builder_sandbox")
+			require.Equal(t, map[string]any{"region_id": "default-region"}, submission["builder_sandbox"])
 		})
 	}
 }

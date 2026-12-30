@@ -129,7 +129,7 @@ func TestContextUpload_whenLocalOrBlankRegion(t *testing.T) {
 			// Then no requested region is sent; the actual region remains available.
 			require.NoError(t, err)
 			require.Equal(t, "resolved-region", result.Region)
-			require.NotContains(t, string(api.requests()[0].Body), "region_id")
+			require.NotContains(t, string(api.requests()[0].Body), "builder_sandbox")
 		})
 	}
 }

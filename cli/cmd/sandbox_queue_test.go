@@ -554,7 +554,7 @@ func TestPostImageDirect_sendsCreateTimeout(t *testing.T) {
 	p := newDirectUploadPeer(t, 4)
 	// When
 	_, err := postImageMultipart(context.Background(), apiinternal.New(p.api.URL, "k", "test"),
-		map[string]string{"name": "img", "create_timeout_seconds": "-1"}, "Dockerfile", writeContextFile(t, []byte("0123456789")))
+		imageBuildMeta{fields: map[string]string{"name": "img", "create_timeout_seconds": "-1"}}, "Dockerfile", writeContextFile(t, []byte("0123456789")))
 	p.api.Close()
 	p.storage.Close()
 	// Then

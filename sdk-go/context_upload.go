@@ -94,7 +94,7 @@ func (u *contextUploader) upload(ctx context.Context, region string) (buildConte
 		Bytes: u.archive.Size, Dockerfile: &u.archive.Dockerfile, Sha256: u.archive.Digest,
 	}
 	if strings.TrimSpace(region) != "" && !strings.EqualFold(strings.TrimSpace(region), "local") {
-		body.RegionId = &region
+		body.BuilderSandbox = builderSandbox(region)
 	}
 	var raw json.RawMessage
 	if err := u.client.api().do(ctx, apiRequest{

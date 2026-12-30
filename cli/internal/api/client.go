@@ -275,7 +275,12 @@ func (c *Client) DoReturningHeaders(ctx context.Context, method, path string, qu
 // Stream performs a request and returns the open response for the caller to
 // consume (logs, SSE). The caller closes it. Non-2xx is mapped like Do.
 func (c *Client) Stream(ctx context.Context, method, path string, query url.Values, in io.Reader, contentType string) (*http.Response, error) {
-	return c.raw(ctx, method, path, query, nil, in, contentType, false)
+	return c.StreamWithHeaders(ctx, method, path, query, nil, in, contentType)
+}
+
+// StreamWithHeaders is Stream with extra request headers.
+func (c *Client) StreamWithHeaders(ctx context.Context, method, path string, query url.Values, headers http.Header, in io.Reader, contentType string) (*http.Response, error) {
+	return c.raw(ctx, method, path, query, headers, in, contentType, false)
 }
 
 // StreamNoTimeout is Stream without the HTTP client's overall timeout: for

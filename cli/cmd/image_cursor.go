@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 
 	"github.com/daytona/clients/cli/gen/api"
@@ -13,7 +14,9 @@ import (
 	"github.com/daytona/clients/cli/internal/regions"
 )
 
-func (source regionalListSource) fetchImagePage(ctx context.Context, request listPageRequest, filters imageListFilters) (output.List[api.ImageListItem], error) {
+// fetchImagePage reads one page of the image list. searchHeaders go to the
+// search route only.
+func (source regionalListSource) fetchImagePage(ctx context.Context, request listPageRequest, filters imageListFilters, searchHeaders http.Header) (output.List[api.ImageListItem], error) {
 	// A deployment with search serves the list from it, every region at once.
 	// --region is checked here but not sent: the search route's region_ids
 	// matches an image's home region only, while an image is listed in every
@@ -23,7 +26,7 @@ func (source regionalListSource) fetchImagePage(ctx context.Context, request lis
 		return output.List[api.ImageListItem]{}, err
 	}
 	query := imageListQuery(listQuery(pageFlags{limit: request.limit}, request.cursor), filters)
-	searched, served, err := getRawSearchPage[api.ImageListItem](ctx, source.search, source.home, "/images/search", query, "images")
+	searched, served, err := getRawSearchPage[api.ImageListItem](ctx, source.search, source.home, "/images/search", query, searchHeaders, "images")
 	if served {
 		if err != nil {
 			return output.List[api.ImageListItem]{}, err

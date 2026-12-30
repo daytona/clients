@@ -30,7 +30,7 @@ func TestImagesBuildSubmitsSourceWhenBuilderHasNoSteps(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ImageStatusPending, image.Status)
 	require.Len(t, fake.requests(), 2)
-	require.JSONEq(t, `{"source":{"type":"registry","ref":"python:3.12"},"name":"reusable","region_id":"us","cpu_arch":"arm64"}`,
+	require.JSONEq(t, `{"source":{"type":"registry","ref":"python:3.12"},"name":"reusable","builder_sandbox":{"region_id":"us"},"cpu_arch":"arm64"}`,
 		string(fake.requests()[0].Body))
 }
 
@@ -54,13 +54,13 @@ func TestImagesBuildSubmitsDockerfileWhenBuilderHasSteps(t *testing.T) {
 	var body struct {
 		Dockerfile string               `json:"dockerfile"`
 		IdleExpiry int64                `json:"idle_expiry_seconds"`
-		Region     string               `json:"region_id"`
+		Builder    map[string]string    `json:"builder_sandbox"`
 		Source     *imageRegistrySource `json:"source"`
 	}
 	require.NoError(t, json.Unmarshal(fake.requests()[0].Body, &body))
 	require.Equal(t, expected, body.Dockerfile)
 	require.EqualValues(t, -1, body.IdleExpiry)
-	require.Empty(t, body.Region)
+	require.Nil(t, body.Builder)
 	require.Nil(t, body.Source)
 }
 

@@ -198,13 +198,13 @@ it.each(['bytes', 'file'] as const)('uploads a %s context in parts, completes it
   // Then the declaration names the archive, the parts carry it whole and
   // unauthenticated, the upload is completed and the build names it.
   expect(json('POST', '/build-contexts')).toEqual({
-    dockerfile: 'Dockerfile', bytes: data.byteLength, sha256: createHash('sha256').update(data).digest('hex'), region_id: 'region-c',
+    dockerfile: 'Dockerfile', bytes: data.byteLength, sha256: createHash('sha256').update(data).digest('hex'), builder_sandbox: { region_id: 'region-c' },
   })
   expect(puts()).toHaveLength(Math.ceil(data.byteLength / partSize))
   expect(inPartOrder(puts())).toEqual(Buffer.from(data))
   expect(puts().every((request) => request.headers.authorization === undefined)).toBe(true)
   expect(json('POST', `/build-contexts/${UPLOAD_ID}/complete`)).toEqual({ region_id: 'region-c' })
-  expect(json('POST', '/images')).toEqual({ context_upload_id: UPLOAD_ID, region_id: 'region-c', name: 'web' })
+  expect(json('POST', '/images')).toEqual({ context_upload_id: UPLOAD_ID, builder_sandbox: { region_id: 'region-c' }, name: 'web' })
   expect(image.id).toBe('img-ctx')
 })
 
@@ -525,9 +525,11 @@ it.each([
   { region: 'eu-1', sent: 'eu-1' },
 ])('declares the upload in region $region as build() selects it', async ({ region, sent }) => {
   await service().buildFromContext(archive(), { builderSandbox: { region } })
-  expect((json('POST', '/build-contexts') as { region_id?: string }).region_id).toBe(sent)
+  const declared = json('POST', '/build-contexts') as { builder_sandbox?: unknown }
+  expect(declared.builder_sandbox).toEqual(sent === undefined ? undefined : { region_id: sent })
+  expect(declared).not.toHaveProperty('region_id')
   // The build always names the region the upload was verified in.
-  expect((json('POST', '/images') as { region_id?: string }).region_id).toBe('region-c')
+  expect(json('POST', '/images')).toHaveProperty('builder_sandbox', { region_id: 'region-c' })
 })
 
 it.each(['.', '..'])('refuses an upload id of %s before any part is sent', async (id) => {

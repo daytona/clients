@@ -441,7 +441,8 @@ func TestImageBuild_regionFlagOverridesFileRegion(t *testing.T) {
 			response:    `{"id":"11111111-1111-1111-1111-111111111111","status":"pending"}`,
 			check: func(t *testing.T, r *http.Request, body []byte) {
 				parts := readMultipartParts(t, r.Header.Get("Content-Type"), body)
-				require.Equal(t, "region-a", parts["region_id"])
+				require.JSONEq(t, `{"region_id":"region-a"}`, parts["builder_sandbox"])
+				require.NotContains(t, parts, "region_id")
 			},
 		}},
 	)
@@ -480,7 +481,7 @@ func TestPostImageMultipart_retriesUnauthorizedWhenBodyIsSeekable(t *testing.T) 
 	defer srv.Close()
 	client := apiinternal.New(srv.URL, "old", "test")
 	client.OnUnauthorized = func(context.Context, string) (string, error) { return "new", nil }
-	resp, err := postImageMultipart(context.Background(), client, map[string]string{"name": "img"}, "Dockerfile", contextPath)
+	resp, err := postImageMultipart(context.Background(), client, imageBuildMeta{fields: map[string]string{"name": "img"}}, "Dockerfile", contextPath)
 	require.NoError(t, err)
 	require.Equal(t, "11111111-1111-1111-1111-111111111111", resp.V.Id)
 	require.Equal(t, int32(2), calls.Load())
@@ -513,7 +514,7 @@ func TestPostImageMultipart_largeContextIsOneShot(t *testing.T) {
 	defer srv.Close()
 	client := apiinternal.New(srv.URL, "old", "test")
 	client.OnUnauthorized = func(context.Context, string) (string, error) { return "new", nil }
-	_, err := postImageMultipart(context.Background(), client, map[string]string{"name": "img"}, "Dockerfile", contextPath)
+	_, err := postImageMultipart(context.Background(), client, imageBuildMeta{fields: map[string]string{"name": "img"}}, "Dockerfile", contextPath)
 	require.Error(t, err)
 	require.Equal(t, cerr.ExitAuth, cerr.ExitCode(err))
 	require.Equal(t, int32(1), calls.Load())
@@ -522,7 +523,7 @@ func TestPostImageMultipart_largeContextIsOneShot(t *testing.T) {
 func TestPostStreamedImageMultipart_closesProducerWhenRequestBuildFails(t *testing.T) {
 	readerClosed := make(chan struct{})
 	client := apiinternal.New("://bad-url", "old", "test")
-	_, err := postStreamedImageMultipart(context.Background(), client, map[string]string{"name": "img"}, "Dockerfile", imageContextUpload{
+	_, err := postStreamedImageMultipart(context.Background(), client, imageBuildMeta{fields: map[string]string{"name": "img"}}, "Dockerfile", imageContextUpload{
 		name: "context.tar",
 		size: imageContextReplayLimit + 1,
 		open: func() (io.ReadCloser, error) {

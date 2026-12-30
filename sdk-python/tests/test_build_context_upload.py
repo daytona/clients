@@ -262,7 +262,7 @@ async def test_a_context_is_uploaded_in_parts_completed_and_built(
             "dockerfile": "Dockerfile",
             "bytes": len(data),
             "sha256": hashlib.sha256(data).hexdigest(),
-            "region_id": "region-c",
+            "builder_sandbox": {"region_id": "region-c"},
         }
         puts = [r for r in peer.requests if r[0] == "PUT"]
         assert len(puts) == -(-len(data) // peer.part_size)
@@ -271,7 +271,7 @@ async def test_a_context_is_uploaded_in_parts_completed_and_built(
         assert peer.json("POST", f"/build-contexts/{UPLOAD_ID}/complete") == {"region_id": "region-c"}
         assert peer.json("POST", "/images") == {
             "context_upload_id": UPLOAD_ID,
-            "region_id": "region-c",
+            "builder_sandbox": {"region_id": "region-c"},
             "name": "web",
         }
         assert image.id == "img-ctx"
@@ -615,9 +615,11 @@ async def test_the_upload_is_declared_in_the_region_build_selects(
 ) -> None:
     with storage_peer() as peer:
         await build(peer, archive(), False, builder_sandbox={"region": region})
-        assert peer.json("POST", "/build-contexts").get("region_id") == sent
+        declared = peer.json("POST", "/build-contexts")
+        assert declared.get("builder_sandbox") == (None if sent is None else {"region_id": sent})
+        assert "region_id" not in declared
         # The build always names the region the upload was verified in.
-        assert peer.json("POST", "/images")["region_id"] == "region-c"
+        assert peer.json("POST", "/images")["builder_sandbox"] == {"region_id": "region-c"}
 
 
 @pytest.mark.anyio
