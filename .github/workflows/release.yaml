@@ -1,4 +1,5 @@
-name: Release
+name: Release 0.x
+run-name: Release 0.x ${{ inputs.version }}
 
 on:
   workflow_dispatch:
@@ -59,7 +60,7 @@ jobs:
             echo "4. builds the CLI as \`${CLI_BINARY_NAME}-<os>-<arch>\` and uploads it to the release$([ "$CLI_BINARY_NAME" = daytona-v0 ] && echo " (plus \`daytona-<os>-<arch>\` copies while no stable 2.x release exists)"), then the SDK docs;"
             echo "5. if \`go work sync\` changes anything, opens PR \`sync-gosum-${VERSION}\` into \`${BASE_BRANCH}\`."
             echo
-            echo "\`attest_cli\` then attests the uploaded CLI binaries. No SDK is published to a registry and the Homebrew tap is not touched (that is SDK and CLI Publish)."
+            echo "\`attest_cli\` then attests the uploaded CLI binaries. No SDK is published to a registry and the Homebrew tap is not touched (that is Publish 0.x)."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The run's one approval: the only job on `release-approval`, which has the
