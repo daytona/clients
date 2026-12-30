@@ -125,7 +125,7 @@ For a 0.x release cut from `release/v0` after the [cutover](#cutting-over-to-the
 
 The 0.x line is maintained on `release/v0`. `main` carries the 2.x line, which has a different layout and its own release workflows, so 0.x changes are not made on `main` and cherry-picked: they land directly on `release/v0` through a PR against it. Releases are tags (`v0.224.2`, `sdk-go/v0.224.2`), never branches.
 
-To ship a 0.x release, run **Prepare Release**, **Release** and **SDK and CLI Publish** with `release/v0` selected in **Use workflow from**. On a `release/vN` branch the workflows:
+To ship a 0.x release, run **Prepare Release**, **Release** and **SDK and CLI Publish** with `release/v0` selected in **Use workflow from**. The Actions sidebar shows each workflow under its name on `main`: **SDK and CLI Publish** is listed as **Release 2.x** (`sdk_publish.yaml`), and **Release** is listed as **Release**; pick `release/v0` and the 0.x workflow runs. On a `release/vN` branch the workflows:
 
 - refuse versions outside the branch's line (`release/v0` only releases `v0.x.y`);
 - open the prepare-release and `go.sum` sync PRs against that branch;
