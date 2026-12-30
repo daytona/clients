@@ -374,7 +374,8 @@ as currently available (for a region that contains others, the classes of the
 regions inside it that accept automatic placement), or `-` when the region
 declares none; JSON/YAML output
 carries the API's `classes` field as it was sent.
-`--class <class>` keeps the regions that can run that class and those that
+`--class <class>` keeps the regions that can run any of the given classes
+(repeatable or comma-separated, as in `--class gpu,linux`) and those that
 declare no classes, filtering on the client: `daytona region list --class gpu`
 lists the regions a GPU create can name. A filtered table is not indented,
 since a kept region's parents may be left out, and JSON/YAML output carries a

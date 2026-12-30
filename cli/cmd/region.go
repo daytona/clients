@@ -41,18 +41,24 @@ func (r regionListRow) MarshalJSON() ([]byte, error) {
 
 func newRegionCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "region", Short: "Inspect regions", GroupID: GroupWorkload}
-	var class string
+	var classes []string
 	list := &cobra.Command{
 		Use:   "list",
 		Short: "List regions",
-		Long:  "List your regions, indenting each region under its parent (not with --class, which can leave out a parent).\nColumns are NAME, ID, PRICE MULTIPLIER, AVAILABLE and CLASSES.\nWhen the project or organization sets a default region, a create that names no region goes there and the table marks it (default); otherwise such a create is placed in a region that accepts automatic placement and no row is marked. JSON and YAML carry default_region_id (null when that region is not listed) and default_region_pinned (whether creates that name no region go to it).\nAVAILABLE says whether a create can name the region; a create can still fail for lack of capacity.\nPRICE MULTIPLIER is the region's rate relative to the base price. It needs a login with read:billing in the selected organization, and shows - otherwise (null in JSON and YAML).\nCLASSES lists the sandbox classes (linux, windows, gpu, macos) a create naming the region can run, as configured, not as currently available; for a region that contains others, the classes of the regions inside it that accept automatic placement. It shows - when the region declares none.\n--class keeps the regions that can run that class, and the regions that declare no classes, which may run any.\nExamples:\n  daytona region list\n  daytona region list --class gpu",
+		Long:  "List your regions, indenting each region under its parent (not with --class, which can leave out a parent).\nColumns are NAME, ID, PRICE MULTIPLIER, AVAILABLE and CLASSES.\nWhen the project or organization sets a default region, a create that names no region goes there and the table marks it (default); otherwise such a create is placed in a region that accepts automatic placement and no row is marked. JSON and YAML carry default_region_id (null when that region is not listed) and default_region_pinned (whether creates that name no region go to it).\nAVAILABLE says whether a create can name the region; a create can still fail for lack of capacity.\nPRICE MULTIPLIER is the region's rate relative to the base price. It needs a login with read:billing in the selected organization, and shows - otherwise (null in JSON and YAML).\nCLASSES lists the sandbox classes (linux, windows, gpu, macos) a create naming the region can run, as configured, not as currently available; for a region that contains others, the classes of the regions inside it that accept automatic placement. It shows - when the region declares none.\n--class keeps the regions that can run any of the given classes (repeatable or comma-separated), and the regions that declare no classes, which may run any.\nExamples:\n  daytona region list\n  daytona region list --class gpu\n  daytona region list --class gpu,linux",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var wanted string
+			var wanted []string
 			if cmd.Flags().Changed("class") {
-				wanted = strings.ToLower(strings.TrimSpace(class))
-				if wanted == "" {
-					return cerr.New(cerr.ExitUsage, "--class takes one sandbox class, such as gpu")
+				if len(classes) == 0 {
+					return cerr.New(cerr.ExitUsage, "--class takes a sandbox class, such as gpu")
+				}
+				for _, class := range classes {
+					class = strings.ToLower(strings.TrimSpace(class))
+					if class == "" {
+						return cerr.New(cerr.ExitUsage, "--class takes a sandbox class, such as gpu")
+					}
+					wanted = append(wanted, class)
 				}
 			}
 			a := FromContext(cmd.Context())
@@ -79,7 +85,7 @@ func newRegionCommand() *cobra.Command {
 			rows := make([]regionListRow, 0, len(page.Items))
 			defaultListed := false
 			for _, region := range page.Items {
-				if wanted != "" && !regionRunsClass(region.V, wanted) {
+				if wanted != nil && !regionRunsClass(region.V, wanted) {
 					continue
 				}
 				rows = append(rows, regionListRow{Region: region.V, PriceMultiplier: multiplierFor(multipliers, region.V.Id), raw: region.JSON})
@@ -95,25 +101,28 @@ func newRegionCommand() *cobra.Command {
 			if envelope.DefaultRegionPinned != nil && !*envelope.DefaultRegionPinned {
 				marked = nil
 			}
-			return a.Printer().TableOf(out, regionListTable(rows, marked, wanted == ""))
+			return a.Printer().TableOf(out, regionListTable(rows, marked, wanted == nil))
 		},
 	}
-	list.Flags().StringVar(&class, "class", "", "only regions that can run this sandbox class, client-side (linux, windows, gpu, macos)")
+	list.Flags().StringSliceVar(&classes, "class", nil, "only regions that can run one of these sandbox classes, client-side (linux, windows, gpu, macos; repeatable or comma-separated)")
 	flagPlaceholder(list.Flags(), "class", "CLASS")
 	cmd.AddCommand(list)
 	return cmd
 }
 
-// regionRunsClass reports whether a create naming region can run class. A
+// regionRunsClass reports whether a create naming region can run any of
+// classes. A
 // region that declares no classes, whether the list is missing or empty, is
 // not filtered out: the API treats both as unconstrained.
-func regionRunsClass(region gen.Region, class string) bool {
+func regionRunsClass(region gen.Region, classes []string) bool {
 	if region.Classes == nil || len(*region.Classes) == 0 {
 		return true
 	}
 	for _, declared := range *region.Classes {
-		if strings.EqualFold(strings.TrimSpace(declared), class) {
-			return true
+		for _, class := range classes {
+			if strings.EqualFold(strings.TrimSpace(declared), class) {
+				return true
+			}
 		}
 	}
 	return false

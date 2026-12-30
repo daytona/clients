@@ -125,9 +125,23 @@ func TestRegionListShowsAndFiltersByClass(t *testing.T) {
 	require.JSONEq(t, `["linux","macos"]`, string(got.Items[1]["classes"]))
 	require.JSONEq(t, `"region-d"`, string(got.Items[2]["id"]))
 
-	for _, class := range []string{"", "  "} {
+	for _, args := range [][]string{{"--class", "gpu,windows"}, {"--class", "gpu", "--class", "windows"}, {"--class", " GPU , Windows "}} {
+		stdout, _, err = runCLI(t, append([]string{"region", "list"}, args...), []expectedRequest{list})
+		require.NoError(t, err, args)
+		got.Items = nil
+		require.NoError(t, json.Unmarshal([]byte(stdout), &got))
+		ids := make([]string, 0, len(got.Items))
+		for _, item := range got.Items {
+			var id string
+			require.NoError(t, json.Unmarshal(item["id"], &id))
+			ids = append(ids, id)
+		}
+		require.Equal(t, []string{"earth", "region-c", "region-d"}, ids, args)
+	}
+
+	for _, class := range []string{"", "  ", "gpu,", "gpu,,linux"} {
 		_, _, err = runCLI(t, []string{"region", "list", "--class", class}, nil)
-		require.ErrorContains(t, err, "--class takes one sandbox class", class)
+		require.ErrorContains(t, err, "--class takes a sandbox class, such as gpu", class)
 	}
 }
 
