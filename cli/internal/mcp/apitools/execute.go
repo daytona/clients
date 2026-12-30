@@ -93,6 +93,9 @@ func (e executor) prepare(ctx context.Context, in executionInput) (apiRequest, e
 			return apiRequest{}, err
 		}
 	}
+	if err := e.routeReservation(ctx, &call, in); err != nil {
+		return apiRequest{}, err
+	}
 	if err := e.defaults(ctx, &call); err != nil {
 		return apiRequest{}, err
 	}
