@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+#
+# The `release` environment (the publishing credentials) has no reviewers:
+# each job on it must run only after the `approve` job of its run, the only
+# job on `release-approval` (the required reviewers). This checks every
+# workflow file and fails closed: an environment that is not a plain
+# job-level `release` or `release-approval` (an expression, a mapping, any
+# other name) fails, and so does any job on `release` not listed here.
+#
+# Usage: bash hack/release-approval.test.sh
+
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+expected='prepare-release.yaml:prepare release.yaml:release sdk_publish.yaml:publish'
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+found=''
+for path in "$root"/.github/workflows/*.y*ml; do
+  file=$(basename "$path")
+  # job<TAB>environment<TAB>needs<TAB>if (folded if lines joined), plus one
+  # BAD line per environment key that is not a plain job-level name.
+  rows=$(awk '
+    function flush() { if (job != "") printf "%s\t%s\t%s\t%s\t%s\n", job, env, needs, cond, coe; }
+    /^[[:space:]]*#/ { next }
+    /^jobs:[[:space:]]*(#.*)?$/ { injobs = 1; next }
+    injobs && /^[^ ]/ { flush(); job = ""; injobs = 0 }
+    injobs && /^  [^ #]/ {
+      flush(); env = ""; needs = ""; cond = ""; coe = ""; infold = 0
+      line = $0; sub(/^  /, "", line); sub(/:[[:space:]]*(#.*)?$/, "", line); gsub(/["\047]/, "", line)
+      job = line; next
+    }
+    injobs && /^    [^ ]/ { infold = 0 }
+    injobs && infold { cond = cond " " $0; next }
+    /^[[:space:]]*["\047]?environment["\047]?[[:space:]]*:/ {
+      if ($0 !~ /^    environment:[[:space:]]*["\047]?(release|release-approval)["\047]?[[:space:]]*(#.*)?$/) { print "BAD\t" $0; next }
+      v = $0; sub(/^    environment:[[:space:]]*/, "", v); sub(/[[:space:]]*#.*$/, "", v); gsub(/["\047]/, "", v); env = v; next
+    }
+    injobs && /^    needs:/ { v = $0; sub(/^    needs:[[:space:]]*/, "", v); needs = v; next }
+    injobs && /^    continue-on-error:/ { coe = "yes"; next }
+    injobs && /^    if:/ { v = $0; sub(/^    if:[[:space:]]*/, "", v); if (v ~ /^[>|]/) { infold = 1; cond = "" } else cond = v; next }
+    END { flush() }
+  ' "$path")
+  bad=$(printf '%s\n' "$rows" | awk -F'\t' '$1 == "BAD" { print $2 }')
+  [ -z "$bad" ] || fail "$file: environment must be a plain job-level release or release-approval: $bad"
+  release_jobs=$(printf '%s\n' "$rows" | awk -F'\t' '$2 == "release" { print $1 }')
+  approve_jobs=$(printf '%s\n' "$rows" | awk -F'\t' '$2 == "release-approval" { print $1 }')
+  if [ -z "$release_jobs" ]; then
+    [ -z "$approve_jobs" ] || fail "$file: a release-approval job without a release job"
+    continue
+  fi
+  [ "$approve_jobs" = approve ] || fail "$file: expected exactly one release-approval job named approve, got: $approve_jobs"
+  approve_row=$(printf '%s\n' "$rows" | awk -F'\t' '$1 == "approve"')
+  [ "$(cut -f5 <<<"$approve_row")" = '' ] || fail "$file: approve must not continue on error"
+  while IFS= read -r job; do
+    row=$(printf '%s\n' "$rows" | awk -F'\t' -v j="$job" '$1 == j')
+    [ "$(cut -f3 <<<"$row")" = approve ] || fail "$file/$job: needs must be exactly approve (got '$(cut -f3 <<<"$row")')"
+    cond=$(cut -f4 <<<"$row")
+    case "$cond" in
+      *always\(\)*|*cancelled\(\)*|*failure\(\)*|*'||'*) fail "$file/$job: if must keep the implicit success() of approve: $cond" ;;
+    esac
+    [ "$(cut -f5 <<<"$row")" = '' ] || fail "$file/$job: must not continue on error"
+    found="$found $file:$job"
+  done <<<"$release_jobs"
+done
+
+[ "${found# }" = "$expected" ] || fail "jobs on release: '${found# }', expected '$expected'"
+echo "ok: every job on release runs behind approve ($expected)"

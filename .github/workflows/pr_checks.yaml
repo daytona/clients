@@ -253,6 +253,8 @@ jobs:
         run: bash hack/stable-v2-release.test.sh
       - name: Homebrew tap dispatch
         run: bash hack/homebrew-tap-dispatch.test.sh
+      - name: Release jobs run behind the approval
+        run: bash hack/release-approval.test.sh
       - name: CLI release assets and the install-v0 scripts
         run: bash cli/hack/stage-release-assets.test.sh
       - name: Ruby client path parameter postprocess
