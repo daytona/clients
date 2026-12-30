@@ -20,7 +20,7 @@ on:
       - 'scripts/contract_deployed*.py'
       - 'e2e/run.sh'
       - 'scripts/ax-evals/setup/**'
-      - '.github/workflows/sdk_publish.yaml'
+      - '.github/workflows/release-2x.yaml'
       - '.github/workflows/sdk-go-ci.yaml'
       - '.github/workflows/tooling.yaml'
 

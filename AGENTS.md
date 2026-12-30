@@ -614,9 +614,9 @@ TypeScript tool).
   on GitHub (`upgrade/MIGRATION.md` on `main`) until the Daytona docs publish
   it (docs/RELEASING.md, "The migration guide"); every suggestion links
   `docs.base#<anchor>`, and `upgrade/scripts/docs-links.test.mjs` checks each
-  anchor exists in the guide. `sdk_publish.yaml` refuses to publish the tool
+  anchor exists in the guide. `release-2x.yaml` refuses to publish the tool
   while `docs.placeholder` is true.
-- **Lockstep versions.** `sdk_publish.yaml` publishes the tool with the SDKs at
+- **Lockstep versions.** `release-2x.yaml` publishes the tool with the SDKs at
   the same version (`publish_upgrade`), and the tool targets that SDK
   release (`sdk-target.ts` / `sdk_target.py`: a pre-release pins it, a stable
   `X.Y.Z` writes `^X.Y.Z` / `>=X.Y.Z,<X+1`; the placeholder `0.0.0` keeps the

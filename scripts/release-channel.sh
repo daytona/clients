@@ -2,7 +2,7 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-# Derive a release's channel from its version: everything sdk_publish.yaml
+# Derive a release's channel from its version: everything release-2x.yaml
 # does differently for an alpha, a release candidate and a stable release.
 #
 #   release-channel.sh 2.0.0-alpha.8     # or v2.0.0-alpha.8

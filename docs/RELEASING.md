@@ -9,8 +9,9 @@ How to publish the Python, TypeScript and Go SDKs and the `daytona` CLI.
 > it and records it as the tag `vX.Y.Z[-pre.N]` on the published commit.
 
 > **The only path: on-demand release via CI.** Run
-> [`.github/workflows/sdk_publish.yaml`](../.github/workflows/sdk_publish.yaml)
-> (Actions → *Release 2.x* → *Run workflow*, or `gh workflow run`). It
+> [`.github/workflows/release-2x.yaml`](../.github/workflows/release-2x.yaml)
+> (Actions → *Release 2.x* → *Run workflow* from `main`, or
+> `gh workflow run`; its runs are titled `Release 2.x vX.Y.Z`). It
 > publishes using **OIDC Trusted Publishing** — no tokens, no 2FA/OTP — and
 > **commits nothing**: the version is stamped into the manifest inside the
 > runner only. Go needs no registry credential: it publishes a source tag.
@@ -35,17 +36,21 @@ See also: [VERSIONING.md](VERSIONING.md) · [CHANGELOG.md](../CHANGELOG.md) ·
 
 | Line | Branch | Workflows |
 |---|---|---|
-| 2.x (this SDK) | `main` | `prepare-release.yaml`, `sdk_publish.yaml` (SDKs, CLI and the migration tool) |
-| 0.x | `release/v0` | that branch's own `prepare-release.yaml`, `release.yaml`, `sdk_publish.yaml` |
+| 2.x (this SDK) | `main` | `release-2x.yaml` (**Release 2.x**: SDKs, CLI and the migration tool) |
+| 0.x | `release/v0` | that branch's `prepare-release.yaml`, `release.yaml`, `sdk_publish.yaml` (**Prepare Release 0.x**, **Release 0.x**, **Publish 0.x**) |
 
-Each line keeps its own copy of the workflows under the **same file names**:
-PyPI and npm Trusted Publishing are bound to repository + workflow file name
-+ environment, so one registration per package serves every line. Pick the
-line with the dispatch ref:
+The 0.x workflows also exist on `main`, as stubs that only refuse: GitHub
+dispatches a workflow only when its file is on the default branch, and the
+dispatch ref's copy is the one that runs, so `--ref release/v0` runs the real
+0.x workflow. The Actions sidebar shows each file once, under its name on
+`main`. The two lines share the packages `daytona` (PyPI) and `@daytona/sdk`
+(npm), so those have two trusted publishers: `release-2x.yaml` for 2.x and
+`sdk_publish.yaml` for 0.x
+(see [Automated release](#automated-release-recommended)).
 
 ```bash
-gh workflow run sdk_publish.yaml --ref main -f version=v2.0.0-alpha.4
-gh workflow run release.yaml     --ref release/v0 -f version=v0.228.0
+gh workflow run release-2x.yaml --ref main -f version=v2.0.0-alpha.4
+gh workflow run release.yaml    --ref release/v0 -f version=v0.228.0
 ```
 
 **Two refs, on purpose.** The dispatch ref (`--ref`) selects which copy of
@@ -62,7 +67,7 @@ On this line, a **stable** version publishes only a commit on `main`; a
 early users before it merges:
 
 ```bash
-gh workflow run sdk_publish.yaml --ref main -f version=v2.1.0-alpha.2 -f source_ref=feat/my-feature
+gh workflow run release-2x.yaml --ref main -f version=v2.1.0-alpha.2 -f source_ref=feat/my-feature
 ```
 
 A 0.x version is refused here. A run whose gate passes waits for **one**
@@ -155,14 +160,19 @@ does not touch Latest.
 ## Automated release (recommended)
 
 One-time setup (see the header of
-[`sdk_publish.yaml`](../.github/workflows/sdk_publish.yaml)):
+[`release-2x.yaml`](../.github/workflows/release-2x.yaml)):
 
 - **Registries:** PyPI trusted publishers for `daytona` and `daytona-upgrade`
   and npm trusted publishers for `@daytona/sdk` and `@daytona/upgrade`, all
-  bound to repository `daytona/clients`, workflow file **`sdk_publish.yaml`**
-  and environment **`release`**.
-  Renaming either breaks publishing (OIDC 403) until both registries are
-  updated.
+  bound to repository `daytona/clients`, workflow file **`release-2x.yaml`**
+  and environment **`release`**; on npm also tick the allowed action
+  **`npm publish`** (a new npm publisher allows only `npm stage publish` by
+  default). Keep the `sdk_publish.yaml` publishers next
+  to them: the 0.x line publishes `daytona` and `@daytona/sdk` with that file.
+  Renaming the file or the environment breaks publishing (OIDC 403) until
+  both registries are updated. A new npm trusted publisher expires unless it
+  publishes within 2 days, so add it shortly before the release that first
+  uses it.
 - **Repo:** Settings → Environments → `release-approval` → required
   reviewers on, deployment branches exactly `main` and `release/v0`; it holds
   nothing and gates the one approval of each run. Settings → Environments →
@@ -218,7 +228,9 @@ attests nothing when anything differs. It runs even when the Homebrew step
 after the release failed; when it fails, the release stays published and the
 summary says so: re-run that job (within the 7 days the `cli-dist` artifact is
 kept). Check a published release with
-`gh attestation verify <asset> --repo daytona/clients --signer-workflow daytona/clients/.github/workflows/sdk_publish.yaml`.
+`gh attestation verify <asset> --repo daytona/clients --signer-workflow daytona/clients/.github/workflows/release-2x.yaml`
+(releases up to 2.23.0 were published by `sdk_publish.yaml`: name that file
+for them).
 The attestation names the commit the workflow ran at, so it names the
 release commit when the run builds its own dispatch commit (no `source_ref`,
 or a `source_ref` at that same commit). A run that publishes another commit
@@ -231,18 +243,23 @@ at the commit to release.
 
 For each release:
 
-1. **Prepare** (stable and release-candidate versions): run
-   `prepare-release.yaml` with the version. It folds every fragment in
-   [`changelog.d/`](../changelog.d/) into a new `## [X.Y.Z] — DATE` section of
-   `CHANGELOG.md` and opens the release PR. Merge it. Alphas may skip this
-   step; their changes stay as fragments until the next prepared release.
-2. **Publish** from the commit to release:
+There is no prepare step and no release PR: changes are recorded as
+fragments in [`changelog.d/`](../changelog.d/), which stay on `main`. The
+gate renders the fragments added since the previous release (for a stable
+version, since the previous stable one; `scripts/release-notes.sh`), shows
+them under the publish plan, and the CLI's GitHub Release carries them as
+its notes (a run with `publish_cli=false` creates no GitHub Release, so its
+notes are only in the run summary). `CHANGELOG.md` has no release sections; for a release up to 2.23.0, run
+this checkout's `scripts/release-notes.sh X.Y.Z` inside a worktree of tag
+`vX.Y.Z` to print its notes.
+
+**Publish** from the commit to release:
 
 ```bash
-gh workflow run sdk_publish.yaml --ref main -f version=v2.0.0-alpha.3
+gh workflow run release-2x.yaml --ref main -f version=v2.0.0-alpha.3
 # optional: -f publish_pypi=false / -f publish_npm=false / -f publish_cli=false / -f publish_upgrade=false / -f publish_go=false  (all default true)
 # optional: -f force_republish=true      # resume a half-landed publish of this version (see below)
-gh run watch "$(gh run list --workflow sdk_publish.yaml --limit 1 --json databaseId --jq '.[0].databaseId')"
+gh run watch "$(gh run list --workflow release-2x.yaml --limit 1 --json databaseId --jq '.[0].databaseId')"
 ```
 
 - `source_ref` picks the commit to build (default: the dispatch ref).
@@ -549,8 +566,8 @@ Procedure:
    `git grep -n -i alpha -- '*.md' ':!CHANGELOG.md' ':!changelog.d' ':!docs'`
    should list only channel names (`--channel alpha`, `daytona-alpha`) and
    examples of how a pre-release is pinned, no install advice.
-3. **Prepare.** Run `prepare-release.yaml` with `v2.0.0` and merge the
-   release PR.
+3. **Release notes.** Check that `changelog.d/` describes every change since
+   the previous stable release: the publish plan shows the notes.
 4. **No 0.x publish at the same time.** Do not dispatch `release.yaml` or
    `sdk_publish.yaml` on `release/v0` until step 6 is done. The 2.x run also
    waits for running `release/v0` publish runs before it dispatches the
@@ -559,7 +576,7 @@ Procedure:
 5. **Publish** from the merge commit:
 
    ```bash
-   gh workflow run sdk_publish.yaml --ref main -f version=v2.0.0
+   gh workflow run release-2x.yaml --ref main -f version=v2.0.0
    ```
 
    It publishes PyPI `daytona==2.0.0`, npm `@daytona/sdk@2.0.0` and
@@ -589,7 +606,7 @@ resumes at the Homebrew update.
 ## No manual publish
 
 There is no manual publish path. A package built outside
-`sdk_publish.yaml` would skip the v0 bundle (`Daytona().v0` would not work),
+`release-2x.yaml` would skip the v0 bundle (`Daytona().v0` would not work),
 the checks of the built artifacts, the migration tool's lockstep and the
 release approval. If a run half-lands, resume it (re-run the failed publish
 job, or dispatch the same version from the same commit with
@@ -597,7 +614,7 @@ job, or dispatch the same version from the same commit with
 request.
 
 To reproduce a release build locally (nothing is uploaded), run what the
-build jobs of `sdk_publish.yaml` run, including the v0 bundle:
+build jobs of `release-2x.yaml` run, including the v0 bundle:
 
 ```bash
 python -m pip install build                       # the Python build front end (the build job installs it too)
@@ -622,7 +639,7 @@ sdk-typescript/package-lock.json`).
 
 - [ ] The version is right for the branch (`scripts/sdk-version.sh <version>`
       and `scripts/release-channel.sh <version>` show what each target gets)
-- [ ] Stable / rc: the prepare-release PR merged before publishing
+- [ ] The publish plan's release notes list the changes since the previous release
 - [ ] The run summary shows every requested target published
 - [ ] The version's tag points at the published commit
 - [ ] CLI (`publish_cli=true`): `gh attestation verify` passes for an asset

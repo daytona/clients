@@ -12,9 +12,9 @@ on:
       - '!scripts/ax-evals/**'
       - 'sdk-python/**'
       - 'sdk-typescript/**'
-      - '.github/workflows/upgrade-tool-ci.yaml'
-      - '.github/workflows/sdk_publish.yaml'
-      - '.github/workflows/prepare-release.yaml'
+      # The approval guard in upgrade/scripts reads every workflow file, since
+      # any of them could name the release environment.
+      - '.github/workflows/**'
       - 'scripts/test-upgrade.sh'
   pull_request:
     paths:
@@ -24,9 +24,9 @@ on:
       - '!scripts/ax-evals/**'
       - 'sdk-python/**'
       - 'sdk-typescript/**'
-      - '.github/workflows/upgrade-tool-ci.yaml'
-      - '.github/workflows/sdk_publish.yaml'
-      - '.github/workflows/prepare-release.yaml'
+      # The approval guard in upgrade/scripts reads every workflow file, since
+      # any of them could name the release environment.
+      - '.github/workflows/**'
       - 'scripts/test-upgrade.sh'
 
 permissions:

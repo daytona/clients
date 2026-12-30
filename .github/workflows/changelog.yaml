@@ -20,9 +20,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The release notes preview diffs against the previous release's tag.
+          fetch-depth: 0
+          fetch-tags: true
       - name: Unit tests for the assembler
         run: python3 -m unittest discover -s scripts/changelog -v
       - name: Validate every fragment
         run: python3 scripts/changelog/assemble.py check --dir changelog.d
-      - name: Preview what the next release would fold in
-        run: python3 scripts/changelog/assemble.py render --dir changelog.d --pr-links >> "$GITHUB_STEP_SUMMARY"
+      - name: Release notes tests
+        run: bash scripts/release-notes_test.sh
+      - name: Preview the next release's notes
+        run: bash scripts/release-notes.sh 9999.0.0-alpha.0 >> "$GITHUB_STEP_SUMMARY"

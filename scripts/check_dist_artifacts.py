@@ -9,7 +9,7 @@
 
 Reads each archive's member list with zipfile / tarfile (no `lister | grep -q`
 pipeline, which under `set -o pipefail` fails on a match once the lister gets
-SIGPIPE) and matches exact member paths. Used by sdk_publish.yaml before
+SIGPIPE) and matches exact member paths. Used by release-2x.yaml before
 upload and by sdk-ci on the artifacts its bundle smokes build.
 """
 

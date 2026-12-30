@@ -18,7 +18,7 @@ extract() {
     body && /^          / { print substr($0, 11); next }
     body && /^$/ { print; next }
     body { exit }
-  ' .github/workflows/sdk_publish.yaml > "$2"
+  ' .github/workflows/release-2x.yaml > "$2"
   [ -s "$2" ] || fail "missing workflow step: $1"
 }
 extract 'Refuse a version the registry already has (unless force_republish)' "$tmp/registry"

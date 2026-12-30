@@ -11,7 +11,7 @@ changed there. This repository keeps no copy of them.
 | `daytona-alpha` | `vX.Y.Z-alpha.N` | `brew_publish_alpha.yaml` (`update-version-alpha`) | this line |
 | `daytona@0` | stable `v0.X.Y`, as `daytona-v0` | `brew_publish_v0.yaml` (`update-version-v0`) | the 0.x line |
 
-`.github/workflows/sdk_publish.yaml` derives the formula, event and tap
+`.github/workflows/release-2x.yaml` derives the formula, event and tap
 workflow from the version (`scripts/release-channel.sh`) and dispatches one
 event per CLI release. What it relies on, checked by its gate before anything
 is built:

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Table test for sdk-version.sh: the version → registry-version derivation
-# that sdk_publish.yaml runs in its gate. Run: bash scripts/sdk-version_test.sh
+# that release-2x.yaml runs in its gate. Run: bash scripts/sdk-version_test.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -166,19 +166,19 @@ rc=0; ./sdk-version.sh --bogus 2.0.0 >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "unknown flag: exit $rc (want 2)"
 
 # ── The gate's regexes accept exactly the alpha, rc and stable derivations ────
-# sdk_publish.yaml validates the DERIVED strings with these two patterns (the
+# release-2x.yaml validates the DERIVED strings with these two patterns (the
 # same text as in its "Derive registry versions" step); pin here that alpha, rc
 # and stable tags yield strings they accept and that a beta yields strings they
 # reject, since no Homebrew formula follows betas.
 num='(0|[1-9][0-9]*)'
 pypi_re="^${num}\.${num}\.${num}((a|rc)${num})?$"
 npm_re="^${num}\.${num}\.${num}(-(alpha|rc)\.${num})?$"
-grep -qF -- "\"\$pypi\" =~ ^\${num}\.\${num}\.\${num}((a|rc)\${num})?\$" ../.github/workflows/sdk_publish.yaml \
-  || fail "sdk_publish.yaml's PyPI gate regex differs from this test's"
-grep -qF -- "\"\$npm\" =~ ^\${num}\.\${num}\.\${num}(-(alpha|rc)\.\${num})?\$" ../.github/workflows/sdk_publish.yaml \
-  || fail "sdk_publish.yaml's npm gate regex differs from this test's"
-grep -qF -- "\"\$cli\" =~ ^\${num}\.\${num}\.\${num}(-(alpha|rc)\.\${num})?\$" ../.github/workflows/sdk_publish.yaml \
-  || fail "sdk_publish.yaml's CLI gate regex differs from this test's"
+grep -qF -- "\"\$pypi\" =~ ^\${num}\.\${num}\.\${num}((a|rc)\${num})?\$" ../.github/workflows/release-2x.yaml \
+  || fail "release-2x.yaml's PyPI gate regex differs from this test's"
+grep -qF -- "\"\$npm\" =~ ^\${num}\.\${num}\.\${num}(-(alpha|rc)\.\${num})?\$" ../.github/workflows/release-2x.yaml \
+  || fail "release-2x.yaml's npm gate regex differs from this test's"
+grep -qF -- "\"\$cli\" =~ ^\${num}\.\${num}\.\${num}(-(alpha|rc)\.\${num})?\$" ../.github/workflows/release-2x.yaml \
+  || fail "release-2x.yaml's CLI gate regex differs from this test's"
 npm="" cli="" # Assigned by the trusted helper's eval below.
 for t in v2.0.0-alpha.3 v2.0.0-rc.2 v2.0.0 v2.1.10; do
   eval "$(./sdk-version.sh "$t")"
