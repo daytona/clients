@@ -372,10 +372,13 @@ AVAILABLE and CLASSES. CLASSES lists the sandbox classes (`linux`, `windows`,
 `gpu`, `macos`) a create naming the region can run, as configured rather than
 as currently available (for a region that contains others, the classes of the
 regions inside it), or `-` when the region declares none; JSON/YAML output
-carries the API's `classes` field, absent when none are declared.
+carries the API's `classes` field as it was sent.
 `--class <class>` keeps the regions that can run that class and those that
 declare no classes, filtering on the client: `daytona region list --class gpu`
-lists the regions a GPU create can name. PRICE MULTIPLIER is what
+lists the regions a GPU create can name. A filtered table is not indented,
+since a kept region's parents may be left out, and JSON/YAML output carries a
+null `default_region_id` when the default region is filtered out. PRICE
+MULTIPLIER is what
 a create naming the region is billed at, relative to `earth`. It is read for
 the selected organization after `daytona login` with `read:billing`; with an
 API key or without that permission the table shows `-` and JSON/YAML output
