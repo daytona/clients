@@ -72,7 +72,7 @@ workflow in this repository. Releases published before attestations were
 added have none. The attestation is recorded by a job that runs after the
 release is created, so a release can exist without it for a while, or until
 that job is re-run if it failed: when the command finds no attestation for a
-recent release, the release's "SDK Publish" run on the repository's Actions
+recent release, the release's "Release 2.x" run on the repository's Actions
 page shows whether its attest job finished.
 
 With `--format json`, `sourceRepositoryDigest` is the commit the publish

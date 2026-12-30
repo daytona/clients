@@ -10,7 +10,7 @@ How to publish the Python, TypeScript and Go SDKs and the `daytona` CLI.
 
 > **The only path: on-demand release via CI.** Run
 > [`.github/workflows/sdk_publish.yaml`](../.github/workflows/sdk_publish.yaml)
-> (Actions → *SDK Publish* → *Run workflow*, or `gh workflow run`). It
+> (Actions → *Release 2.x* → *Run workflow*, or `gh workflow run`). It
 > publishes using **OIDC Trusted Publishing** — no tokens, no 2FA/OTP — and
 > **commits nothing**: the version is stamped into the manifest inside the
 > runner only. Go needs no registry credential: it publishes a source tag.
@@ -65,11 +65,11 @@ early users before it merges:
 gh workflow run sdk_publish.yaml --ref main -f version=v2.1.0-alpha.2 -f source_ref=feat/my-feature
 ```
 
-A 0.x version is refused here. A run whose gate passes and whose builds and
-tests are green waits for **one** approval on the `release` environment,
-before any publishing credential is used (a run that fails earlier asks for none); the
-run summary names both the source commit and the workflow commit. Before
-approving, read the gate's **Publish plan** on the run page: the inputs, the
+A 0.x version is refused here. A run whose gate passes waits for **one**
+approval, on the `release-approval` environment, right after the gate; no
+later job asks again. The builds and tests run meanwhile, and nothing is
+published unless they are green and the run is approved; the run summary
+names both the source commit and the workflow commit. Before approving, read the gate's **Publish plan** on the run page: the inputs, the
 source commit, the channel, the v0 namespace (marked UNVERIFIED for a `v0_tag`
 override) and each target's version. The built packages are kept for 7 days:
 approve within that, or dispatch again.
@@ -163,9 +163,14 @@ One-time setup (see the header of
   and environment **`release`**.
   Renaming either breaks publishing (OIDC 403) until both registries are
   updated.
-- **Repo:** Settings → Environments → `release` → required reviewers on,
-  deployment branches `main` and `release/*` only. Environment secret
-  `GITHUBBOT_TOKEN` (the Homebrew formula dispatch).
+- **Repo:** Settings → Environments → `release-approval` → required
+  reviewers on, deployment branches `main` and `release/*` only; it holds
+  nothing and gates the one approval of each run. Settings → Environments →
+  `release` → no required reviewers, deployment branches `main` and
+  `release/*` only, environment secret `GITHUBBOT_TOKEN` (the Homebrew formula
+  dispatch). Every job on `release` runs only after an `approve` job on
+  `release-approval`, so only admins may create `release/*` branches: a
+  workflow on such a branch could otherwise use the credentials unapproved.
 - **Go:** No registry account, secret or additional approval. The vanity site
   is a deployment dependency from [PR #688](https://github.com/daytona/clients/pull/688)
   (`scripts/go-vanity-site.sh` and `.github/workflows/go-vanity-pages.yaml`).
@@ -183,10 +188,11 @@ The workflow is split into tokenless **build** jobs (which run the
 install/test/build and, except for Go, upload an artifact) and one **publish** job (which
 holds `id-token: write`, `contents: write` and the environment, never checks
 out source, and only uploads the built artifacts or creates the Go tag), so
-code under test never sees a publishing credential. The publish job is the only job on the
-`release` environment, so a run asks for exactly one approval, after every
-requested build is green; a failed or cancelled build skips it (nothing is
-published, no approval is asked). Inside it the targets run in order — PyPI,
+code under test never sees a publishing credential. The publish job runs on
+the `release` environment (the credentials, no reviewers) only after the
+run's one approval, the `approve` job on `release-approval` right after the
+gate, and only once every requested build is green; a failed or cancelled
+build, or a rejected approval, skips it (nothing is published). Inside it the targets run in order — PyPI,
 npm, the migration tool (PyPI, then npm, each once the SDK version it pins is
 visible on that registry), the Go tag (resolved from source), the CLI's
 GitHub Release, the Homebrew formula —
@@ -255,14 +261,14 @@ gh run watch "$(gh run list --workflow sdk_publish.yaml --limit 1 --json databas
   CLI release's identical-checksums resume, Go's same-source tag and proxy
   confirmation — and only the missing ones are
   published. Re-running the failed publish job of the same run (*Re-run
-  failed jobs*, one more approval) resumes the same way. Nothing is ever
+  failed jobs*; the approval is not asked again) resumes the same way. Nothing is ever
   overwritten; registries refuse re-uploads regardless.
 - **Go releases:** The gate reads `sdk-go/go.mod` from the source commit,
   without executing it. The release major must be at least 2 and its module
   line must be exactly `go.daytona.com/sdk/v<major>`. For a source commit
   predating the Go SDK, untick `publish_go`, including on a resume.
   The tokenless `build-go` job verifies modules, builds, vets and tests the
-  snapshot. After the one `release` approval, the publish job creates
+  snapshot. After the run's approval, the publish job creates
   `sdk-go/<version>` (for example
   `sdk-go/v2.1.0`) at that same source SHA, which the CLI release or
   `record-tag` also records as `v2.1.0`. An existing Go tag at another commit
@@ -355,8 +361,8 @@ without its source tag. There is no separate `publish_mcp` input.
   from `main`. If exactly one of the two tags exists, the workflow refuses:
   inspect the package and decide by hand before anything is re-pushed. The package is
   public; an organization owner sets that once, after its first push.
-  Deployments pin the commit tag. The job runs in the `release` environment,
-  so its reviewers approve it as they approve `publish`.
+  Deployments pin the commit tag. In a release run the run's own approval
+  covers the image; a dispatch by hand asks for one (`release-approval`).
 - Check that `mcp/<version>` and the CLI's `<version>` tag identify the
   same commit. Module consumers pin that exact version; the Go API has no
   compatibility promise, while the
@@ -394,7 +400,7 @@ pre-release also keeps migrated projects off the stale `2.0.0-rc.1` /
 - It refuses to publish beside a `v0_tag` override, from a tree without the v0
   namespace, and while the mapping's `docs.placeholder` is true.
 - Like the SDKs, a tool pre-release may publish any `source_ref` (a stable
-  version only a commit on `main`), behind the same `release` approval; the
+  version only a commit on `main`), behind the same approval; the
   former standalone tool workflow published only commits on `main`.
 - Until SDK 2.0.0 is out, the tool's `latest` is the pre-lockstep `0.1.0`:
   tell users to run the exact alpha (`npx @daytona/upgrade@2.0.0-alpha.N`,
@@ -578,7 +584,7 @@ resumes at the Homebrew update.
 There is no manual publish path. A package built outside
 `sdk_publish.yaml` would skip the v0 bundle (`Daytona().v0` would not work),
 the checks of the built artifacts, the migration tool's lockstep and the
-`release` approval. If a run half-lands, resume it (re-run the failed publish
+release approval. If a run half-lands, resume it (re-run the failed publish
 job, or dispatch the same version from the same commit with
 `force_republish=true`); if the workflow itself is broken, fix it in a pull
 request.

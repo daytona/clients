@@ -1,6 +1,6 @@
-name: SDK Publish
+name: Release 2.x
 
-# Publishes the Python SDK (`daytona`, PyPI), the TypeScript SDK
+# The 2.x release. Publishes the Python SDK (`daytona`, PyPI), the TypeScript SDK
 # (`@daytona/sdk`, npm), the `daytona` CLI (a GitHub Release of this
 # repository plus the Homebrew formula) and the 0.x → 2.x migration tool
 # (`daytona-upgrade` on PyPI, `@daytona/upgrade` on npm), and the Go SDK
@@ -9,7 +9,7 @@ name: SDK Publish
 # PyPI and npm use OIDC Trusted Publishing — no long-lived registry tokens.
 #
 # ── How to publish ───────────────────────────────────────────────────────────
-# Actions → "SDK Publish" → Run workflow (branch: main), or from a terminal:
+# Actions → "Release 2.x" → Run workflow (branch: main), or from a terminal:
 #
 #   gh workflow run sdk_publish.yaml --ref main -f version=v2.0.0-alpha.3 \
 #     [-f source_ref=feat/my-branch] \
@@ -74,9 +74,11 @@ name: SDK Publish
 #   - a PRE-RELEASE (X.Y.Z-alpha.N / -rc.N) may publish any commit
 #     (`source_ref`), so a feature can ship an alpha before it merges;
 #   - a 0.x version is refused: the 0.x line publishes from `release/v0`.
-# A run asks for ONE approval on the `release` environment, once the gate
-# passed and the builds and tests are green, and before any publishing
-# credential is used; the summary names the source commit.
+# A run asks for ONE approval, on the `release-approval` environment, right
+# after the gate passed: the approver reads the gate's Publish plan (inputs,
+# source commit, each target's version) and is not asked again. The builds
+# run while the approval waits; nothing is published until it is given and
+# every requested build is green.
 #
 # ── Build / publish split ────────────────────────────────────────────────────
 # `gate` resolves the version, checks the source rule, and snapshots the
@@ -88,13 +90,14 @@ name: SDK Publish
 # with `id-token: write` or a write token are record-tag (`contents: write`,
 # no environment), attest-cli (`id-token: write` + `attestations: write`, no
 # environment: it attests the published CLI release assets) and mcp-image
-# (the reusable mcp_image.yaml, on the `release` environment with its own
-# approval: it pushes and attests the MCP image of a CLI release). Besides
-# mcp-image, publish is the only job that references the environment, so the
-# packages need exactly one approval, and the environment's branch policy (`main`, `release/*`) still decides
-# whether this run's credentials can be used at all. gate and the build jobs
-# are kept OFF the environment so no environment secret is ever visible to
-# code under test. Inside the job the targets run in order — PyPI, npm, the
+# (the reusable mcp_image.yaml, on the `release` environment: it pushes and
+# attests the MCP image of a CLI release). publish and mcp-image are the only
+# jobs on `release`, which holds the publishing credentials and has no
+# reviewers; both run only after `approve`, the only job on
+# `release-approval`. The `release` environment's branch policy (`main`,
+# `release/*`) still decides whether this run's credentials can be used at
+# all. gate, approve and the build jobs are kept OFF `release` so no
+# environment secret is ever visible to code under test. Inside the job the targets run in order — PyPI, npm, the
 # migration tool (PyPI, then npm, each once its SDK is visible), Go tag/proxy,
 # CLI release, Homebrew — so a failed target stops the ones after it.
 #
@@ -147,11 +150,15 @@ name: SDK Publish
 # CLI   environment secret GITHUBBOT_TOKEN — dispatches the Homebrew formula
 #        update to daytonaio/homebrew-cli (a token that spans both orgs). The
 #        GitHub Release itself is created with this run's own token.
-# Repo  Settings → Environments → `release` → required reviewers on; deployment
-#        branches: `main` and `release/*` only (the two-refs model depends on it).
-#        Only the `publish` job references the environment, so a run waits for
-#        one approval; a new job that needs an environment secret belongs in
-#        `publish` (or adds a second approval).
+# Repo  Settings → Environments → `release-approval` → required reviewers on;
+#        deployment branches: `main` and `release/*` only. It holds nothing:
+#        its one job, `approve`, is the run's single approval.
+#        Settings → Environments → `release` → no required reviewers;
+#        deployment branches: `main` and `release/*` only (the two-refs model
+#        depends on it). It holds the credentials, so every job on it must
+#        run only after an `approve` job (publish here; mcp_image.yaml's push),
+#        and only admins may create `release/*` branches: a workflow on such a
+#        branch could otherwise use the credentials without any approval.
 
 on:
   workflow_dispatch:
@@ -223,9 +230,8 @@ jobs:
   gate:
     name: Resolve version
     runs-on: ubuntu-latest
-    # No environment here: this job holds no credential, and only the
-    # `publish` job references `release`, so a run needs one approval. The
-    # build-* jobs must never reference it either: they execute the dispatched
+    # No environment here: this job holds no credential. The build-* jobs
+    # must never reference `release` either: they execute the dispatched
     # code, and an environment reference would hand that code its secrets.
     permissions:
       contents: read
@@ -595,9 +601,9 @@ jobs:
           path: /tmp/sdk-src.tgz
           if-no-files-found: error
           retention-days: 1
-      # The run page shows this as soon as the gate finishes, minutes before
-      # the `release` approval is requested, so the approver sees what the run
-      # was asked for and what it will publish. Runs when the gate fails too.
+      # The run page shows this as soon as the gate finishes, when the
+      # approval is requested, so the approver sees what the run was asked
+      # for and what it will publish. Runs when the gate fails too.
       - name: Show the publish plan
         if: always()
         env:
@@ -655,7 +661,7 @@ jobs:
             echo "## Publish plan — \`${VERSION:-${version_input}}\`"
             echo
             if [ "$GATE_STATUS" = success ]; then
-              echo "Gate **passed**. The registry check and the builds run next; the \`release\` approval is requested only once they are green."
+              echo "Gate **passed**. Approve the run (\`release-approval\`) to publish the targets below. The registry check and the builds run meanwhile; nothing is published unless they are green."
             else
               echo "> [!CAUTION]"
               echo "> Gate **${GATE_STATUS}** — this run will not ask for approval or publish anything; see the gate log."
@@ -693,9 +699,28 @@ jobs:
               target "Sandbox tools \`${MCP_MODULE:-github.com/daytona/clients/mcp/v2}\`" "$MCP_VERSION" "tag \`${MCP_TAG:-—}\` (with the CLI)"
               target "CLI \`daytona\`" "$CLI" "GitHub Release \`v${CLI}\`$([ "$CHANNEL" = stable ] || echo ' (pre-release)') + Homebrew \`daytonaio/cli/${HOMEBREW_FORMULA:-—}\` (moved only forward)"
               echo
-              echo "After approval the \`publish\` job runs the targets in the order above (a failed target stops the ones after it)$([ "$IN_FORCE" = true ] && echo ', skipping any already on its registry (force_republish)')."
+              echo "Once approved and every build is green, the \`publish\` job runs the targets in the order above (a failed target stops the ones after it)$([ "$IN_FORCE" = true ] && echo ', skipping any already on its registry (force_republish)')."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ── Approval: the run's one human step ───────────────────────────────────────
+  # The ONLY job on the `release-approval` environment (required reviewers,
+  # deployment branches `main` and `release/*`), asked right after the gate so
+  # the approver reads the Publish plan and is not asked again. It holds and
+  # runs nothing. The builds run while it waits; `publish`, on `release` (the
+  # credentials, no reviewers), runs only after it succeeded.
+  approve:
+    name: Approve ${{ needs.gate.outputs.tag }}
+    needs: gate
+    runs-on: ubuntu-latest
+    environment: release-approval
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          TAG: ${{ needs.gate.outputs.tag }}
+          SOURCE_SHA: ${{ needs.gate.outputs.source_sha }}
+        run: echo "Approved publishing ${TAG} from ${SOURCE_SHA}"
 
   # ── Build jobs: run the dispatched code with NO token, NO environment, NO cache ─
   # The already-published check runs in its own job with NO checkout: it only
@@ -977,7 +1002,7 @@ jobs:
           name: pypi-dist
           path: sdk-python/dist/
           if-no-files-found: error
-          retention-days: 7   # outlives the wait for the publish approval
+          retention-days: 7   # outlives the wait for the approval
 
   build-npm:
     name: Build @daytona/sdk ${{ needs.gate.outputs.npm }}
@@ -1064,7 +1089,7 @@ jobs:
           name: npm-pack
           path: sdk-typescript/pack/*.tgz
           if-no-files-found: error
-          retention-days: 7   # outlives the wait for the publish approval
+          retention-days: 7   # outlives the wait for the approval
 
   build-go:
     name: Build Go SDK ${{ needs.gate.outputs.go }}
@@ -1164,7 +1189,7 @@ jobs:
           name: cli-dist
           path: cli/dist/
           if-no-files-found: error
-          retention-days: 7   # outlives the wait for the publish approval
+          retention-days: 7   # outlives the wait for the approval
 
   # The migration tool: build and pack both packages at the release version.
   # No tests here: upgrade-tool-ci tests every change on its pull request.
@@ -1239,31 +1264,32 @@ jobs:
           name: upgrade-npm
           path: ${{ runner.temp }}/upgrade-npm/
           if-no-files-found: error
-          retention-days: 7   # outlives the wait for the publish approval
+          retention-days: 7   # outlives the wait for the approval
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: upgrade-pypi
           path: ${{ runner.temp }}/upgrade-pypi/
           if-no-files-found: error
-          retention-days: 7   # outlives the wait for the publish approval
+          retention-days: 7   # outlives the wait for the approval
 
   # ── Publish: artifacts in, registries out; never checks out source ─────────
-  # The ONLY job on the `release` environment, so the run's single approval is
-  # asked here, after every requested build and test is green and before any
-  # publishing credential is used. `!cancelled()` replaces the implicit success(): a
+  # On the `release` environment (the credentials, no reviewers): it runs only
+  # once `approve` succeeded and every requested build and test is green.
+  # `!cancelled()` replaces the implicit success(): a
   # target disabled by its publish_* input skips its build job, and a skipped
-  # need must not skip the other targets. A failed or cancelled build (or a
-  # failed registry check) still skips the whole job, so nothing is published
-  # and nobody is asked to approve. Each target's steps key on its version
+  # need must not skip the other targets. A failed or cancelled build, a
+  # failed registry check or a rejected approval still skips the whole job,
+  # so nothing is published. Each target's steps key on its version
   # output, empty when the target is disabled. Targets run in order — PyPI,
   # npm, the migration tool (PyPI, then npm, each once the SDK it pins is
   # visible), Go tag/proxy, CLI release, Homebrew — and a failure stops the ones
   # after it. The package artifacts are kept 7 days: approve (or re-run) within that.
   publish:
     name: Publish ${{ needs.gate.outputs.tag }}
-    needs: [gate, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go, build-mcp]
+    needs: [gate, approve, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go, build-mcp]
     if: >-
-      !cancelled() && needs.gate.result == 'success' && needs.registry-check.result == 'success'
+      !cancelled() && needs.gate.result == 'success' && needs.approve.result == 'success'
+      && needs.registry-check.result == 'success'
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     environment: release
@@ -1633,7 +1659,7 @@ jobs:
         run: |
           set -euo pipefail
           # No source checkout or execution in this job. Re-read the live ref:
-          # registry-check ran before the builds and the release approval.
+          # registry-check ran before the builds and the approval.
           ref=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${GO_TAG}" \
             --jq ".[] | select(.ref == \"refs/tags/${GO_TAG}\") | .ref")
           if [ -n "$ref" ]; then
@@ -2159,9 +2185,9 @@ jobs:
           done
 
   mcp-image:
-    # The Daytona MCP image for a CLI release that carries the MCP module
-    # (a second approval of the release environment, like publish's),
-    # from that release's published binaries (mcp_image.yaml). Outside
+    # The Daytona MCP image for a CLI release that carries the MCP module,
+    # from that release's published binaries (mcp_image.yaml), covered by
+    # this run's approval (`approved: true`: no second one). Outside
     # publish, so a registry problem holds back no other target; dispatch
     # mcp_image.yaml by hand to finish it.
     name: MCP image ${{ needs.gate.outputs.tag }}
@@ -2176,10 +2202,11 @@ jobs:
     uses: ./.github/workflows/mcp_image.yaml
     with:
       version: ${{ needs.gate.outputs.tag }}
+      approved: true
 
   summary:
     name: Publish summary
-    needs: [gate, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go, build-mcp, publish, attest-cli, record-tag, go-proxy, mcp-proxy, mcp-image]
+    needs: [gate, approve, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go, build-mcp, publish, attest-cli, record-tag, go-proxy, mcp-proxy, mcp-image]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -2193,6 +2220,7 @@ jobs:
           VERSION_INPUT: ${{ inputs.version }}
           FORCE: ${{ inputs.force_republish }}
           GATE_RESULT: ${{ needs.gate.result }}
+          APPROVE_RESULT: ${{ needs.approve.result }}
           REGISTRY_RESULT: ${{ needs.registry-check.result }}
           PY_BUILD: ${{ needs.build-python.result }}
           NPM_BUILD: ${{ needs.build-npm.result }}
@@ -2252,6 +2280,7 @@ jobs:
               cancelled) echo ":stop_sign: cancelled"; return ;;
               *)         echo ":grey_question: build=$2"; return ;;
             esac
+            if [ "$APPROVE_RESULT" != success ]; then echo ":stop_sign: not published — approval ${APPROVE_RESULT}"; return; fi
             case "$PUBLISH_RESULT/$3" in
               */success)          echo ":white_check_mark: published" ;;
               */homebrew-failure) echo ":x: RELEASE PUBLISHED, HOMEBREW UPDATE FAILED — see publish job log" ;;
@@ -2286,9 +2315,9 @@ jobs:
           fi
           row() { printf '| %s | %s | %s | %s | %s |\n' "$1" "${2:-—}" "$3" "$4" "$5"; }
           {
-            echo "## SDK Publish — \`${VERSION:-${VERSION_INPUT}}\` from \`${SOURCE_REF}\` @ \`${SOURCE_SHA:0:12}\`"
+            echo "## Release 2.x — \`${VERSION:-${VERSION_INPUT}}\` from \`${SOURCE_REF}\` @ \`${SOURCE_SHA:0:12}\`"
             echo
-            echo "Triggered by **@${ACTOR}**. Gate: **${GATE_RESULT}** (channel \`${CHANNEL:-—}\`$([ "$FORCE" = true ] && echo '; force_republish')). Registry check: **${REGISTRY_RESULT}**. Publish: **${PUBLISH_RESULT}**. Tag: **${TAG_RESULT}**."
+            echo "Triggered by **@${ACTOR}**. Gate: **${GATE_RESULT}** (channel \`${CHANNEL:-—}\`$([ "$FORCE" = true ] && echo '; force_republish')). Approval: **${APPROVE_RESULT}**. Registry check: **${REGISTRY_RESULT}**. Publish: **${PUBLISH_RESULT}**. Tag: **${TAG_RESULT}**."
             echo
             echo "- **Published source:** \`${SOURCE_REF}\` → [\`${SOURCE_SHA}\`](${SERVER}/${REPO}/commit/${SOURCE_SHA})"
             echo "- **Workflow logic from:** \`${WORKFLOW_REF}\` → [\`${WORKFLOW_SHA}\`](${SERVER}/${REPO}/commit/${WORKFLOW_SHA})"
@@ -2331,7 +2360,7 @@ jobs:
             echo
             echo "Nothing was committed; the versions above were stamped into the runner's checkout only. Registries refuse re-uploads — to finish a half-landed run, re-run the failed publish job, or re-dispatch the same version from the same commit with \`force_republish=true\` (already-published targets are skipped)."
           } >> "$GITHUB_STEP_SUMMARY"
-          for r in "$GATE_RESULT" "$REGISTRY_RESULT" "$PY_BUILD" "$NPM_BUILD" "$CLI_BUILD" "$UPGRADE_BUILD" "$GO_BUILD" "$MCP_BUILD" "$PUBLISH_RESULT" "${CLI_ATTEST:-}" "$TAG_RESULT" "${GO_PROXY:-}" "${MCP_PROXY:-}" "${MCP_IMAGE:-}"; do
+          for r in "$GATE_RESULT" "$APPROVE_RESULT" "$REGISTRY_RESULT" "$PY_BUILD" "$NPM_BUILD" "$CLI_BUILD" "$UPGRADE_BUILD" "$GO_BUILD" "$MCP_BUILD" "$PUBLISH_RESULT" "${CLI_ATTEST:-}" "$TAG_RESULT" "${GO_PROXY:-}" "${MCP_PROXY:-}" "${MCP_IMAGE:-}"; do
             case "$r" in failure|cancelled) exit 1;; esac
           done
           exit 0

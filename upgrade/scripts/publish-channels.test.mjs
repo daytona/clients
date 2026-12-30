@@ -878,6 +878,41 @@ test('attest-cli: only the attesting job can write attestations, and it attests 
   assert.match(job('summary'), /needs: \[[^\]]*\battest-cli\b/);
 });
 
+test('release environment: every job holding the credentials runs behind the one approval', () => {
+  // Given: the three workflows that use the `release` environment on this line.
+  const read = (file) => readFileSync(join(repoRoot, '.github/workflows', file), 'utf8');
+  const jobs = (text) => Object.fromEntries(text.split('\njobs:\n')[1].split(/\n(?= {2}[a-z][a-z-]*:\n)/)
+    .map((block) => [block.match(/^ {2}([a-z][a-z-]*):\n/)?.[1], block]).filter(([name]) => name));
+  const onEnv = (all, env) => Object.keys(all).filter((name) => new RegExp(`\n {4}environment: ${env}\n`).test(all[name])).sort();
+  // Then: one approval job per workflow on `release-approval`, holding no permissions,
+  // and every `release` job needs it and requires its success.
+  const publish = jobs(workflow);
+  assert.deepEqual(onEnv(publish, 'release-approval'), ['approve']);
+  assert.deepEqual(onEnv(publish, 'release'), ['publish']);
+  assert.match(publish.approve, /\n {4}needs: gate\n/);
+  assert.match(publish.approve, /\n {4}permissions: \{\}\n/);
+  assert.match(publish.publish, /needs: \[gate, approve,/);
+  assert.match(publish.publish, /needs\.approve\.result == 'success'/);
+  assert.match(publish['mcp-image'], /needs: \[gate, publish\]/);
+  assert.match(publish['mcp-image'], /\n {6}approved: true\n/);
+
+  const image = read('mcp_image.yaml');
+  const imageJobs = jobs(image);
+  assert.deepEqual(onEnv(imageJobs, 'release-approval'), ['approve']);
+  assert.deepEqual(onEnv(imageJobs, 'release'), ['image']);
+  assert.match(imageJobs.approve, /if: \$\{\{ !inputs\.approved \}\}/);
+  assert.match(imageJobs.image, /\n {4}needs: approve\n/);
+  assert.match(imageJobs.image, /inputs\.approved && needs\.approve\.result == 'skipped'/);
+  // Only a caller can skip the approval: a hand dispatch has no `approved` input.
+  const dispatchInputs = image.split('\n  workflow_dispatch:\n')[1].split('\n\n')[0];
+  assert.doesNotMatch(dispatchInputs, /approved:/);
+
+  const prepareJobs = jobs(read('prepare-release.yaml'));
+  assert.deepEqual(onEnv(prepareJobs, 'release-approval'), ['approve']);
+  assert.deepEqual(onEnv(prepareJobs, 'release'), ['prepare']);
+  assert.match(prepareJobs.prepare, /\n {4}needs: approve\n/);
+});
+
 // ── concurrency: every stable version shares one group ───────────────────────
 
 // Evaluates the workflow's concurrency.group expression for a version input.
@@ -927,7 +962,7 @@ for (const [title, latestPin, expected, attest = 'success', homebrew = 'success'
     // When
     const result = run(root, step('Write run summary'), {
       GITHUB_STEP_SUMMARY: summary, VERSION: '2.0.0', VERSION_INPUT: 'v2.0.0', CHANNEL: 'stable', HOMEBREW_FORMULA: 'daytona',
-      GATE_RESULT: 'success', REGISTRY_RESULT: 'success', PUBLISH_RESULT: latestPin === 'failure' || homebrew !== 'success' ? 'failure' : 'success', TAG_RESULT: 'success',
+      GATE_RESULT: 'success', APPROVE_RESULT: 'success', REGISTRY_RESULT: 'success', PUBLISH_RESULT: latestPin === 'failure' || homebrew !== 'success' ? 'failure' : 'success', TAG_RESULT: 'success',
       CLI_VERSION: '2.0.0', CLI_BUILD: 'success', CLI_PUBLISH: 'success', HOMEBREW_PUBLISH: homebrew, LATEST_PIN: latestPin, CLI_ATTEST: attest,
       PYPI_VERSION: '', NPM_VERSION: '', UPGRADE_NPM: '', UPGRADE_PYPI: '', PUBLISH_UPGRADE: 'false', FORCE: 'false',
       PY_BUILD: 'skipped', NPM_BUILD: 'skipped', UPGRADE_BUILD: 'skipped', SOURCE_REF: 'main', SOURCE_SHA: 'a'.repeat(40),
@@ -938,6 +973,27 @@ for (const [title, latestPin, expected, attest = 'success', homebrew = 'success'
     assert.ok(row.includes(expected), row);
   });
 }
+
+test('summary: a rejected approval leaves every built target unpublished and fails the run', (context) => {
+  // Given: the builds passed but the approval was rejected, so publish was skipped.
+  const root = fixture(context);
+  const summary = join(root, 'summary.md');
+  // When
+  const result = run(root, step('Write run summary'), {
+    GITHUB_STEP_SUMMARY: summary, VERSION: '2.0.0', VERSION_INPUT: 'v2.0.0', CHANNEL: 'stable', HOMEBREW_FORMULA: 'daytona',
+    GATE_RESULT: 'success', APPROVE_RESULT: 'failure', REGISTRY_RESULT: 'success', PUBLISH_RESULT: 'skipped', TAG_RESULT: 'skipped',
+    CLI_VERSION: '2.0.0', CLI_BUILD: 'success', CLI_PUBLISH: '', HOMEBREW_PUBLISH: '', LATEST_PIN: '', CLI_ATTEST: 'skipped',
+    PYPI_VERSION: '2.0.0', PY_PUBLISH: '', NPM_PUBLISH: '', NPM_VERSION: '', UPGRADE_NPM: '', UPGRADE_PYPI: '', PUBLISH_UPGRADE: 'false', FORCE: 'false',
+    PY_BUILD: 'success', NPM_BUILD: 'skipped', UPGRADE_BUILD: 'skipped', SOURCE_REF: 'main', SOURCE_SHA: 'a'.repeat(40),
+    WORKFLOW_REF: 'main', WORKFLOW_SHA: 'b'.repeat(40), ACTOR: 'someone', REPO: 'daytona/clients', SERVER: 'https://github.com' });
+  // Then
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const lines = readFileSync(summary, 'utf8').split('\n');
+  for (const label of ['| CLI `daytona` |', '| Python `daytona` |']) {
+    const row = lines.find((line) => line.startsWith(label));
+    assert.ok(row.includes('not published — approval failure'), row);
+  }
+});
 
 // ── prepare-release: only the versions the publish workflow takes ──────────
 

@@ -8,8 +8,9 @@
 # A tag is never moved: when both already exist on one digest the run is a
 # no-op; any other existing state fails.
 #
-# sdk_publish.yaml calls this after a CLI release that carries the MCP module.
-# Dispatch it by hand to publish the image of an existing release:
+# sdk_publish.yaml calls this after a CLI release that carries the MCP module,
+# with `approved: true`: that run's own approval covers the image. Dispatch it
+# by hand to publish the image of an existing release (one approval):
 #   gh workflow run mcp_image.yaml -f version=v2.10.0
 #
 # The binaries come from the published GitHub release and are checked against
@@ -28,6 +29,11 @@ on:
         description: CLI release tag (vX.Y.Z or vX.Y.Z-pre.N)
         required: true
         type: string
+      approved:
+        description: The caller's run was approved on release-approval (sdk_publish.yaml); skip this workflow's own approval
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       version:
@@ -46,12 +52,31 @@ env:
   BUILDX_NO_DEFAULT_ATTESTATIONS: 1
 
 jobs:
+  # A dispatch by hand asks for the one approval here: `release-approval` has
+  # the required reviewers and holds nothing; `release` below holds no
+  # reviewers. Only a caller can set `approved` (a dispatch has no such input),
+  # and sdk_publish.yaml sets it after its own approval.
+  approve:
+    name: Approve ghcr.io/daytona/mcp:${{ inputs.version }}
+    if: ${{ !inputs.approved }}
+    runs-on: ubuntu-latest
+    environment: release-approval
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          VERSION: ${{ inputs.version }}
+        run: echo "Approved publishing ghcr.io/daytona/mcp:${VERSION}"
+
   image:
     name: Publish ghcr.io/daytona/mcp:${{ inputs.version }}
+    needs: approve
+    if: >-
+      !cancelled() && (needs.approve.result == 'success'
+      || (inputs.approved && needs.approve.result == 'skipped'))
     runs-on: ubuntu-latest
-    # The release environment's reviewers approve every publish, as for the
-    # other release targets: a release/* name alone proves nothing about who
-    # wrote the branch.
+    # Runs only behind an approval, as every release target does: a release/*
+    # name alone proves nothing about who wrote the branch.
     environment: release
     permissions:
       contents: read      # the release, its assets and tags
