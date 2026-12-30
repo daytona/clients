@@ -169,8 +169,10 @@ One-time setup (see the header of
   `release` → no required reviewers, deployment branches `main` and
   `release/*` only, environment secret `GITHUBBOT_TOKEN` (the Homebrew formula
   dispatch). Every job on `release` runs only after an `approve` job on
-  `release-approval`, so only admins may create `release/*` branches: a
-  workflow on such a branch could otherwise use the credentials unapproved.
+  `release-approval`. The environment's branch list does not say who may
+  create a branch, so a repository ruleset must let only admins create
+  `release/*` branches: a workflow on such a branch could otherwise use the
+  credentials unapproved.
 - **Go:** No registry account, secret or additional approval. The vanity site
   is a deployment dependency from [PR #688](https://github.com/daytona/clients/pull/688)
   (`scripts/go-vanity-site.sh` and `.github/workflows/go-vanity-pages.yaml`).
@@ -361,8 +363,10 @@ without its source tag. There is no separate `publish_mcp` input.
   from `main`. If exactly one of the two tags exists, the workflow refuses:
   inspect the package and decide by hand before anything is re-pushed. The package is
   public; an organization owner sets that once, after its first push.
-  Deployments pin the commit tag. In a release run the run's own approval
-  covers the image; a dispatch by hand asks for one (`release-approval`).
+  Deployments pin the commit tag. The push runs on the `release` environment
+  (its branch policy and the package credentials) after one approval: in a
+  release run the run's own; a dispatch by hand first asks for one on
+  `release-approval`.
 - Check that `mcp/<version>` and the CLI's `<version>` tag identify the
   same commit. Module consumers pin that exact version; the Go API has no
   compatibility promise, while the

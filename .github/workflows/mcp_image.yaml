@@ -8,9 +8,9 @@
 # A tag is never moved: when both already exist on one digest the run is a
 # no-op; any other existing state fails.
 #
-# sdk_publish.yaml calls this after a CLI release that carries the MCP module,
-# with `approved: true`: that run's own approval covers the image. Dispatch it
-# by hand to publish the image of an existing release (one approval):
+# sdk_publish.yaml calls this after a CLI release that carries the MCP module;
+# that run's own approval covers the image. Dispatch it by hand to publish the
+# image of an existing release (one approval):
 #   gh workflow run mcp_image.yaml -f version=v2.10.0
 #
 # The binaries come from the published GitHub release and are checked against
@@ -29,11 +29,6 @@ on:
         description: CLI release tag (vX.Y.Z or vX.Y.Z-pre.N)
         required: true
         type: string
-      approved:
-        description: The caller's run was approved on release-approval (sdk_publish.yaml); skip this workflow's own approval
-        required: false
-        type: boolean
-        default: false
   workflow_dispatch:
     inputs:
       version:
@@ -52,13 +47,15 @@ env:
   BUILDX_NO_DEFAULT_ATTESTATIONS: 1
 
 jobs:
-  # A dispatch by hand asks for the one approval here: `release-approval` has
-  # the required reviewers and holds nothing; `release` below holds no
-  # reviewers. Only a caller can set `approved` (a dispatch has no such input),
-  # and sdk_publish.yaml sets it after its own approval.
+  # Every run asks for the one approval here, on `release-approval` (required
+  # reviewers, holds nothing), before `image` uses `release` (the credentials,
+  # no reviewers). The only exception is a call from this repository's
+  # sdk_publish.yaml, which calls this only after its own approval: in a
+  # reusable workflow `github.workflow_ref` names the CALLING workflow, so no
+  # other caller and no dispatch can skip this job.
   approve:
     name: Approve ghcr.io/daytona/mcp:${{ inputs.version }}
-    if: ${{ !inputs.approved }}
+    if: ${{ !startsWith(github.workflow_ref, format('{0}/.github/workflows/sdk_publish.yaml@', github.repository)) }}
     runs-on: ubuntu-latest
     environment: release-approval
     permissions: {}
@@ -73,7 +70,7 @@ jobs:
     needs: approve
     if: >-
       !cancelled() && (needs.approve.result == 'success'
-      || (inputs.approved && needs.approve.result == 'skipped'))
+      || (needs.approve.result == 'skipped' && startsWith(github.workflow_ref, format('{0}/.github/workflows/sdk_publish.yaml@', github.repository))))
     runs-on: ubuntu-latest
     # Runs only behind an approval, as every release target does: a release/*
     # name alone proves nothing about who wrote the branch.

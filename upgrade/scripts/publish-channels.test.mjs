@@ -894,18 +894,18 @@ test('release environment: every job holding the credentials runs behind the one
   assert.match(publish.publish, /needs: \[gate, approve,/);
   assert.match(publish.publish, /needs\.approve\.result == 'success'/);
   assert.match(publish['mcp-image'], /needs: \[gate, publish\]/);
-  assert.match(publish['mcp-image'], /\n {6}approved: true\n/);
 
   const image = read('mcp_image.yaml');
   const imageJobs = jobs(image);
   assert.deepEqual(onEnv(imageJobs, 'release-approval'), ['approve']);
   assert.deepEqual(onEnv(imageJobs, 'release'), ['image']);
-  assert.match(imageJobs.approve, /if: \$\{\{ !inputs\.approved \}\}/);
+  // Only this repository's sdk_publish.yaml, as the calling workflow, skips the approval;
+  // no input can (an input is set by any caller, or by a dispatch).
+  const caller = "startsWith(github.workflow_ref, format('{0}/.github/workflows/sdk_publish.yaml@', github.repository))";
+  assert.ok(imageJobs.approve.includes(`if: \${{ !${caller} }}`), imageJobs.approve);
   assert.match(imageJobs.image, /\n {4}needs: approve\n/);
-  assert.match(imageJobs.image, /inputs\.approved && needs\.approve\.result == 'skipped'/);
-  // Only a caller can skip the approval: a hand dispatch has no `approved` input.
-  const dispatchInputs = image.split('\n  workflow_dispatch:\n')[1].split('\n\n')[0];
-  assert.doesNotMatch(dispatchInputs, /approved:/);
+  assert.ok(imageJobs.image.includes(`|| (needs.approve.result == 'skipped' && ${caller}))`), imageJobs.image);
+  assert.doesNotMatch(image, /\binputs\.(?!version\b)/);
 
   const prepareJobs = jobs(read('prepare-release.yaml'));
   assert.deepEqual(onEnv(prepareJobs, 'release-approval'), ['approve']);

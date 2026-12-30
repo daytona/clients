@@ -156,9 +156,10 @@ name: Release 2.x
 #        Settings → Environments → `release` → no required reviewers;
 #        deployment branches: `main` and `release/*` only (the two-refs model
 #        depends on it). It holds the credentials, so every job on it must
-#        run only after an `approve` job (publish here; mcp_image.yaml's push),
-#        and only admins may create `release/*` branches: a workflow on such a
-#        branch could otherwise use the credentials without any approval.
+#        run only after an `approve` job (publish here; mcp_image.yaml's push).
+#        The environment's branch list does not say who may create a branch:
+#        a repository ruleset must let only admins create `release/*`, or a
+#        workflow on such a branch could use the credentials unapproved.
 
 on:
   workflow_dispatch:
@@ -2187,7 +2188,8 @@ jobs:
   mcp-image:
     # The Daytona MCP image for a CLI release that carries the MCP module,
     # from that release's published binaries (mcp_image.yaml), covered by
-    # this run's approval (`approved: true`: no second one). Outside
+    # this run's approval (mcp_image.yaml asks for none when called from
+    # here). Outside
     # publish, so a registry problem holds back no other target; dispatch
     # mcp_image.yaml by hand to finish it.
     name: MCP image ${{ needs.gate.outputs.tag }}
@@ -2202,7 +2204,6 @@ jobs:
     uses: ./.github/workflows/mcp_image.yaml
     with:
       version: ${{ needs.gate.outputs.tag }}
-      approved: true
 
   summary:
     name: Publish summary
