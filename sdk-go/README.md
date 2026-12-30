@@ -850,8 +850,9 @@ machine, and when the API reports an empty type.
 Some GPU capacity is offered only in a region that contains other locations:
 `daytona region list --class gpu` (`GET /regions`) lists the regions that
 declare GPU support, plus any that declare no classes, which may run any; a GPU
-create can name one of these whose AVAILABLE is `true`, and that region's row in `GET /gpu-catalog` covers only the
-locations inside it that have no row of their own.
+create can name one of these whose AVAILABLE is `true`, and that region's row
+in `GET /gpu-catalog` covers only the locations inside it that have no row of
+their own.
 `Info().Region` is the region the sandbox reports, read
 from the create response as soon as `CreateGPU` returns (an API that sends
 none leaves the requested region, else the ID's region tag), so a GPU sandbox
