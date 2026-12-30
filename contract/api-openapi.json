@@ -6242,6 +6242,64 @@
         ],
         "type": "object"
       },
+      "MacPurchaseOutcome": {
+        "properties": {
+          "end_reason": {
+            "description": "Why the reservation ended, or null while it is live.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MacReservationEndReason"
+              }
+            ]
+          },
+          "id": {
+            "description": "Reservation ID.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MacReservationStatus",
+            "description": "Current reservation status."
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "end_reason"
+        ],
+        "type": "object"
+      },
+      "MacPurchaseReceipt": {
+        "description": "The original purchase and the current outcome of each reservation it created.",
+        "properties": {
+          "requested": {
+            "description": "Number of Macs requested.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reservations": {
+            "description": "Current outcomes, ordered by reservation ID.",
+            "items": {
+              "$ref": "#/components/schemas/MacPurchaseOutcome"
+            },
+            "type": "array"
+          },
+          "reserved": {
+            "description": "Number of reservation records created, including failed and ended reservations.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requested",
+          "reserved",
+          "reservations"
+        ],
+        "type": "object"
+      },
       "MacReservation": {
         "description": "A Mac reservation.",
         "properties": {
@@ -31181,6 +31239,7 @@
     },
     "/reservations": {
       "get": {
+        "description": "Returns the organization's open reservations and those that ended in the last 30 days, newest first. Both filters apply before pagination. To keep the same selection, repeat the filters on each page.",
         "operationId": "list_reservations",
         "parameters": [
           {
@@ -31188,6 +31247,31 @@
           },
           {
             "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "description": "Comma-separated reservation statuses. Return reservations matching any of them.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/MacReservationStatus"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Return only reservations that belong to this project, including those moved to it.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -31214,7 +31298,7 @@
                 }
               }
             },
-            "description": "The limit or cursor is invalid (`BAD_REQUEST`)",
+            "description": "The limit, cursor, status or project ID is invalid (`BAD_REQUEST`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -31689,6 +31773,131 @@
           }
         ],
         "summary": "Stop Mac reservations early",
+        "tags": [
+          "reservations"
+        ]
+      }
+    },
+    "/reservations/purchase": {
+      "get": {
+        "description": "Check a purchase from the original project without retrying any charges. Use the original region's API or send X-Daytona-Region. A request still in flight may not be visible yet, so keep the same key if you retry.",
+        "operationId": "get_reservation_purchase",
+        "parameters": [
+          {
+            "description": "`true` for `POST /reservations/bulk`, `false` for `POST /reservations`. The two routes have separate keys.",
+            "in": "query",
+            "name": "bulk",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The key sent with the original purchase",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The purchase region when using the shared API URL",
+            "in": "header",
+            "name": "X-Daytona-Region",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MacPurchaseReceipt"
+                }
+              }
+            },
+            "description": "The purchase receipt",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The idempotency key or purchase type is missing or invalid (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Reservation purchase not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Payment or a refund for this purchase is not confirmed (`CONFLICT`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "api_key": [
+              "read:sandboxes"
+            ]
+          },
+          {
+            "platform_token": [
+              "read:sandboxes"
+            ]
+          }
+        ],
+        "summary": "Get a Mac reservation purchase",
         "tags": [
           "reservations"
         ]
@@ -40881,7 +41090,9 @@
       "status": 408
     },
     "SERVICE_UNAVAILABLE": {
-      "extras": [],
+      "extras": [
+        "retry_after_seconds"
+      ],
       "status": 503
     },
     "TOO_MANY_REQUESTS": {
