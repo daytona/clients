@@ -371,7 +371,8 @@ under the region it is inside, with the columns NAME, ID, PRICE MULTIPLIER,
 AVAILABLE and CLASSES. CLASSES lists the sandbox classes (`linux`, `windows`,
 `gpu`, `macos`) a create naming the region can run, as configured rather than
 as currently available (for a region that contains others, the classes of the
-regions inside it), or `-` when the region declares none; JSON/YAML output
+regions inside it that accept automatic placement), or `-` when the region
+declares none; JSON/YAML output
 carries the API's `classes` field as it was sent.
 `--class <class>` keeps the regions that can run that class and those that
 declare no classes, filtering on the client: `daytona region list --class gpu`
