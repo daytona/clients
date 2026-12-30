@@ -265,12 +265,12 @@ jobs:
       # Fail fast only: the `release` environment's branch policy is what
       # keeps credentials away from other refs, but without this a run from
       # another ref would build and test everything before being refused.
-      - name: Require dispatch from main or release/*
+      - name: Require dispatch from main or release/v0
         run: |
           set -euo pipefail
           case "$GITHUB_REF" in
-            refs/heads/main|refs/heads/release/*) ;;
-            *) echo "::error::dispatch this workflow from main or a release/* branch (got '$GITHUB_REF'); the release environment admits no other ref — pick the commit to publish with source_ref"; exit 1 ;;
+            refs/heads/main|refs/heads/release/v0) ;;
+            *) echo "::error::dispatch this workflow from main or release/v0 (got '$GITHUB_REF'); the release environments admit no other ref — pick the commit to publish with source_ref"; exit 1 ;;
           esac
       - name: Require at least one target
         env:

@@ -881,12 +881,20 @@ test('attest-cli: only the attesting job can write attestations, and it attests 
 // Every job of every workflow file, with the keys that decide when it may use
 // credentials. Job names may be any GitHub job id; `environment:` may be a
 // scalar (quoted or not) or a mapping with `name:`; `if:` may be folded.
+const JOB_HEADER = /^ {2}(['"]?)([A-Za-z_][A-Za-z0-9_-]*)\1:\s*(#.*)?$/;
+
 function workflowJobs(text) {
-  const body = text.split(/\njobs:\n/)[1] ?? '';
+  // Fail closed: `jobs:` at column 0 and job ids at two spaces, or the file is refused.
+  const parts = text.split(/\njobs:[ \t]*(?:#[^\n]*)?\n/);
+  assert.equal(parts.length, 2, 'one top-level `jobs:` key');
+  const body = parts[1];
   const jobs = {};
-  for (const block of body.split(/\n(?= {2}[A-Za-z_][A-Za-z0-9_-]*:\s*\n)/)) {
-    const name = block.match(/^ {2}([A-Za-z_][A-Za-z0-9_-]*):\s*\n/)?.[1];
-    if (!name) continue;
+  for (const block of body.split(/\n(?= {2}\S)/)) {
+    if (/^ {2}#/.test(block) || block.trim() === '') continue;
+    const header = block.split('\n')[0];
+    const name = header.match(JOB_HEADER)?.[2];
+    assert.ok(name, `unrecognised top-level job line: ${header}`);
+
     const lines = block.split('\n');
     const key = (k) => {
       const at = lines.findIndex((line) => line.startsWith(`    ${k}:`));
@@ -908,7 +916,25 @@ function workflowJobs(text) {
     const cond = ifKey ? (/^[>|]/.test(ifKey.rest) ? ifKey.more.join(' ') : ifKey.rest).replace(/\s+/g, ' ').trim() : undefined;
     jobs[name] = { env: envName, needs, if: cond, uses: key('uses')?.rest, block };
   }
+  assert.ok(Object.keys(jobs).length > 0, 'no jobs recognised');
   return jobs;
+}
+
+// Every `environment` key of a workflow, at any indentation and in any form:
+// [line, the literal environment name or undefined when it is not a plain
+// literal (an expression, a flow mapping, a nested key)].
+function environmentKeys(text) {
+  const lines = text.split('\n');
+  const keys = [];
+  lines.forEach((line, at) => {
+    if (!/^\s*['"]?environment['"]?\s*:/.test(line) || /^\s*#/.test(line)) return;
+    const literal = (value) => (/^(['"]?)([a-z][a-z0-9-]*)\1$/.exec(value.replace(/\s+#.*$/, '').trim()) ?? [])[2];
+    const rest = line.replace(/^[^:]*:/, '').trim();
+    const nested = /^ {6}name:\s*(.*)$/.exec(lines[at + 1] ?? '');
+    const name = !line.startsWith('    environment:') ? undefined : rest ? literal(rest) : nested && literal(nested[1]);
+    keys.push([line, name]);
+  });
+  return keys;
 }
 
 test('release environment: every job holding the credentials runs behind the one approval', () => {
@@ -942,9 +968,21 @@ test('release environment: every job holding the credentials runs behind the one
   };
   const found = {};
   for (const file of files) {
-    const jobs = workflowJobs(readFileSync(join(dir, file), 'utf8'));
+    const text = readFileSync(join(dir, file), 'utf8');
+    const jobs = workflowJobs(text);
+    // Fail closed: each environment key is a plain job-level literal, and the jobs below account for all of them.
+    const keys = environmentKeys(text);
+    for (const [line, name] of keys) assert.ok(name, `${file}: environment must be a plain job-level name: ${line.trim()}`);
+    const named = Object.values(jobs).filter((job) => job.env).length;
+    assert.equal(named, keys.length, `${file}: every environment key belongs to a recognised job`);
+    for (const job of Object.values(jobs)) {
+      assert.ok(['release', 'release-approval', 'github-pages', undefined].includes(job.env), `${file}: unexpected environment ${job.env}`);
+    }
     const credentialJobs = Object.entries(jobs).filter(([, job]) => job.env === 'release' || /mcp_image\.ya?ml/.test(job.uses ?? ''));
-    for (const [name, job] of credentialJobs) found[`${file}/${name}`] = { needs: job.needs, if: job.if };
+    for (const [name, job] of credentialJobs) {
+      found[`${file}/${name}`] = { needs: job.needs, if: job.if };
+      assert.doesNotMatch(job.block, /continue-on-error/, `${file}/${name}`);
+    }
     const approve = Object.entries(jobs).filter(([, job]) => job.env === 'release-approval');
     if (credentialJobs.length === 0) {
       assert.deepEqual(approve, [], `${file}: a release-approval job without a credential job`);
@@ -954,6 +992,8 @@ test('release environment: every job holding the credentials runs behind the one
     assert.deepEqual(approve.map(([name]) => name), ['approve'], file);
     assert.deepEqual({ needs: jobs.approve.needs, if: jobs.approve.if }, approvals[file], file);
     assert.match(jobs.approve.block, /\n {4}permissions: \{\}\n/, file);
+    // A failed or rejected approve must stay a failure for the jobs that need it.
+    assert.doesNotMatch(jobs.approve.block, /continue-on-error/, file);
   }
   assert.deepEqual(found, expected);
 });

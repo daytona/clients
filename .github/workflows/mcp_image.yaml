@@ -72,7 +72,7 @@ jobs:
       !cancelled() && (needs.approve.result == 'success'
       || (needs.approve.result == 'skipped' && startsWith(github.workflow_ref, format('{0}/.github/workflows/sdk_publish.yaml@', github.repository))))
     runs-on: ubuntu-latest
-    # Runs only behind an approval, as every release target does: a release/*
+    # Runs only behind an approval, as every release target does: a branch
     # name alone proves nothing about who wrote the branch.
     environment: release
     permissions:
@@ -83,12 +83,12 @@ jobs:
     steps:
       # The Dockerfile comes from the dispatch ref and tags are never moved,
       # so only a protected ref may publish (as sdk_publish.yaml requires).
-      - name: Require main or release/*
+      - name: Require main or release/v0
         run: |
           set -euo pipefail
           case "$GITHUB_REF" in
-            refs/heads/main|refs/heads/release/*) ;;
-            *) echo "::error::run this workflow from main or a release/* branch (got '${GITHUB_REF}'): the image's tags are permanent"; exit 1 ;;
+            refs/heads/main|refs/heads/release/v0) ;;
+            *) echo "::error::run this workflow from main or release/v0 (got '${GITHUB_REF}'): the image's tags are permanent and the release environments admit no other ref"; exit 1 ;;
           esac
 
       - name: Resolve the release
