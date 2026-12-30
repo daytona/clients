@@ -1,0 +1,41 @@
+CHANGELOG.md
+  s_5533cf8157a739::t_e158adfa30367d 11-12
+changelog.d/1110-cli-attestation.changed.md
+  s_5533cf8157a739::t_31e268aa523c4a 1-4
+changelog.d/1110-release-notes.changed.md
+  s_5533cf8157a739::t_1f1dc5d9539ef0 1-4
+changelog.d/README.md
+  s_5533cf8157a739::t_784a0fde0b2fba 10-14
+docs/RELEASING.md
+  s_5533cf8157a739::t_67b8e7831b0139 46-48,251-252
+docs/adr/0002-versioning-and-release-lines.md
+  s_5533cf8157a739::t_a70aa44b3baf44 63,77-78,82-84
+scripts/release-notes.sh
+  s_4bc92955860556::t_a2409da68f5485 47
+scripts/release-notes_test.sh
+  s_5533cf8157a739::t_a46f5218734e75 11-12,28-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1d11d61af0bb0a07dc45fc2df476d8f310d2d09e",
+  "prompts": {},
+  "sessions": {
+    "s_4bc92955860556": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d38b5a6bcffe8d38yZ5JXQ8tIv",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_5533cf8157a739": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daf8946d6ffeQCNBzt9ccCoIHR",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
