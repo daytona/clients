@@ -108,8 +108,6 @@ type imageBuildRequest struct {
 	Dockerfile      string               `json:"dockerfile,omitempty"`
 	ContextUploadID string               `json:"context_upload_id,omitempty"`
 	CreateTimeout   *int64               `json:"create_timeout_seconds,omitempty"`
-	// Region is sent as BuilderSandbox, which submit sets from it.
-	Region string `json:"-"`
 	// Deprecated says whether the caller used the deprecated Region; it is sent
 	// as the X-Daytona-Deprecated header only, so the API can count its use.
 	Deprecated string `json:"-"`
@@ -123,10 +121,11 @@ func imageOptions(options BuildImageOptions) (imageBuildRequest, error) {
 	if options.Name != "" && (createTrim(options.Name) == "" || !utf8.ValidString(options.Name)) {
 		return result, badRequest("Name must be a non-empty UTF-8 string")
 	}
-	var err error
-	if result.Region, err = builderRegion(options); err != nil {
+	region, err := builderRegion(options)
+	if err != nil {
 		return result, err
 	}
+	result.BuilderSandbox = builderSandbox(region)
 	switch options.CPUArch {
 	case "", CPUArchAMD64, CPUArchARM64:
 	default:

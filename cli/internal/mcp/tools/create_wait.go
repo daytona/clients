@@ -9,11 +9,11 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/regions"
 )
 
 func workContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -29,11 +29,10 @@ func (r *Runtime) importImage(ctx context.Context, c *api.Client, in createInput
 		return gen.Image{}, err
 	}
 	request := gen.CreateImageRequest{Source: source}
-	if strings.TrimSpace(value(in.Region)) != "" {
-		request.BuilderSandbox = &gen.BuilderSandbox{RegionId: in.Region}
-	}
-	// The API counts the use of deprecated inputs; this tool has none.
-	headers := http.Header{"X-Daytona-Deprecated": {"none"}}
+	region := regions.Selected(value(in.Region))
+	request.BuilderSandbox = regions.BuilderSandbox(region)
+	// This tool has no deprecated region input.
+	headers := regions.DeprecatedHeader("none")
 	var operation gen.AsyncOperation
 	if err := c.DoWithHeaders(ctx, http.MethodPost, "/images", nil, headers, request, &operation); err != nil {
 		return gen.Image{}, err
@@ -43,7 +42,7 @@ func (r *Runtime) importImage(ctx context.Context, c *api.Client, in createInput
 	}
 	waitCtx, cancel := workContext(ctx)
 	defer cancel()
-	regional, err := r.regionClient(ctx, value(in.Region))
+	regional, err := r.regionClient(ctx, region)
 	if err != nil {
 		return gen.Image{}, err
 	}

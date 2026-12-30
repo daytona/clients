@@ -24,7 +24,7 @@ import anyio
 import httpx
 from typing_extensions import Buffer
 
-from ._core import RequestSpec, api_supplied_url_allowed, path_segment, set_builder_region
+from ._core import RequestSpec, api_supplied_url_allowed, path_segment
 from ._shutdown import refusing_stopped_pools
 from ._transport import AsyncTransport, _per_call_seconds
 from .errors import (
@@ -35,7 +35,7 @@ from .errors import (
     ServiceUnavailableError,
     redirect_error,
 )
-from .types import JsonObject
+from .types import JsonObject, JsonValue
 
 BuildContext = Union[Buffer, str, os.PathLike[str]]
 """A build context: archive bytes (any bytes-like value), a ``.tar`` file path, or a directory path."""
@@ -364,15 +364,18 @@ async def upload_build_context(
     context: BuildContext,
     *,
     dockerfile: str,
-    region: Optional[str],
+    builder_sandbox: Optional[JsonValue],
 ) -> tuple[str, str]:
-    """Upload ``context``; return the ID and region of its verified upload.
+    """Upload ``context`` for a build with ``builder_sandbox`` (its wire field);
+    return the ID and region of its verified upload.
 
     Reading the archive and the part uploads run on thread pools outside the
     transport, so a pool stopped at interpreter shutdown is mapped here too.
     """
     with refusing_stopped_pools():
-        return await _upload_build_context(transport, context, dockerfile=dockerfile, region=region)
+        return await _upload_build_context(
+            transport, context, dockerfile=dockerfile, builder_sandbox=builder_sandbox
+        )
 
 
 async def _upload_build_context(
@@ -380,7 +383,7 @@ async def _upload_build_context(
     context: BuildContext,
     *,
     dockerfile: str,
-    region: Optional[str],
+    builder_sandbox: Optional[JsonValue],
 ) -> tuple[str, str]:
     if not isinstance(dockerfile, str) or dockerfile.strip() == "":
         raise BadRequestError(
@@ -389,7 +392,8 @@ async def _upload_build_context(
     source = _Source(context)
     sha256 = await anyio.to_thread.run_sync(source.sha256)
     body: JsonObject = {"dockerfile": dockerfile, "bytes": source.size, "sha256": sha256}
-    set_builder_region(body, region)
+    if builder_sandbox is not None:
+        body["builder_sandbox"] = builder_sandbox
     created = await transport.send(RequestSpec("POST", "/build-contexts", json_body=body))
     if not isinstance(created, Mapping):
         raise _malformed("build context upload response is not an object")

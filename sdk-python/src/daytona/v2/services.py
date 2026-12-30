@@ -51,7 +51,6 @@ from ._core import (
     TransportPayload,
     _comma_list,
     _expect_model_from_dict,
-    builder_region,
     checked_seconds,
     enum_str,
     idempotency_key_text,
@@ -267,8 +266,6 @@ class AsyncImagesService:
             builder_sandbox=builder_sandbox,
             cpu_arch=cpu_arch,
         )
-        # Read once: the caller may change the dict while the files are archived.
-        selected_region = builder_region(region, builder_sandbox)
         _add_create_timeout(body, create_timeout_seconds)
         _warn_image_region(region)
         headers = image_request_headers(region)
@@ -276,9 +273,7 @@ class AsyncImagesService:
             # Validate the upload-only restriction before reading local files.
             _check_context_image_options(name, idle_expiry_seconds)
             async with prepared_context(resolved_builder, "Dockerfile") as context:
-                return await self._build_archive(
-                    context, body, dockerfile="Dockerfile", region=selected_region, headers=headers
-                )
+                return await self._build_archive(context, body, dockerfile="Dockerfile", headers=headers)
         source, rendered_dockerfile = resolved_builder._request_source()
         if source is not None:
             body["source"] = source
@@ -295,13 +290,12 @@ class AsyncImagesService:
         body: JsonObject,
         *,
         dockerfile: str,
-        region: Optional[str],
         headers: Dict[str, str],
         timeout: Optional[float] = None,
     ) -> Image:
         """Upload a prepared archive and submit ``body`` as its build."""
         upload_id, upload_region = await upload_build_context(
-            self._transport, archive, dockerfile=dockerfile, region=region
+            self._transport, archive, dockerfile=dockerfile, builder_sandbox=body.get("builder_sandbox")
         )
         body["context_upload_id"] = upload_id
         # The build must name the region the upload was verified in.
@@ -370,8 +364,6 @@ class AsyncImagesService:
             builder_sandbox=builder_sandbox,
             cpu_arch=cpu_arch,
         )
-        # Read once: the caller may change the dict while the context is archived.
-        selected_region = builder_region(region, builder_sandbox)
         _add_create_timeout(body, create_timeout_seconds)
         _warn_image_region(region)
         # The API refuses the pair only at the build.
@@ -390,7 +382,6 @@ class AsyncImagesService:
                 archive,
                 body,
                 dockerfile=dockerfile,
-                region=selected_region,
                 headers=image_request_headers(region),
                 timeout=request_timeout,
             )

@@ -32,7 +32,7 @@ func TestContextUploadRejectsOutOfRangeStoragePort(t *testing.T) {
 			}
 
 			// When uploading the declared context.
-			_, err := uploader.upload(t.Context(), "")
+			_, err := uploader.upload(t.Context(), nil)
 
 			// Then the malformed response fails before storage retries or completion.
 			require.ErrorIs(t, err, ErrBadRequest)

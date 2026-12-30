@@ -57,7 +57,7 @@ func TestContextUpload_whenEveryPartURLIsCheckedBeforeSending(t *testing.T) {
 	client := newTestClient(t, api.Server)
 
 	// When the upload layout is checked before any workers start.
-	_, err := (&Images{client: client}).uploadContext(t.Context(), contextTestArchive(t, []byte("abc")), "")
+	_, err := (&Images{client: client}).uploadContext(t.Context(), contextTestArchive(t, []byte("abc")), nil)
 
 	// Then the entire declaration is rejected before any parts or completion.
 	require.ErrorIs(t, err, ErrBadRequest)
@@ -115,21 +115,17 @@ func TestContextUpload_whenArchiveBodyMustCloseAfterFailure(t *testing.T) {
 func TestContextUpload_whenLocalOrBlankRegion(t *testing.T) {
 	for _, region := range []string{"", "  ", "LOCAL", " local "} {
 		t.Run(strings.ReplaceAll(region, " ", "_"), func(t *testing.T) {
-			// Given default-region aliases accepted by the image builder.
-			answer := contextTestDeclaration([]map[string]any{})
-			answer["state"] = "ready"
-			api := newFakeServer(t, map[string]http.HandlerFunc{
-				"POST /build-contexts": jsonHandler(t, answer),
+			// When a context is built in the default region, in any spelling.
+			declaration, submission, _ := imageSubmission(t, func(client *Client) error {
+				_, err := client.Images().BuildFromContextReader(t.Context(), strings.NewReader("abc"), 3,
+					&BuildFromContextOptions{BuildImageOptions: BuildImageOptions{BuilderSandbox: BuilderSandbox{Region: region}}})
+				return err
 			})
-			client := newTestClient(t, api.Server)
 
-			// When a context is uploaded.
-			result, err := (&Images{client: client}).uploadContext(t.Context(), contextTestArchive(t, []byte("abc")), region)
-
-			// Then no requested region is sent; the actual region remains available.
-			require.NoError(t, err)
-			require.Equal(t, "resolved-region", result.Region)
-			require.NotContains(t, string(api.requests()[0].Body), "builder_sandbox")
+			// Then the upload requests no region, and the build names the upload's own.
+			require.Contains(t, declaration, "sha256")
+			require.NotContains(t, declaration, "builder_sandbox")
+			require.Equal(t, map[string]any{"region_id": "default-region"}, submission["builder_sandbox"])
 		})
 	}
 }

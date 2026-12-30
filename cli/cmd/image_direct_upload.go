@@ -18,6 +18,7 @@ import (
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/cerr"
+	"github.com/daytona/clients/cli/internal/regions"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -164,7 +165,7 @@ func postImageDirect(ctx context.Context, client *api.Client, meta imageBuildMet
 	if staged.size > imageContextDirectMaxBytes {
 		return created, cerr.Usage("build context exceeds the 1 GiB limit (%d bytes)", staged.size)
 	}
-	declare := gen.CreateBuildContextUploadRequest{Dockerfile: &dockerfilePath, Bytes: staged.size, Sha256: staged.sha256, BuilderSandbox: builderSandbox(meta.region)}
+	declare := gen.CreateBuildContextUploadRequest{Dockerfile: &dockerfilePath, Bytes: staged.size, Sha256: staged.sha256, BuilderSandbox: regions.BuilderSandbox(meta.region)}
 	var upload gen.BuildContextUpload
 	if err := client.Do(ctx, http.MethodPost, "/build-contexts", nil, declare, &upload); err != nil {
 		return created, err
@@ -178,7 +179,7 @@ func postImageDirect(ctx context.Context, client *api.Client, meta imageBuildMet
 		}
 	}
 	// The build must name the region the upload was verified in.
-	build := gen.CreateImageRequest{ContextUploadId: &upload.Id, BuilderSandbox: builderSandbox(upload.RegionId)}
+	build := gen.CreateImageRequest{ContextUploadId: &upload.Id, BuilderSandbox: regions.BuilderSandbox(upload.RegionId)}
 	if name := meta.fields["name"]; name != "" {
 		build.Name = &name
 	}
@@ -192,7 +193,7 @@ func postImageDirect(ctx context.Context, client *api.Client, meta imageBuildMet
 		}
 		build.CreateTimeoutSeconds = &seconds
 	}
-	err := client.DoWithHeaders(ctx, http.MethodPost, "/images", nil, deprecatedHeader(meta.deprecated), build, &created)
+	err := client.DoWithHeaders(ctx, http.MethodPost, "/images", nil, regions.DeprecatedHeader(meta.deprecated), build, &created)
 	return created, err
 }
 

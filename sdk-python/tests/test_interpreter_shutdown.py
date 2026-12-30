@@ -456,7 +456,7 @@ def test_an_async_build_context_upload_after_the_program_ended_is_typed() -> Non
     report = _run_file_io(
         """
         from daytona.v2._context_upload import upload_build_context
-        after_exit(lambda t: upload_build_context(t, b"context", dockerfile="Dockerfile", region=None))
+        after_exit(lambda t: upload_build_context(t, b"context", dockerfile="Dockerfile", builder_sandbox=None))
         """
     )
     _assert_refused_file_io(report)

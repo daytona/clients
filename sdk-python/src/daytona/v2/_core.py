@@ -317,8 +317,7 @@ def builder_region(region: object, builder_sandbox: object) -> Optional[str]:
 
 
 def set_builder_region(body: JsonObject, region: Optional[str]) -> None:
-    """Write the builder's region to an image request or its build context
-    declaration; ``None`` is omitted."""
+    """Write the builder's region to an image request; ``None`` is omitted."""
     if region is not None:
         body["builder_sandbox"] = {"region_id": region}
 

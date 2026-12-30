@@ -51,11 +51,12 @@ func (s *Images) build(
 			return nil, prepareErr
 		}
 		defer archive.Close() //nolint:errcheck // Best-effort local cleanup must not fail an accepted build.
-		upload, uploadErr := s.uploadContext(ctx, archive, request.Region)
+		upload, uploadErr := s.uploadContext(ctx, archive, request.BuilderSandbox)
 		if uploadErr != nil {
 			return nil, uploadErr
 		}
-		request.ContextUploadID, request.Region = upload.ID, upload.Region
+		// The build must name the region the upload was verified in.
+		request.ContextUploadID, request.BuilderSandbox = upload.ID, builderSandbox(upload.Region)
 		return s.submit(ctx, request, 0, lookup)
 	}
 	if ref, registry := builder.registrySource(); registry {
@@ -134,11 +135,12 @@ func (s *Images) buildFromContext(
 	defer archive.Close() //nolint:errcheck // Best-effort local cleanup must not fail an accepted build.
 	// Keep the caller's spelling on the wire; preparation already validated it.
 	archive.Dockerfile = dockerfile
-	upload, err := s.uploadContext(ctx, archive, request.Region)
+	upload, err := s.uploadContext(ctx, archive, request.BuilderSandbox)
 	if err != nil {
 		return nil, err
 	}
-	request.ContextUploadID, request.Region = upload.ID, upload.Region
+	// The build must name the region the upload was verified in.
+	request.ContextUploadID, request.BuilderSandbox = upload.ID, builderSandbox(upload.Region)
 	return s.submit(ctx, request, options.Timeout, nil)
 }
 
@@ -146,7 +148,6 @@ func (s *Images) submit(
 	ctx context.Context, request imageBuildRequest, timeout time.Duration,
 	lookup func(context.Context, string) (*Image, error),
 ) (*Image, error) {
-	request.BuilderSandbox = builderSandbox(request.Region)
 	var raw JSONValue
 	if err := s.client.api().do(ctx, apiRequest{
 		Method: http.MethodPost, Path: "/images", Body: request, Result: &raw, Timeout: timeout,

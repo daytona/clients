@@ -298,7 +298,7 @@ async def test_plain_http_part_url_from_an_https_api_is_refused_before_any_part(
         transport = AsyncTransport(_HTTPS_API, _KEY)
         try:
             with pytest.raises(BadRequestError) as caught:
-                await upload_build_context(transport, b"abc", dockerfile="Dockerfile", region=None)
+                await upload_build_context(transport, b"abc", dockerfile="Dockerfile", builder_sandbox=None)
         finally:
             await transport.close()
     _assert_refusal(caught.value, _PART_REFUSAL)
@@ -321,7 +321,7 @@ async def test_loopback_http_and_https_part_urls_are_uploaded(part_url: str) -> 
         )
         transport = AsyncTransport(_HTTPS_API, _KEY)
         try:
-            assert await upload_build_context(transport, b"abc", dockerfile="Dockerfile", region=None) == (
+            assert await upload_build_context(transport, b"abc", dockerfile="Dockerfile", builder_sandbox=None) == (
                 "upload-1",
                 "region-c",
             )

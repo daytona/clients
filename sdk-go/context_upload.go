@@ -43,7 +43,7 @@ type contextUploader struct {
 // uploadContext borrows archive; its caller owns Archive.Close. Like the sibling
 // SDKs, every size uses direct upload, including archives below 64 MiB.
 func (s *Images) uploadContext(
-	ctx context.Context, archive *buildcontext.Archive, region string,
+	ctx context.Context, archive *buildcontext.Archive, builder *wire.BuilderSandbox,
 ) (buildContextUpload, error) {
 	if err := s.client.ensureOpen(); err != nil {
 		return buildContextUpload{}, err
@@ -54,7 +54,7 @@ func (s *Images) uploadContext(
 	}
 	uploadCtx, scope := newRequestScope(ctx, s.client, 0)
 	defer scope.close()
-	return uploader.upload(uploadCtx, region)
+	return uploader.upload(uploadCtx, builder)
 }
 
 func newContextUploader(client *Client, archive *buildcontext.Archive) (*contextUploader, error) {
@@ -89,12 +89,10 @@ func newContextUploader(client *Client, archive *buildcontext.Archive) (*context
 	}, nil
 }
 
-func (u *contextUploader) upload(ctx context.Context, region string) (buildContextUpload, error) {
+func (u *contextUploader) upload(ctx context.Context, builder *wire.BuilderSandbox) (buildContextUpload, error) {
 	body := wire.CreateBuildContextUploadRequest{
 		Bytes: u.archive.Size, Dockerfile: &u.archive.Dockerfile, Sha256: u.archive.Digest,
-	}
-	if strings.TrimSpace(region) != "" && !strings.EqualFold(strings.TrimSpace(region), "local") {
-		body.BuilderSandbox = builderSandbox(region)
+		BuilderSandbox: builder,
 	}
 	var raw json.RawMessage
 	if err := u.client.api().do(ctx, apiRequest{

@@ -15,6 +15,7 @@ import (
 	"github.com/daytona/clients/cli/internal/app"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/input"
+	"github.com/daytona/clients/cli/internal/regions"
 	"github.com/daytona/clients/cli/internal/workload"
 	"github.com/spf13/cobra"
 )
@@ -64,7 +65,7 @@ func newImageImportCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			req.BuilderSandbox = builderSandbox(region)
+			req.BuilderSandbox = regions.BuilderSandbox(region)
 			if seconds := req.CreateTimeoutSeconds; seconds != nil && (*seconds == 0 || *seconds < -1) {
 				return cerr.Usage("create_timeout_seconds must be greater than zero, or -1 for the deployment's maximum (got %d)", *seconds)
 			}
@@ -76,7 +77,7 @@ func newImageImportCommand() *cobra.Command {
 				return err
 			}
 			var created api.Raw[gen.AsyncOperation]
-			if err := client.DoWithHeaders(cmd.Context(), http.MethodPost, "/images", nil, deprecatedHeader(deprecated), req, &created); err != nil {
+			if err := client.DoWithHeaders(cmd.Context(), http.MethodPost, "/images", nil, regions.DeprecatedHeader(deprecated), req, &created); err != nil {
 				return err
 			}
 			return printCreatedImage(cmd.Context(), a, client, created)

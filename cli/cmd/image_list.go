@@ -65,7 +65,7 @@ func newImageListCommand() *cobra.Command {
 			var declared http.Header
 			if cmd.Flags().Changed("region") {
 				a.Info(imageListRegionDeprecation)
-				declared = deprecatedHeader("artifact-region-filter")
+				declared = regions.DeprecatedHeader("artifact-region-filter")
 			}
 			source := regionalListSource{home: client, catalog: workload.NewCatalogCache(), region: a.Globals.Region, raws: newRawIndex(), search: &searchProbe{}}
 			fetch := func(ctx context.Context, cursor string) (output.List[gen.ImageListItem], error) {

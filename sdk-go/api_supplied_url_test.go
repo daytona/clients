@@ -187,7 +187,7 @@ func TestContextUpload_whenPartURLIsPlainHTTPToPublicHost_refusesBeforeAnyPart(t
 	client, public := httpsAPI(t, fake)
 
 	// When the context is uploaded.
-	_, err := contextTestUploader(t, client, []byte("abc")).upload(t.Context(), "")
+	_, err := contextTestUploader(t, client, []byte("abc")).upload(t.Context(), nil)
 
 	// Then it is refused before any part is sent, without naming the URL.
 	require.ErrorIs(t, err, ErrBadRequest)
@@ -225,7 +225,7 @@ func TestContextUpload_whenPartURLIsLoopbackHTTPOrHTTPS_uploads(t *testing.T) {
 	require.True(t, strings.HasPrefix(client.config.baseURL, "https://"))
 
 	// When the context is uploaded.
-	_, err := contextTestUploader(t, client, []byte("abc")).upload(t.Context(), "")
+	_, err := contextTestUploader(t, client, []byte("abc")).upload(t.Context(), nil)
 
 	// Then both parts are sent and the upload completes.
 	require.NoError(t, err)

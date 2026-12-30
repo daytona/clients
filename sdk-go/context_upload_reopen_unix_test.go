@@ -63,7 +63,7 @@ func TestContextUpload_whenArchivePathIsReplacedAfterDeclaration(t *testing.T) {
 			client := newTestClient(t, api.Server)
 
 			// When a regular file, symlink, or FIFO replaces the archive before reopening.
-			_, err = (&Images{client: client}).uploadContext(t.Context(), archive, "")
+			_, err = (&Images{client: client}).uploadContext(t.Context(), archive, nil)
 
 			// Then no replacement bytes are uploaded and no completion is attempted.
 			require.ErrorIs(t, err, ErrBadRequest)

@@ -22,6 +22,7 @@ import (
 	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/dockerignore"
+	"github.com/daytona/clients/cli/internal/regions"
 	toolboxclient "github.com/daytona/clients/cli/internal/toolbox"
 )
 
@@ -38,7 +39,7 @@ type imageBuildMeta struct {
 	fields map[string]string
 	// region is the builder's; empty is the default region.
 	region string
-	// deprecated is what the submission declares (deprecatedHeader).
+	// deprecated is what the submission declares (regions.DeprecatedHeader).
 	deprecated string
 }
 
@@ -176,7 +177,7 @@ func postStreamedImageMultipart(ctx context.Context, client *api.Client, meta im
 }
 
 func writeImageMultipart(writer *multipart.Writer, meta imageBuildMeta, dockerfilePath, contextName string, contextReader io.Reader) error {
-	if builder := builderSandbox(meta.region); builder != nil {
+	if builder := regions.BuilderSandbox(meta.region); builder != nil {
 		value, err := json.Marshal(builder)
 		if err != nil {
 			return err
@@ -210,7 +211,7 @@ func writeImageMultipart(writer *multipart.Writer, meta imageBuildMeta, dockerfi
 
 func decodeImageMultipartResponse(ctx context.Context, client *api.Client, deprecated string, body io.Reader, contentType string) (api.Raw[gen.AsyncOperation], error) {
 	var created api.Raw[gen.AsyncOperation]
-	resp, err := client.StreamWithHeaders(ctx, http.MethodPost, "/images", nil, deprecatedHeader(deprecated), body, contentType)
+	resp, err := client.StreamWithHeaders(ctx, http.MethodPost, "/images", nil, regions.DeprecatedHeader(deprecated), body, contentType)
 	if err != nil {
 		return created, err
 	}

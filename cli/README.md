@@ -1973,8 +1973,7 @@ case (`Name`, `CORES_MAX`), is refused (exit 2). Keys of map values such as
 `env` and `labels` are names of your own and are sent as given. A field whose
 value is one of several shapes (`image create`'s `source`) is checked by its
 `type`: an unknown `type`, or a key the chosen shape does not have, is refused
-too. The bodies use the API's request fields, except `builder_sandbox`, whose
-`region_id` the CLI sends as the request's region:
+too. The bodies use the API's request fields:
 
 | Command | Body |
 |---|---|

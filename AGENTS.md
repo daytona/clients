@@ -1178,8 +1178,8 @@ TypeScript tool).
   for different regions are refused before any request. On the wire it is
   `builder_sandbox.region_id` only, never a top-level `region_id` (a build
   context's completion keeps its own). One place per language writes it:
-  Python `set_builder_region`, TS `builderRegionBody`, Go and the CLI
-  `builderSandbox`. Every `POST /images` sends `X-Daytona-Deprecated`:
+  Python `set_builder_region`, TS `builderRegionBody`, Go
+  `builderSandbox`, the CLI and its MCP server `regions.BuilderSandbox`. Every `POST /images` sends `X-Daytona-Deprecated`:
   `image-region` when the caller used a deprecated name, else `none`
   (`createFromBuild` and the MCP import included). `image list --region`
   sends `artifact-region-filter` on the command's first search request only.

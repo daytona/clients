@@ -62,7 +62,7 @@ func TestContextUpload_whenPartsAreVerified(t *testing.T) {
 	client := newTestClient(t, api.Server, WithHTTPClient(&http.Client{Transport: transport}))
 
 	// When the upload is declared in one region and resolved in another.
-	upload, err := (&Images{client: client}).uploadContext(t.Context(), archive, "requested-region")
+	upload, err := (&Images{client: client}).uploadContext(t.Context(), archive, builderSandbox("requested-region"))
 
 	// Then the digest, byte layout, authentication boundary and resolved region survive.
 	require.NoError(t, err)
@@ -104,7 +104,7 @@ func TestContextUpload_whenReadyAtSizeBoundaries(t *testing.T) {
 			client := newTestClient(t, api.Server)
 
 			// When any supported archive size is uploaded, including either side of 64 MiB.
-			upload, err := (&Images{client: client}).uploadContext(t.Context(), archive, "")
+			upload, err := (&Images{client: client}).uploadContext(t.Context(), archive, nil)
 
 			// Then direct upload is selected and ready reuse sends no storage PUT or completion.
 			require.NoError(t, err)
@@ -142,7 +142,7 @@ func TestContextUpload_whenInputIsInvalid(t *testing.T) {
 			client := newTestClient(t, api.Server)
 
 			// When upload is attempted.
-			_, err := (&Images{client: client}).uploadContext(t.Context(), archive, "")
+			_, err := (&Images{client: client}).uploadContext(t.Context(), archive, nil)
 
 			// Then invalid input is refused before any network request.
 			require.ErrorIs(t, err, ErrBadRequest)
