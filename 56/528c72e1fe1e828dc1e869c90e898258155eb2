@@ -1,0 +1,19 @@
+upgrade/scripts/publish-channels.test.mjs
+  s_5533cf8157a739::t_8b8adb0ec0e68f 884,973-976
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "56528c72e1fe1e828dc1e869c90e898258155eb2",
+  "prompts": {},
+  "sessions": {
+    "s_5533cf8157a739": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daf8946d6ffeQCNBzt9ccCoIHR",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
