@@ -1,0 +1,18 @@
+.github/workflows/prepare-release.yaml
+  h_e7759ddd73fa65 40
+.github/workflows/release.yaml
+  h_e7759ddd73fa65 47
+PUBLISHING.md
+  h_e7759ddd73fa65 59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c2d69fa5560b8f6b4a215e12cbf2536a66b9fa8e",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
