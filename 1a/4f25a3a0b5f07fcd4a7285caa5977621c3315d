@@ -1,0 +1,14 @@
+PUBLISHING.md
+  h_e7759ddd73fa65 128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1a4f25a3a0b5f07fcd4a7285caa5977621c3315d",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
