@@ -836,8 +836,6 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
   readonly secrets?: readonly (string | SandboxSecretAttachment)[]
   /** Physical cores and MiB; omitted axes use the platform defaults. */
   readonly resources?: MacosResources
-  /** Desktop size in pixels. Persists across stop/start and pause/resume. */
-  readonly desktop?: MacosDesktopConfig
   /**
    * Desktop size in pixels. Persists across stop/start and pause/resume.
    * An explicit size requires `desktop_resolution` in the reservation's
