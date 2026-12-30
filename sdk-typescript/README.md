@@ -1261,7 +1261,7 @@ type. Search filters by class with
 Some GPU capacity is offered only in a region that contains other locations:
 `daytona region list --class gpu` (`GET /regions`) lists the regions that
 declare GPU support, plus any that declare no classes, which may run any; a GPU
-create can name one of these, and that region's row in `GET /gpu-catalog` covers only the
+create can name one of these whose AVAILABLE is `true`, and that region's row in `GET /gpu-catalog` covers only the
 locations inside it that have no row of their own.
 `sandbox.region` is the region the sandbox reports,
 read from the create response as soon as `createGpu()` resolves (an API that
