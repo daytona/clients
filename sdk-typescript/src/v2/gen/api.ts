@@ -9000,8 +9000,8 @@ export interface components {
              * @description The region the sandbox was requested in: the `region_id` its create
              *     named or, when the create named none, the default it resolved to (the
              *     project's, then the organization's, then `earth`). A restore that names
-             *     no region reports the region its usage is priced at. A fork names no region and
-             *     reports the region its usage is priced at. When this is a broader
+             *     no region reports the region its usage is priced at. A fork names no
+             *     region and reports the region its usage is priced at. When this is a broader
              *     region such as `earth`, `region_id` names the narrower region inside it
              *     that the sandbox runs in. Equal to `region_id` for a sandbox created
              *     before Daytona recorded the request. Absent from a search result

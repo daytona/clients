@@ -3525,7 +3525,7 @@
         }
       ],
       "responses": {
-        "200": "8654f6a2f360463e",
+        "200": "fda03f2c2dc9d87d",
         "400": "fee60531d02df848",
         "401": "fee60531d02df848",
         "403": "fee60531d02df848",
@@ -4800,7 +4800,7 @@
       },
       "request_body_required": true,
       "responses": {
-        "200": "8654f6a2f360463e",
+        "200": "fda03f2c2dc9d87d",
         "400": "fee60531d02df848",
         "401": "fee60531d02df848",
         "403": "fee60531d02df848",
@@ -6813,7 +6813,7 @@
         }
       ],
       "responses": {
-        "200": "88d9e5ecf0d45ecf",
+        "200": "d2ee0a324cc1e5df",
         "400": "fee60531d02df848",
         "401": "fee60531d02df848",
         "403": "fee60531d02df848",
@@ -10008,523 +10008,6 @@
         "url"
       ]
     },
-    "8654f6a2f360463e": {
-      "type": "object",
-      "description": "A sandbox and its current configuration.",
-      "properties": {
-        "ca_certificate_fingerprints": {
-          "type": "array",
-          "description": "Lowercase hex SHA-256 fingerprints of this macOS sandbox's CA certificates, in request order without duplicates. Omitted when empty.",
-          "items": {
-            "type": "string"
-          }
-        },
-        "class": {
-          "type": "string",
-          "description": "Sandbox class.",
-          "enum": [
-            "linux",
-            "gpu",
-            "macos"
-          ],
-          "open_enum": true
-        },
-        "cores_max": {
-          "type": "number",
-          "format": "double",
-          "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat, a multiple of 0.5."
-        },
-        "cpu": {
-          "type": "number",
-          "format": "double",
-          "description": "Reserved CPU, in cores (1 core = 2 vCPUs)."
-        },
-        "create_timeout_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Create deadline; absent after the sandbox reaches its target status.\nA create that timed out keeps the deadline that passed.",
-          "nullable": true
-        },
-        "created_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the sandbox was created.",
-          "nullable": true
-        },
-        "data_policy": {
-          "type": "string",
-          "description": "The data policy the sandbox was created under. It never changes: a\nlater change to the project's or organization's policy applies only to\nsandboxes created after it.",
-          "enum": [
-            "standard",
-            "zdr"
-          ],
-          "open_enum": true
-        },
-        "deleted_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,\nand only when the status is `deleted`; omitted from batch-wait\n(`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays\nreadable for a while after its deletion; after that, reading it\nreturns 404."
-        },
-        "desktop": {
-          "type": "object",
-          "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, for\nevery macOS sandbox, also one created with `desktop.resolution`, and from\nbatch-wait (`GET /sandboxes/batch-wait`) snapshots.",
-          "properties": {
-            "environment": {
-              "type": "string",
-              "description": "Desktop session the sandbox was created with.",
-              "enum": [
-                "xfce",
-                "gnome"
-              ],
-              "open_enum": true
-            },
-            "resolution": {
-              "type": "object",
-              "description": "Exactly 1024×768, 1280×720, or 1920×1080.",
-              "properties": {
-                "height": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Height in pixels.",
-                  "minimum": 0
-                },
-                "width": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Width in pixels.",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "width",
-                "height"
-              ]
-            }
-          },
-          "required": [
-            "environment",
-            "resolution"
-          ]
-        },
-        "disk_max_mib": {
-          "type": "integer",
-          "format": "int32",
-          "description": "Maximum writable disk size in MiB.",
-          "nullable": true
-        },
-        "disk_mib": {
-          "type": "integer",
-          "format": "int32",
-          "description": "Writable disk size in MiB."
-        },
-        "error": {
-          "type": "string",
-          "description": "Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started.",
-          "nullable": true
-        },
-        "forked_from": {
-          "type": "string",
-          "description": "Source sandbox ID when this sandbox is a fork.",
-          "nullable": true
-        },
-        "gpu_count": {
-          "type": "integer",
-          "format": "int32",
-          "description": "Number of attached GPUs.",
-          "nullable": true
-        },
-        "gpu_type": {
-          "description": "The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.",
-          "any_of": [
-            {
-              "type": "string",
-              "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
-              "enum": [
-                "gb10",
-                "h100",
-                "rtx-pro-6000",
-                "t4"
-              ],
-              "open_enum": true
-            },
-            {
-              "type": "string"
-            }
-          ]
-        },
-        "id": {
-          "type": "string",
-          "description": "The sandbox ID."
-        },
-        "image": {
-          "description": "The image the sandbox was created from; absent when it was created\nfrom a snapshot.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "description": "Image used to create a sandbox.",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "description": "The image ID."
-                },
-                "name": {
-                  "type": "string",
-                  "description": "The image name, when one is assigned.",
-                  "nullable": true
-                }
-              },
-              "required": [
-                "id"
-              ]
-            }
-          ]
-        },
-        "image_build_id": {
-          "type": "string",
-          "format": "uuid",
-          "description": "Build ID associated with the sandbox image.",
-          "nullable": true
-        },
-        "image_ref": {
-          "type": "string",
-          "description": "The original image reference when no image resource is associated.",
-          "nullable": true
-        },
-        "imported_from": {
-          "type": "object",
-          "description": "The platform and sandbox ID this sandbox was imported from; absent for\na sandbox created here.",
-          "properties": {
-            "id": {
-              "type": "string",
-              "description": "The resource's ID on the source platform."
-            },
-            "platform": {
-              "type": "string",
-              "description": "The source platform. `v0` (Daytona v0) is the only value."
-            }
-          },
-          "required": [
-            "platform",
-            "id"
-          ]
-        },
-        "kvm": {
-          "type": "boolean",
-          "description": "Whether the sandbox was created with nested virtualization (`kvm`), so\nit has `/dev/kvm`.",
-          "nullable": true
-        },
-        "labels": {
-          "type": "object",
-          "description": "User-defined sandbox labels.",
-          "additional_properties": {
-            "type": "string"
-          },
-          "open": true,
-          "nullable": true
-        },
-        "last_activity_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When activity was last observed.",
-          "nullable": true
-        },
-        "last_error": {
-          "description": "Why the last start, resume or restart this sandbox accepted ended without\nrunning it, or null. `QUEUE_TIMEOUT`: it was not placed before\n`start_timeout_at`. Cleared when the next start, resume or restart is accepted.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "string",
-              "description": "Why the last start, resume or restart a sandbox accepted ended without running it.",
-              "enum": [
-                "QUEUE_TIMEOUT"
-              ],
-              "open_enum": true
-            }
-          ]
-        },
-        "lifecycle_policy": {
-          "description": "Automatic timeout and idle-expiry behavior.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "description": "The sandbox's lifecycle policy: the configured timeout and idle expiry,\nthe deadlines derived from them, and the activity clock.",
-              "properties": {
-                "idle_expiry_seconds": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Configured idle expiry in seconds.",
-                  "nullable": true
-                },
-                "idle_timeout_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "description": "Absolute idle-expiry deadline, or null when idle expiry is not armed.",
-                  "nullable": true
-                },
-                "last_activity_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "description": "When activity was last observed, or null when no activity is recorded.",
-                  "nullable": true
-                },
-                "last_activity_source": {
-                  "type": "string",
-                  "description": "The kind of activity most recently observed, such as an explicit idle-timer reset (`api`), a running command, or sandbox traffic. Open vocabulary: treat an unrecognized value as sandbox activity.",
-                  "nullable": true
-                },
-                "on_idle_timeout": {
-                  "description": "The action run when the idle expiry elapses, or null when idle expiry\nis not armed.",
-                  "one_of": [
-                    {
-                      "type": "null"
-                    },
-                    {
-                      "type": "string",
-                      "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
-                      "enum": [
-                        "stop",
-                        "pause",
-                        "delete"
-                      ],
-                      "open_enum": true
-                    }
-                  ]
-                },
-                "on_timeout": {
-                  "description": "The action run when the timeout expires, or null when no timeout is\narmed.",
-                  "one_of": [
-                    {
-                      "type": "null"
-                    },
-                    {
-                      "type": "string",
-                      "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
-                      "enum": [
-                        "stop",
-                        "pause",
-                        "delete"
-                      ],
-                      "open_enum": true
-                    }
-                  ]
-                },
-                "timeout_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "description": "Absolute timeout deadline, or null when no timeout is armed.",
-                  "nullable": true
-                },
-                "timeout_seconds": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Configured timeout in seconds.",
-                  "nullable": true
-                },
-                "wake_on_request": {
-                  "type": "boolean",
-                  "description": "Whether incoming traffic resumes the sandbox."
-                }
-              },
-              "required": [
-                "wake_on_request"
-              ]
-            }
-          ]
-        },
-        "mac_boot_mode": {
-          "type": "string",
-          "description": "How a macOS sandbox resumed; absent when it has not resumed.",
-          "nullable": true
-        },
-        "memory_max_mib": {
-          "type": "integer",
-          "format": "int32",
-          "description": "Maximum memory in MiB.",
-          "nullable": true
-        },
-        "memory_mib": {
-          "type": "integer",
-          "format": "int32",
-          "description": "Reserved memory in MiB."
-        },
-        "name": {
-          "type": "string",
-          "description": "The sandbox name."
-        },
-        "persistent": {
-          "type": "boolean",
-          "description": "Whether the sandbox keeps its disk across stop and start.",
-          "nullable": true
-        },
-        "port_map": {
-          "type": "array",
-          "description": "Port assignments reported for the sandbox.",
-          "items": {
-            "type": "object",
-            "description": "A port the platform exposes for a sandbox.",
-            "properties": {
-              "host_port": {
-                "type": "integer",
-                "format": "int32",
-                "description": "The port exposed on the platform side.",
-                "minimum": 1,
-                "maximum": 65535
-              },
-              "proto": {
-                "type": "string",
-                "description": "The transport protocol.",
-                "enum": [
-                  "tcp",
-                  "udp"
-                ],
-                "open_enum": true
-              },
-              "vm_port": {
-                "type": "integer",
-                "format": "int32",
-                "description": "The port inside the sandbox.",
-                "minimum": 1,
-                "maximum": 65535
-              }
-            },
-            "required": [
-              "host_port",
-              "vm_port",
-              "proto"
-            ]
-          }
-        },
-        "region_id": {
-          "type": "string",
-          "description": "The region the sandbox runs in."
-        },
-        "requested_region_id": {
-          "type": "string",
-          "description": "The region the sandbox was requested in: the `region_id` its create\nnamed or, when the create named none, the default it resolved to (the\nproject's, then the organization's, then `earth`). A restore that names\nno region reports the region its usage is priced at. A fork names no region and\nreports the region its usage is priced at. When this is a broader\nregion such as `earth`, `region_id` names the narrower region inside it\nthat the sandbox runs in. Equal to `region_id` for a sandbox created\nbefore Daytona recorded the request. Absent from a search result\nindexed before the field existed."
-        },
-        "reservation_id": {
-          "type": "string",
-          "description": "The Mac reservation that the macOS sandbox runs on, or ran on last.\nNull before the sandbox first reaches a Mac; absent for other sandbox\nclasses.",
-          "nullable": true
-        },
-        "snapshot": {
-          "description": "The snapshot the sandbox was created from; absent when it was\ncreated from an image.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "description": "Snapshot used to create a sandbox.",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "description": "The snapshot ID."
-                },
-                "name": {
-                  "type": "string",
-                  "description": "The snapshot name, when one is assigned.",
-                  "nullable": true
-                }
-              },
-              "required": [
-                "id"
-              ]
-            }
-          ]
-        },
-        "spot": {
-          "type": "boolean",
-          "description": "Whether discounted interruptible capacity was requested.",
-          "nullable": true
-        },
-        "spot_evicted_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When discounted capacity reclaimed the sandbox; absent when it has\nnot been reclaimed.",
-          "nullable": true
-        },
-        "ssh_gateway_host": {
-          "type": "string",
-          "description": "SSH gateway host for the sandbox region.",
-          "nullable": true
-        },
-        "ssh_gateway_port": {
-          "type": "integer",
-          "format": "int32",
-          "description": "SSH gateway port for the sandbox region.",
-          "nullable": true,
-          "minimum": 0
-        },
-        "start_pending": {
-          "type": "boolean",
-          "description": "Whether a start, resume or restart this sandbox accepted has not\nreached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.",
-          "nullable": true
-        },
-        "start_timeout_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Deadline of the pending start, resume or restart; absent when none is pending."
-        },
-        "started_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the sandbox most recently started.",
-          "nullable": true
-        },
-        "status": {
-          "type": "string",
-          "description": "Current lifecycle status."
-        },
-        "stopped_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the sandbox most recently stopped.",
-          "nullable": true
-        },
-        "toolbox_proxy_url": {
-          "type": "string",
-          "description": "Base URL for sandbox tools.",
-          "nullable": true
-        },
-        "updated_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the sandbox was last updated.",
-          "nullable": true
-        },
-        "user": {
-          "type": "string",
-          "description": "Default operating-system user.",
-          "nullable": true
-        },
-        "version": {
-          "type": "integer",
-          "format": "int64",
-          "description": "Counter that increases with every change to this sandbox. Compare it\nwith the `version` of a start, resume or restart response to ignore\nolder reads. `0` on a read whose `status` may predate its version:\nread again."
-        }
-      },
-      "required": [
-        "id",
-        "name",
-        "status",
-        "cpu",
-        "memory_mib",
-        "disk_mib",
-        "cores_max",
-        "port_map",
-        "region_id",
-        "class"
-      ]
-    },
     "871e4c9fa2f9a846": {
       "type": "object",
       "description": "One exposed sandbox port on the wire (with the computed URL).",
@@ -10575,536 +10058,6 @@
       "required": [
         "labels",
         "id"
-      ]
-    },
-    "88d9e5ecf0d45ecf": {
-      "type": "object",
-      "description": "The requested sandboxes, after the optional wait.",
-      "properties": {
-        "sandboxes": {
-          "type": "array",
-          "description": "The requested sandboxes.",
-          "items": {
-            "type": "object",
-            "description": "A sandbox and its current configuration.",
-            "properties": {
-              "ca_certificate_fingerprints": {
-                "type": "array",
-                "description": "Lowercase hex SHA-256 fingerprints of this macOS sandbox's CA certificates, in request order without duplicates. Omitted when empty.",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "class": {
-                "type": "string",
-                "description": "Sandbox class.",
-                "enum": [
-                  "linux",
-                  "gpu",
-                  "macos"
-                ],
-                "open_enum": true
-              },
-              "cores_max": {
-                "type": "number",
-                "format": "double",
-                "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat, a multiple of 0.5."
-              },
-              "cpu": {
-                "type": "number",
-                "format": "double",
-                "description": "Reserved CPU, in cores (1 core = 2 vCPUs)."
-              },
-              "create_timeout_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "Create deadline; absent after the sandbox reaches its target status.\nA create that timed out keeps the deadline that passed.",
-                "nullable": true
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox was created.",
-                "nullable": true
-              },
-              "data_policy": {
-                "type": "string",
-                "description": "The data policy the sandbox was created under. It never changes: a\nlater change to the project's or organization's policy applies only to\nsandboxes created after it.",
-                "enum": [
-                  "standard",
-                  "zdr"
-                ],
-                "open_enum": true
-              },
-              "deleted_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,\nand only when the status is `deleted`; omitted from batch-wait\n(`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays\nreadable for a while after its deletion; after that, reading it\nreturns 404."
-              },
-              "desktop": {
-                "type": "object",
-                "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, for\nevery macOS sandbox, also one created with `desktop.resolution`, and from\nbatch-wait (`GET /sandboxes/batch-wait`) snapshots.",
-                "properties": {
-                  "environment": {
-                    "type": "string",
-                    "description": "Desktop session the sandbox was created with.",
-                    "enum": [
-                      "xfce",
-                      "gnome"
-                    ],
-                    "open_enum": true
-                  },
-                  "resolution": {
-                    "type": "object",
-                    "description": "Exactly 1024×768, 1280×720, or 1920×1080.",
-                    "properties": {
-                      "height": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Height in pixels.",
-                        "minimum": 0
-                      },
-                      "width": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Width in pixels.",
-                        "minimum": 0
-                      }
-                    },
-                    "required": [
-                      "width",
-                      "height"
-                    ]
-                  }
-                },
-                "required": [
-                  "environment",
-                  "resolution"
-                ]
-              },
-              "disk_max_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Maximum writable disk size in MiB.",
-                "nullable": true
-              },
-              "disk_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Writable disk size in MiB."
-              },
-              "error": {
-                "type": "string",
-                "description": "Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started.",
-                "nullable": true
-              },
-              "forked_from": {
-                "type": "string",
-                "description": "Source sandbox ID when this sandbox is a fork.",
-                "nullable": true
-              },
-              "gpu_count": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Number of attached GPUs.",
-                "nullable": true
-              },
-              "gpu_type": {
-                "description": "The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.",
-                "any_of": [
-                  {
-                    "type": "string",
-                    "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
-                    "enum": [
-                      "gb10",
-                      "h100",
-                      "rtx-pro-6000",
-                      "t4"
-                    ],
-                    "open_enum": true
-                  },
-                  {
-                    "type": "string"
-                  }
-                ]
-              },
-              "id": {
-                "type": "string",
-                "description": "The sandbox ID."
-              },
-              "image": {
-                "description": "The image the sandbox was created from; absent when it was created\nfrom a snapshot.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "Image used to create a sandbox.",
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "description": "The image ID."
-                      },
-                      "name": {
-                        "type": "string",
-                        "description": "The image name, when one is assigned.",
-                        "nullable": true
-                      }
-                    },
-                    "required": [
-                      "id"
-                    ]
-                  }
-                ]
-              },
-              "image_build_id": {
-                "type": "string",
-                "format": "uuid",
-                "description": "Build ID associated with the sandbox image.",
-                "nullable": true
-              },
-              "image_ref": {
-                "type": "string",
-                "description": "The original image reference when no image resource is associated.",
-                "nullable": true
-              },
-              "imported_from": {
-                "type": "object",
-                "description": "The platform and sandbox ID this sandbox was imported from; absent for\na sandbox created here.",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "description": "The resource's ID on the source platform."
-                  },
-                  "platform": {
-                    "type": "string",
-                    "description": "The source platform. `v0` (Daytona v0) is the only value."
-                  }
-                },
-                "required": [
-                  "platform",
-                  "id"
-                ]
-              },
-              "kvm": {
-                "type": "boolean",
-                "description": "Whether the sandbox was created with nested virtualization (`kvm`), so\nit has `/dev/kvm`.",
-                "nullable": true
-              },
-              "labels": {
-                "type": "object",
-                "description": "User-defined sandbox labels.",
-                "additional_properties": {
-                  "type": "string"
-                },
-                "open": true,
-                "nullable": true
-              },
-              "last_activity_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When activity was last observed.",
-                "nullable": true
-              },
-              "last_error": {
-                "description": "Why the last start, resume or restart this sandbox accepted ended without\nrunning it, or null. `QUEUE_TIMEOUT`: it was not placed before\n`start_timeout_at`. Cleared when the next start, resume or restart is accepted.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "string",
-                    "description": "Why the last start, resume or restart a sandbox accepted ended without running it.",
-                    "enum": [
-                      "QUEUE_TIMEOUT"
-                    ],
-                    "open_enum": true
-                  }
-                ]
-              },
-              "lifecycle_policy": {
-                "description": "Automatic timeout and idle-expiry behavior.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "The sandbox's lifecycle policy: the configured timeout and idle expiry,\nthe deadlines derived from them, and the activity clock.",
-                    "properties": {
-                      "idle_expiry_seconds": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Configured idle expiry in seconds.",
-                        "nullable": true
-                      },
-                      "idle_timeout_at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "description": "Absolute idle-expiry deadline, or null when idle expiry is not armed.",
-                        "nullable": true
-                      },
-                      "last_activity_at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "description": "When activity was last observed, or null when no activity is recorded.",
-                        "nullable": true
-                      },
-                      "last_activity_source": {
-                        "type": "string",
-                        "description": "The kind of activity most recently observed, such as an explicit idle-timer reset (`api`), a running command, or sandbox traffic. Open vocabulary: treat an unrecognized value as sandbox activity.",
-                        "nullable": true
-                      },
-                      "on_idle_timeout": {
-                        "description": "The action run when the idle expiry elapses, or null when idle expiry\nis not armed.",
-                        "one_of": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "string",
-                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
-                            "enum": [
-                              "stop",
-                              "pause",
-                              "delete"
-                            ],
-                            "open_enum": true
-                          }
-                        ]
-                      },
-                      "on_timeout": {
-                        "description": "The action run when the timeout expires, or null when no timeout is\narmed.",
-                        "one_of": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "string",
-                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
-                            "enum": [
-                              "stop",
-                              "pause",
-                              "delete"
-                            ],
-                            "open_enum": true
-                          }
-                        ]
-                      },
-                      "timeout_at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "description": "Absolute timeout deadline, or null when no timeout is armed.",
-                        "nullable": true
-                      },
-                      "timeout_seconds": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Configured timeout in seconds.",
-                        "nullable": true
-                      },
-                      "wake_on_request": {
-                        "type": "boolean",
-                        "description": "Whether incoming traffic resumes the sandbox."
-                      }
-                    },
-                    "required": [
-                      "wake_on_request"
-                    ]
-                  }
-                ]
-              },
-              "mac_boot_mode": {
-                "type": "string",
-                "description": "How a macOS sandbox resumed; absent when it has not resumed.",
-                "nullable": true
-              },
-              "memory_max_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Maximum memory in MiB.",
-                "nullable": true
-              },
-              "memory_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Reserved memory in MiB."
-              },
-              "name": {
-                "type": "string",
-                "description": "The sandbox name."
-              },
-              "persistent": {
-                "type": "boolean",
-                "description": "Whether the sandbox keeps its disk across stop and start.",
-                "nullable": true
-              },
-              "port_map": {
-                "type": "array",
-                "description": "Port assignments reported for the sandbox.",
-                "items": {
-                  "type": "object",
-                  "description": "A port the platform exposes for a sandbox.",
-                  "properties": {
-                    "host_port": {
-                      "type": "integer",
-                      "format": "int32",
-                      "description": "The port exposed on the platform side.",
-                      "minimum": 1,
-                      "maximum": 65535
-                    },
-                    "proto": {
-                      "type": "string",
-                      "description": "The transport protocol.",
-                      "enum": [
-                        "tcp",
-                        "udp"
-                      ],
-                      "open_enum": true
-                    },
-                    "vm_port": {
-                      "type": "integer",
-                      "format": "int32",
-                      "description": "The port inside the sandbox.",
-                      "minimum": 1,
-                      "maximum": 65535
-                    }
-                  },
-                  "required": [
-                    "host_port",
-                    "vm_port",
-                    "proto"
-                  ]
-                }
-              },
-              "region_id": {
-                "type": "string",
-                "description": "The region the sandbox runs in."
-              },
-              "requested_region_id": {
-                "type": "string",
-                "description": "The region the sandbox was requested in: the `region_id` its create\nnamed or, when the create named none, the default it resolved to (the\nproject's, then the organization's, then `earth`). A restore that names\nno region reports the region its usage is priced at. A fork names no region and\nreports the region its usage is priced at. When this is a broader\nregion such as `earth`, `region_id` names the narrower region inside it\nthat the sandbox runs in. Equal to `region_id` for a sandbox created\nbefore Daytona recorded the request. Absent from a search result\nindexed before the field existed."
-              },
-              "reservation_id": {
-                "type": "string",
-                "description": "The Mac reservation that the macOS sandbox runs on, or ran on last.\nNull before the sandbox first reaches a Mac; absent for other sandbox\nclasses.",
-                "nullable": true
-              },
-              "snapshot": {
-                "description": "The snapshot the sandbox was created from; absent when it was\ncreated from an image.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "Snapshot used to create a sandbox.",
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "description": "The snapshot ID."
-                      },
-                      "name": {
-                        "type": "string",
-                        "description": "The snapshot name, when one is assigned.",
-                        "nullable": true
-                      }
-                    },
-                    "required": [
-                      "id"
-                    ]
-                  }
-                ]
-              },
-              "spot": {
-                "type": "boolean",
-                "description": "Whether discounted interruptible capacity was requested.",
-                "nullable": true
-              },
-              "spot_evicted_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When discounted capacity reclaimed the sandbox; absent when it has\nnot been reclaimed.",
-                "nullable": true
-              },
-              "ssh_gateway_host": {
-                "type": "string",
-                "description": "SSH gateway host for the sandbox region.",
-                "nullable": true
-              },
-              "ssh_gateway_port": {
-                "type": "integer",
-                "format": "int32",
-                "description": "SSH gateway port for the sandbox region.",
-                "nullable": true,
-                "minimum": 0
-              },
-              "start_pending": {
-                "type": "boolean",
-                "description": "Whether a start, resume or restart this sandbox accepted has not\nreached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.",
-                "nullable": true
-              },
-              "start_timeout_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "Deadline of the pending start, resume or restart; absent when none is pending."
-              },
-              "started_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox most recently started.",
-                "nullable": true
-              },
-              "status": {
-                "type": "string",
-                "description": "Current lifecycle status."
-              },
-              "stopped_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox most recently stopped.",
-                "nullable": true
-              },
-              "toolbox_proxy_url": {
-                "type": "string",
-                "description": "Base URL for sandbox tools.",
-                "nullable": true
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox was last updated.",
-                "nullable": true
-              },
-              "user": {
-                "type": "string",
-                "description": "Default operating-system user.",
-                "nullable": true
-              },
-              "version": {
-                "type": "integer",
-                "format": "int64",
-                "description": "Counter that increases with every change to this sandbox. Compare it\nwith the `version` of a start, resume or restart response to ignore\nolder reads. `0` on a read whose `status` may predate its version:\nread again."
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "status",
-              "cpu",
-              "memory_mib",
-              "disk_mib",
-              "cores_max",
-              "port_map",
-              "region_id",
-              "class"
-            ]
-          }
-        }
-      },
-      "required": [
-        "sandboxes"
       ]
     },
     "97ca16db57ff5b4a": {
@@ -12968,6 +11921,536 @@
         "wait_cap_seconds"
       ]
     },
+    "d2ee0a324cc1e5df": {
+      "type": "object",
+      "description": "The requested sandboxes, after the optional wait.",
+      "properties": {
+        "sandboxes": {
+          "type": "array",
+          "description": "The requested sandboxes.",
+          "items": {
+            "type": "object",
+            "description": "A sandbox and its current configuration.",
+            "properties": {
+              "ca_certificate_fingerprints": {
+                "type": "array",
+                "description": "Lowercase hex SHA-256 fingerprints of this macOS sandbox's CA certificates, in request order without duplicates. Omitted when empty.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "class": {
+                "type": "string",
+                "description": "Sandbox class.",
+                "enum": [
+                  "linux",
+                  "gpu",
+                  "macos"
+                ],
+                "open_enum": true
+              },
+              "cores_max": {
+                "type": "number",
+                "format": "double",
+                "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat, a multiple of 0.5."
+              },
+              "cpu": {
+                "type": "number",
+                "format": "double",
+                "description": "Reserved CPU, in cores (1 core = 2 vCPUs)."
+              },
+              "create_timeout_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Create deadline; absent after the sandbox reaches its target status.\nA create that timed out keeps the deadline that passed.",
+                "nullable": true
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox was created.",
+                "nullable": true
+              },
+              "data_policy": {
+                "type": "string",
+                "description": "The data policy the sandbox was created under. It never changes: a\nlater change to the project's or organization's policy applies only to\nsandboxes created after it.",
+                "enum": [
+                  "standard",
+                  "zdr"
+                ],
+                "open_enum": true
+              },
+              "deleted_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,\nand only when the status is `deleted`; omitted from batch-wait\n(`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays\nreadable for a while after its deletion; after that, reading it\nreturns 404."
+              },
+              "desktop": {
+                "type": "object",
+                "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, for\nevery macOS sandbox, also one created with `desktop.resolution`, and from\nbatch-wait (`GET /sandboxes/batch-wait`) snapshots.",
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "description": "Desktop session the sandbox was created with.",
+                    "enum": [
+                      "xfce",
+                      "gnome"
+                    ],
+                    "open_enum": true
+                  },
+                  "resolution": {
+                    "type": "object",
+                    "description": "Exactly 1024×768, 1280×720, or 1920×1080.",
+                    "properties": {
+                      "height": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Height in pixels.",
+                        "minimum": 0
+                      },
+                      "width": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Width in pixels.",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "width",
+                      "height"
+                    ]
+                  }
+                },
+                "required": [
+                  "environment",
+                  "resolution"
+                ]
+              },
+              "disk_max_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Maximum writable disk size in MiB.",
+                "nullable": true
+              },
+              "disk_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Writable disk size in MiB."
+              },
+              "error": {
+                "type": "string",
+                "description": "Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started.",
+                "nullable": true
+              },
+              "forked_from": {
+                "type": "string",
+                "description": "Source sandbox ID when this sandbox is a fork.",
+                "nullable": true
+              },
+              "gpu_count": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Number of attached GPUs.",
+                "nullable": true
+              },
+              "gpu_type": {
+                "description": "The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.",
+                "any_of": [
+                  {
+                    "type": "string",
+                    "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
+                    "enum": [
+                      "gb10",
+                      "h100",
+                      "rtx-pro-6000",
+                      "t4"
+                    ],
+                    "open_enum": true
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "id": {
+                "type": "string",
+                "description": "The sandbox ID."
+              },
+              "image": {
+                "description": "The image the sandbox was created from; absent when it was created\nfrom a snapshot.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Image used to create a sandbox.",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The image ID."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The image name, when one is assigned.",
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "image_build_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Build ID associated with the sandbox image.",
+                "nullable": true
+              },
+              "image_ref": {
+                "type": "string",
+                "description": "The original image reference when no image resource is associated.",
+                "nullable": true
+              },
+              "imported_from": {
+                "type": "object",
+                "description": "The platform and sandbox ID this sandbox was imported from; absent for\na sandbox created here.",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The resource's ID on the source platform."
+                  },
+                  "platform": {
+                    "type": "string",
+                    "description": "The source platform. `v0` (Daytona v0) is the only value."
+                  }
+                },
+                "required": [
+                  "platform",
+                  "id"
+                ]
+              },
+              "kvm": {
+                "type": "boolean",
+                "description": "Whether the sandbox was created with nested virtualization (`kvm`), so\nit has `/dev/kvm`.",
+                "nullable": true
+              },
+              "labels": {
+                "type": "object",
+                "description": "User-defined sandbox labels.",
+                "additional_properties": {
+                  "type": "string"
+                },
+                "open": true,
+                "nullable": true
+              },
+              "last_activity_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When activity was last observed.",
+                "nullable": true
+              },
+              "last_error": {
+                "description": "Why the last start, resume or restart this sandbox accepted ended without\nrunning it, or null. `QUEUE_TIMEOUT`: it was not placed before\n`start_timeout_at`. Cleared when the next start, resume or restart is accepted.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "description": "Why the last start, resume or restart a sandbox accepted ended without running it.",
+                    "enum": [
+                      "QUEUE_TIMEOUT"
+                    ],
+                    "open_enum": true
+                  }
+                ]
+              },
+              "lifecycle_policy": {
+                "description": "Automatic timeout and idle-expiry behavior.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "The sandbox's lifecycle policy: the configured timeout and idle expiry,\nthe deadlines derived from them, and the activity clock.",
+                    "properties": {
+                      "idle_expiry_seconds": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Configured idle expiry in seconds.",
+                        "nullable": true
+                      },
+                      "idle_timeout_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Absolute idle-expiry deadline, or null when idle expiry is not armed.",
+                        "nullable": true
+                      },
+                      "last_activity_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When activity was last observed, or null when no activity is recorded.",
+                        "nullable": true
+                      },
+                      "last_activity_source": {
+                        "type": "string",
+                        "description": "The kind of activity most recently observed, such as an explicit idle-timer reset (`api`), a running command, or sandbox traffic. Open vocabulary: treat an unrecognized value as sandbox activity.",
+                        "nullable": true
+                      },
+                      "on_idle_timeout": {
+                        "description": "The action run when the idle expiry elapses, or null when idle expiry\nis not armed.",
+                        "one_of": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "string",
+                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                            "enum": [
+                              "stop",
+                              "pause",
+                              "delete"
+                            ],
+                            "open_enum": true
+                          }
+                        ]
+                      },
+                      "on_timeout": {
+                        "description": "The action run when the timeout expires, or null when no timeout is\narmed.",
+                        "one_of": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "string",
+                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                            "enum": [
+                              "stop",
+                              "pause",
+                              "delete"
+                            ],
+                            "open_enum": true
+                          }
+                        ]
+                      },
+                      "timeout_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Absolute timeout deadline, or null when no timeout is armed.",
+                        "nullable": true
+                      },
+                      "timeout_seconds": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Configured timeout in seconds.",
+                        "nullable": true
+                      },
+                      "wake_on_request": {
+                        "type": "boolean",
+                        "description": "Whether incoming traffic resumes the sandbox."
+                      }
+                    },
+                    "required": [
+                      "wake_on_request"
+                    ]
+                  }
+                ]
+              },
+              "mac_boot_mode": {
+                "type": "string",
+                "description": "How a macOS sandbox resumed; absent when it has not resumed.",
+                "nullable": true
+              },
+              "memory_max_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Maximum memory in MiB.",
+                "nullable": true
+              },
+              "memory_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Reserved memory in MiB."
+              },
+              "name": {
+                "type": "string",
+                "description": "The sandbox name."
+              },
+              "persistent": {
+                "type": "boolean",
+                "description": "Whether the sandbox keeps its disk across stop and start.",
+                "nullable": true
+              },
+              "port_map": {
+                "type": "array",
+                "description": "Port assignments reported for the sandbox.",
+                "items": {
+                  "type": "object",
+                  "description": "A port the platform exposes for a sandbox.",
+                  "properties": {
+                    "host_port": {
+                      "type": "integer",
+                      "format": "int32",
+                      "description": "The port exposed on the platform side.",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "proto": {
+                      "type": "string",
+                      "description": "The transport protocol.",
+                      "enum": [
+                        "tcp",
+                        "udp"
+                      ],
+                      "open_enum": true
+                    },
+                    "vm_port": {
+                      "type": "integer",
+                      "format": "int32",
+                      "description": "The port inside the sandbox.",
+                      "minimum": 1,
+                      "maximum": 65535
+                    }
+                  },
+                  "required": [
+                    "host_port",
+                    "vm_port",
+                    "proto"
+                  ]
+                }
+              },
+              "region_id": {
+                "type": "string",
+                "description": "The region the sandbox runs in."
+              },
+              "requested_region_id": {
+                "type": "string",
+                "description": "The region the sandbox was requested in: the `region_id` its create\nnamed or, when the create named none, the default it resolved to (the\nproject's, then the organization's, then `earth`). A restore that names\nno region reports the region its usage is priced at. A fork names no\nregion and reports the region its usage is priced at. When this is a broader\nregion such as `earth`, `region_id` names the narrower region inside it\nthat the sandbox runs in. Equal to `region_id` for a sandbox created\nbefore Daytona recorded the request. Absent from a search result\nindexed before the field existed."
+              },
+              "reservation_id": {
+                "type": "string",
+                "description": "The Mac reservation that the macOS sandbox runs on, or ran on last.\nNull before the sandbox first reaches a Mac; absent for other sandbox\nclasses.",
+                "nullable": true
+              },
+              "snapshot": {
+                "description": "The snapshot the sandbox was created from; absent when it was\ncreated from an image.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Snapshot used to create a sandbox.",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The snapshot ID."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The snapshot name, when one is assigned.",
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "spot": {
+                "type": "boolean",
+                "description": "Whether discounted interruptible capacity was requested.",
+                "nullable": true
+              },
+              "spot_evicted_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When discounted capacity reclaimed the sandbox; absent when it has\nnot been reclaimed.",
+                "nullable": true
+              },
+              "ssh_gateway_host": {
+                "type": "string",
+                "description": "SSH gateway host for the sandbox region.",
+                "nullable": true
+              },
+              "ssh_gateway_port": {
+                "type": "integer",
+                "format": "int32",
+                "description": "SSH gateway port for the sandbox region.",
+                "nullable": true,
+                "minimum": 0
+              },
+              "start_pending": {
+                "type": "boolean",
+                "description": "Whether a start, resume or restart this sandbox accepted has not\nreached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.",
+                "nullable": true
+              },
+              "start_timeout_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Deadline of the pending start, resume or restart; absent when none is pending."
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox most recently started.",
+                "nullable": true
+              },
+              "status": {
+                "type": "string",
+                "description": "Current lifecycle status."
+              },
+              "stopped_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox most recently stopped.",
+                "nullable": true
+              },
+              "toolbox_proxy_url": {
+                "type": "string",
+                "description": "Base URL for sandbox tools.",
+                "nullable": true
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox was last updated.",
+                "nullable": true
+              },
+              "user": {
+                "type": "string",
+                "description": "Default operating-system user.",
+                "nullable": true
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Counter that increases with every change to this sandbox. Compare it\nwith the `version` of a start, resume or restart response to ignore\nolder reads. `0` on a read whose `status` may predate its version:\nread again."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "cpu",
+              "memory_mib",
+              "disk_mib",
+              "cores_max",
+              "port_map",
+              "region_id",
+              "class"
+            ]
+          }
+        }
+      },
+      "required": [
+        "sandboxes"
+      ]
+    },
     "d6d026222d804ee0": {
       "type": "object",
       "description": "A sandbox's process-exit action. Every field but `status` is `null` when\n`status` is `unset`.",
@@ -13702,6 +13185,523 @@
       },
       "required": [
         "desired_revision"
+      ]
+    },
+    "fda03f2c2dc9d87d": {
+      "type": "object",
+      "description": "A sandbox and its current configuration.",
+      "properties": {
+        "ca_certificate_fingerprints": {
+          "type": "array",
+          "description": "Lowercase hex SHA-256 fingerprints of this macOS sandbox's CA certificates, in request order without duplicates. Omitted when empty.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "class": {
+          "type": "string",
+          "description": "Sandbox class.",
+          "enum": [
+            "linux",
+            "gpu",
+            "macos"
+          ],
+          "open_enum": true
+        },
+        "cores_max": {
+          "type": "number",
+          "format": "double",
+          "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat, a multiple of 0.5."
+        },
+        "cpu": {
+          "type": "number",
+          "format": "double",
+          "description": "Reserved CPU, in cores (1 core = 2 vCPUs)."
+        },
+        "create_timeout_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Create deadline; absent after the sandbox reaches its target status.\nA create that timed out keeps the deadline that passed.",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the sandbox was created.",
+          "nullable": true
+        },
+        "data_policy": {
+          "type": "string",
+          "description": "The data policy the sandbox was created under. It never changes: a\nlater change to the project's or organization's policy applies only to\nsandboxes created after it.",
+          "enum": [
+            "standard",
+            "zdr"
+          ],
+          "open_enum": true
+        },
+        "deleted_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,\nand only when the status is `deleted`; omitted from batch-wait\n(`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays\nreadable for a while after its deletion; after that, reading it\nreturns 404."
+        },
+        "desktop": {
+          "type": "object",
+          "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, for\nevery macOS sandbox, also one created with `desktop.resolution`, and from\nbatch-wait (`GET /sandboxes/batch-wait`) snapshots.",
+          "properties": {
+            "environment": {
+              "type": "string",
+              "description": "Desktop session the sandbox was created with.",
+              "enum": [
+                "xfce",
+                "gnome"
+              ],
+              "open_enum": true
+            },
+            "resolution": {
+              "type": "object",
+              "description": "Exactly 1024×768, 1280×720, or 1920×1080.",
+              "properties": {
+                "height": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Height in pixels.",
+                  "minimum": 0
+                },
+                "width": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Width in pixels.",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ]
+            }
+          },
+          "required": [
+            "environment",
+            "resolution"
+          ]
+        },
+        "disk_max_mib": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Maximum writable disk size in MiB.",
+          "nullable": true
+        },
+        "disk_mib": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Writable disk size in MiB."
+        },
+        "error": {
+          "type": "string",
+          "description": "Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started.",
+          "nullable": true
+        },
+        "forked_from": {
+          "type": "string",
+          "description": "Source sandbox ID when this sandbox is a fork.",
+          "nullable": true
+        },
+        "gpu_count": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Number of attached GPUs.",
+          "nullable": true
+        },
+        "gpu_type": {
+          "description": "The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.",
+          "any_of": [
+            {
+              "type": "string",
+              "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
+              "enum": [
+                "gb10",
+                "h100",
+                "rtx-pro-6000",
+                "t4"
+              ],
+              "open_enum": true
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "id": {
+          "type": "string",
+          "description": "The sandbox ID."
+        },
+        "image": {
+          "description": "The image the sandbox was created from; absent when it was created\nfrom a snapshot.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "Image used to create a sandbox.",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The image ID."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The image name, when one is assigned.",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        },
+        "image_build_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Build ID associated with the sandbox image.",
+          "nullable": true
+        },
+        "image_ref": {
+          "type": "string",
+          "description": "The original image reference when no image resource is associated.",
+          "nullable": true
+        },
+        "imported_from": {
+          "type": "object",
+          "description": "The platform and sandbox ID this sandbox was imported from; absent for\na sandbox created here.",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The resource's ID on the source platform."
+            },
+            "platform": {
+              "type": "string",
+              "description": "The source platform. `v0` (Daytona v0) is the only value."
+            }
+          },
+          "required": [
+            "platform",
+            "id"
+          ]
+        },
+        "kvm": {
+          "type": "boolean",
+          "description": "Whether the sandbox was created with nested virtualization (`kvm`), so\nit has `/dev/kvm`.",
+          "nullable": true
+        },
+        "labels": {
+          "type": "object",
+          "description": "User-defined sandbox labels.",
+          "additional_properties": {
+            "type": "string"
+          },
+          "open": true,
+          "nullable": true
+        },
+        "last_activity_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When activity was last observed.",
+          "nullable": true
+        },
+        "last_error": {
+          "description": "Why the last start, resume or restart this sandbox accepted ended without\nrunning it, or null. `QUEUE_TIMEOUT`: it was not placed before\n`start_timeout_at`. Cleared when the next start, resume or restart is accepted.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "description": "Why the last start, resume or restart a sandbox accepted ended without running it.",
+              "enum": [
+                "QUEUE_TIMEOUT"
+              ],
+              "open_enum": true
+            }
+          ]
+        },
+        "lifecycle_policy": {
+          "description": "Automatic timeout and idle-expiry behavior.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "The sandbox's lifecycle policy: the configured timeout and idle expiry,\nthe deadlines derived from them, and the activity clock.",
+              "properties": {
+                "idle_expiry_seconds": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Configured idle expiry in seconds.",
+                  "nullable": true
+                },
+                "idle_timeout_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Absolute idle-expiry deadline, or null when idle expiry is not armed.",
+                  "nullable": true
+                },
+                "last_activity_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When activity was last observed, or null when no activity is recorded.",
+                  "nullable": true
+                },
+                "last_activity_source": {
+                  "type": "string",
+                  "description": "The kind of activity most recently observed, such as an explicit idle-timer reset (`api`), a running command, or sandbox traffic. Open vocabulary: treat an unrecognized value as sandbox activity.",
+                  "nullable": true
+                },
+                "on_idle_timeout": {
+                  "description": "The action run when the idle expiry elapses, or null when idle expiry\nis not armed.",
+                  "one_of": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                      "enum": [
+                        "stop",
+                        "pause",
+                        "delete"
+                      ],
+                      "open_enum": true
+                    }
+                  ]
+                },
+                "on_timeout": {
+                  "description": "The action run when the timeout expires, or null when no timeout is\narmed.",
+                  "one_of": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                      "enum": [
+                        "stop",
+                        "pause",
+                        "delete"
+                      ],
+                      "open_enum": true
+                    }
+                  ]
+                },
+                "timeout_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Absolute timeout deadline, or null when no timeout is armed.",
+                  "nullable": true
+                },
+                "timeout_seconds": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Configured timeout in seconds.",
+                  "nullable": true
+                },
+                "wake_on_request": {
+                  "type": "boolean",
+                  "description": "Whether incoming traffic resumes the sandbox."
+                }
+              },
+              "required": [
+                "wake_on_request"
+              ]
+            }
+          ]
+        },
+        "mac_boot_mode": {
+          "type": "string",
+          "description": "How a macOS sandbox resumed; absent when it has not resumed.",
+          "nullable": true
+        },
+        "memory_max_mib": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Maximum memory in MiB.",
+          "nullable": true
+        },
+        "memory_mib": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Reserved memory in MiB."
+        },
+        "name": {
+          "type": "string",
+          "description": "The sandbox name."
+        },
+        "persistent": {
+          "type": "boolean",
+          "description": "Whether the sandbox keeps its disk across stop and start.",
+          "nullable": true
+        },
+        "port_map": {
+          "type": "array",
+          "description": "Port assignments reported for the sandbox.",
+          "items": {
+            "type": "object",
+            "description": "A port the platform exposes for a sandbox.",
+            "properties": {
+              "host_port": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The port exposed on the platform side.",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "proto": {
+                "type": "string",
+                "description": "The transport protocol.",
+                "enum": [
+                  "tcp",
+                  "udp"
+                ],
+                "open_enum": true
+              },
+              "vm_port": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The port inside the sandbox.",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            },
+            "required": [
+              "host_port",
+              "vm_port",
+              "proto"
+            ]
+          }
+        },
+        "region_id": {
+          "type": "string",
+          "description": "The region the sandbox runs in."
+        },
+        "requested_region_id": {
+          "type": "string",
+          "description": "The region the sandbox was requested in: the `region_id` its create\nnamed or, when the create named none, the default it resolved to (the\nproject's, then the organization's, then `earth`). A restore that names\nno region reports the region its usage is priced at. A fork names no\nregion and reports the region its usage is priced at. When this is a broader\nregion such as `earth`, `region_id` names the narrower region inside it\nthat the sandbox runs in. Equal to `region_id` for a sandbox created\nbefore Daytona recorded the request. Absent from a search result\nindexed before the field existed."
+        },
+        "reservation_id": {
+          "type": "string",
+          "description": "The Mac reservation that the macOS sandbox runs on, or ran on last.\nNull before the sandbox first reaches a Mac; absent for other sandbox\nclasses.",
+          "nullable": true
+        },
+        "snapshot": {
+          "description": "The snapshot the sandbox was created from; absent when it was\ncreated from an image.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "Snapshot used to create a sandbox.",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The snapshot ID."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The snapshot name, when one is assigned.",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        },
+        "spot": {
+          "type": "boolean",
+          "description": "Whether discounted interruptible capacity was requested.",
+          "nullable": true
+        },
+        "spot_evicted_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When discounted capacity reclaimed the sandbox; absent when it has\nnot been reclaimed.",
+          "nullable": true
+        },
+        "ssh_gateway_host": {
+          "type": "string",
+          "description": "SSH gateway host for the sandbox region.",
+          "nullable": true
+        },
+        "ssh_gateway_port": {
+          "type": "integer",
+          "format": "int32",
+          "description": "SSH gateway port for the sandbox region.",
+          "nullable": true,
+          "minimum": 0
+        },
+        "start_pending": {
+          "type": "boolean",
+          "description": "Whether a start, resume or restart this sandbox accepted has not\nreached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.",
+          "nullable": true
+        },
+        "start_timeout_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Deadline of the pending start, resume or restart; absent when none is pending."
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the sandbox most recently started.",
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "description": "Current lifecycle status."
+        },
+        "stopped_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the sandbox most recently stopped.",
+          "nullable": true
+        },
+        "toolbox_proxy_url": {
+          "type": "string",
+          "description": "Base URL for sandbox tools.",
+          "nullable": true
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the sandbox was last updated.",
+          "nullable": true
+        },
+        "user": {
+          "type": "string",
+          "description": "Default operating-system user.",
+          "nullable": true
+        },
+        "version": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Counter that increases with every change to this sandbox. Compare it\nwith the `version` of a start, resume or restart response to ignore\nolder reads. `0` on a read whose `status` may predate its version:\nread again."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status",
+        "cpu",
+        "memory_mib",
+        "disk_mib",
+        "cores_max",
+        "port_map",
+        "region_id",
+        "class"
       ]
     },
     "fee60531d02df848": {
