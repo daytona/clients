@@ -40,8 +40,8 @@ const reservationNotFound = `{"code":"NOT_FOUND","message":"not found","source":
 
 // regionAPI lists pages in order, keyed by the cursor that reads them, and
 // answers every other request as its operation succeeds. With owner set, a
-// reservation request that names another region answers 404 (400 from
-// eu-fra-1, as from a region the router does not route), or 503 for every
+// reservation request that names another region answers 404 (from eu-fra-1
+// as the router answers a region it does not route), or 503 for every
 // region when owner is "unavailable".
 func regionAPI(t *testing.T, pages map[string]runtimeReply, owner ...string) *runtimeAPI {
 	t.Helper()
@@ -57,7 +57,7 @@ func regionAPI(t *testing.T, pages map[string]runtimeReply, owner ...string) *ru
 			return runtimeReply{status: 503, body: `{"code":"SERVICE_UNAVAILABLE","message":"try again","source":"DAYTONA_API"}`}
 		case len(owner) == 1 && r.Header.Get("X-Daytona-Region") == "eu-fra-1" && owner[0] != "eu-fra-1":
 			// As the router answers a region it does not route.
-			return runtimeReply{status: 400, body: `{"code":"UNKNOWN_REGION","message":"unknown region_id","source":"ROUTER"}`}
+			return runtimeReply{status: 404, body: `{"code":"NOT_FOUND","message":"region \"eu-fra-1\" does not exist","source":"ROUTER"}`}
 		case len(owner) == 1 && r.Header.Get("X-Daytona-Region") != "" && r.Header.Get("X-Daytona-Region") != owner[0]:
 			return runtimeReply{status: 404, body: reservationNotFound}
 		default:

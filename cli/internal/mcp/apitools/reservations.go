@@ -149,12 +149,9 @@ func (e executor) routeReservation(ctx context.Context, call *apiRequest, in exe
 	return nil
 }
 
-// maxReservationProbes bounds the regions probeReservation reads in.
-const maxReservationProbes = 16
-
 // probeReservation finds an unlisted reservation by reading it in each leaf
 // region that can run macOS, with its own signed request per region. "" when
-// every region answers 404 or 400; any other answer fails the lookup.
+// every region answers 404; any other answer fails the lookup.
 func (e executor) probeReservation(ctx context.Context, client *api.Client, reference string) (string, error) {
 	regionsOp, listed := apiindex.Lookup("list_regions")
 	readOp, readable := apiindex.Lookup("get_reservation")
@@ -178,7 +175,7 @@ func (e executor) probeReservation(ctx context.Context, client *api.Client, refe
 		case http.StatusOK:
 			return region, nil
 		// Not in this region, or a region the router does not route.
-		case http.StatusNotFound, http.StatusBadRequest:
+		case http.StatusNotFound:
 		default:
 			return "", invalid("the reservation could not be read in " + region)
 		}
@@ -187,7 +184,7 @@ func (e executor) probeReservation(ctx context.Context, client *api.Client, refe
 }
 
 // macRegions lists the leaf regions that declare macOS, or declare no
-// classes, at most maxReservationProbes of them.
+// classes.
 func macRegions(ctx context.Context, call apiRequest) ([]string, error) {
 	resp, err := call.send(ctx)
 	if err != nil {
@@ -225,9 +222,7 @@ func macRegions(ctx context.Context, call apiRequest) ([]string, error) {
 		if region.ID == "" || parents[region.ID] || (region.Classes != nil && !slices.Contains(region.Classes, "macos")) {
 			continue
 		}
-		if out = append(out, region.ID); len(out) == maxReservationProbes {
-			break
-		}
+		out = append(out, region.ID)
 	}
 	return out, nil
 }
