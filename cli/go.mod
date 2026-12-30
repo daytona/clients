@@ -13,8 +13,8 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/muesli/cancelreader v0.2.2
 	github.com/oapi-codegen/runtime v1.10.0
-	github.com/posthog/posthog-go/posthogmcpsdk/v2 v2.18.3
-	github.com/posthog/posthog-go/v2 v2.18.3
+	github.com/posthog/posthog-go/posthogmcpsdk/v2 v2.23.1
+	github.com/posthog/posthog-go/v2 v2.23.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/stretchr/testify v1.12.1
