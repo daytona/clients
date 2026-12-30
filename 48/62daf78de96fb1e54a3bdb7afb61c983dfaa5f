@@ -1,0 +1,25 @@
+cli/cmd/project.go
+  s_cbd3e07b23735a::t_79537d192c606d 171-173,205
+cli/README.md
+  s_cbd3e07b23735a::t_79537d192c606d 372-373,384-388
+cli/cmd/project_region_test.go
+  s_cbd3e07b23735a::t_79537d192c606d 17,86,129-131,141,143,204,242,245,249,293-296
+cli/cmd/region.go
+  s_cbd3e07b23735a::t_79537d192c606d 49,87,119-122,124,176-178,184-185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4862daf78de96fb1e54a3bdb7afb61c983dfaa5f",
+  "prompts": {},
+  "sessions": {
+    "s_cbd3e07b23735a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3878ade5ffeyReRP8jveSDXA7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
