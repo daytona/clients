@@ -557,9 +557,10 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   with a server name, so SSH on port 443 closes. Enabling transparent TCP
   ends open connections. Omit `blockAll` (it defaults to `true` in this mode)
   or set it to `true`, and omit `allowDomains`, `allowCidrs` and
-  `passthroughDomains`. Use an existing reservation on a supported Mac, not
-  `'new'` or auto-reserve, and no volumes. These limits also apply to copies
-  of disks that received stand-in addresses, even after opting out.
+  `passthroughDomains`. Use an existing reservation where
+  `reservation.software?.features.includes('outbound_proxy_transparent_tcp')`
+  is true. You cannot use `'new'`, auto-reserve or volumes. These limits also
+  apply to copies of disks that received stand-in addresses, even after opting out.
   An update replaces the whole policy. Sending only a web proxy drops
   `blockAll` and any allow lists. Omitting `transparentTcp` turns it off
   even if you keep the web proxy. **Keep `blockAll: true` when opting
