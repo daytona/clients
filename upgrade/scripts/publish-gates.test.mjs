@@ -17,7 +17,7 @@ const goTargetOff = {
   PUBLISH_GO: 'false', GO_VERSION: '', GO_TAG: '', GO_MODULE: '', GO_BUILD: 'skipped', GO_PUBLISH: '',
 };
 
-const workflow = readFileSync(new URL('../../.github/workflows/sdk_publish.yaml', import.meta.url), 'utf8');
+const workflow = readFileSync(new URL('../../.github/workflows/release-2x.yaml', import.meta.url), 'utf8');
 const testUpgrade = readFileSync(new URL('../../scripts/test-upgrade.sh', import.meta.url), 'utf8');
 
 function fixture(context) {

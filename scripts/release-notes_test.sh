@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Tests for release-notes.sh: a scratch repository with tagged releases and
+# changelog fragments in, the release notes out.
+#
+# Usage: bash scripts/release-notes_test.sh
+
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+cd "$work"
+git init -q
+git config user.email t@example.com
+git config user.name t
+mkdir changelog.d
+echo 'Fragment rules.' >changelog.d/README.md
+add() { printf '%s\n' "$2" >"changelog.d/$1"; git add -A; git commit -qm "$1"; }
+
+add 1.fixed.md '**Before any release** — first.'
+notes() { bash "$root/scripts/release-notes.sh" "$1" "$root/scripts/changelog/assemble.py"; }
+
+# Given no 2.x tag yet: every fragment, no compare link.
+out=$(notes 2.0.0)
+grep -qx '## Changes' <<<"$out" || fail "no previous release: heading: $out"
+grep -qF '**Before any release** — first. (#1)' <<<"$out" || fail "no previous release: fragment: $out"
+! grep -q 'Full diff' <<<"$out" || fail "no previous release: compare link: $out"
+
+git tag v2.1.0
+git tag v0.300.0
+add 20.added.md '**Alpha feature** — a.'
+git tag v2.2.0-alpha.1
+add 21-slug.fixed.md '**Later fix** — b.'
+add README.md 'Fragment rules, edited.'
+
+# A stable release lists everything since the previous stable one.
+out=$(notes 2.2.0)
+grep -qx '## Changes since v2.1.0' <<<"$out" || fail "stable: heading: $out"
+grep -qF '**Alpha feature** — a. (#20)' <<<"$out" || fail "stable: alpha fragment: $out"
+grep -qF '**Later fix** — b. (#21)' <<<"$out" || fail "stable: fix fragment: $out"
+! grep -q 'Before any release\|Fragment rules' <<<"$out" || fail "stable: old fragment or README: $out"
+grep -qx 'Full diff: https://github.com/daytona/clients/compare/v2.1.0...v2.2.0' <<<"$out" || fail "stable: compare link: $out"
+
+# A pre-release lists what changed since the previous release of any channel.
+out=$(notes 2.2.0-alpha.2)
+grep -qx '## Changes since v2.2.0-alpha.1' <<<"$out" || fail "alpha: heading: $out"
+grep -qF '**Later fix**' <<<"$out" || fail "alpha: fix fragment: $out"
+! grep -q 'Alpha feature' <<<"$out" || fail "alpha: earlier fragment: $out"
+
+# A resumed run (the version's tag already on HEAD) gives the same notes.
+git tag v2.2.0
+out=$(notes 2.2.0)
+grep -qx '## Changes since v2.1.0' <<<"$out" || fail "resume: heading: $out"
+
+# No new fragment since the previous release.
+out=$(notes 2.2.1)
+grep -qx '## Changes since v2.2.0' <<<"$out" || fail "empty: heading: $out"
+grep -qx 'No changelog entries.' <<<"$out" || fail "empty: body: $out"
+
+echo "ok: release-notes.sh"

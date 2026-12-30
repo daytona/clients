@@ -8,7 +8,9 @@ and the SDKs follow [Semantic Versioning](https://semver.org/) — see
 [VERSIONING.md](docs/VERSIONING.md). Both SDKs share a version line and are released
 together.
 
-There is no `Unreleased` section in this file. Unreleased changes live as one
-fragment per user-visible change under [`changelog.d/`](changelog.d/) and are folded in here when
-a version is cut (see [RELEASING.md](docs/RELEASING.md) and
+This file ends with the releases before the 2.x line moved to `main`. Since
+then, each release's changes are in its
+[GitHub Release](https://github.com/daytona/clients/releases) notes, rendered
+from the fragments under [`changelog.d/`](changelog.d/) added since the
+previous release (see [RELEASING.md](docs/RELEASING.md) and
 [`changelog.d/README.md`](changelog.d/README.md)).

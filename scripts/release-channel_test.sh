@@ -2,7 +2,7 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-# Table test for release-channel.sh: what sdk_publish.yaml derives from a
+# Table test for release-channel.sh: what release-2x.yaml derives from a
 # release version's channel. Run: bash scripts/release-channel_test.sh
 set -euo pipefail
 cd "$(dirname "$0")"

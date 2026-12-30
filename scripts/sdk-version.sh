@@ -4,7 +4,7 @@
 
 # Derive the SDK, CLI and sandbox-tools module versions from a release version.
 #
-# sdk_publish.yaml publishes one `vX.Y.Z[-pre.N]` version to every target and
+# release-2x.yaml publishes one `vX.Y.Z[-pre.N]` version to every target and
 # this script is the one place that turns it into the strings each registry
 # wants, so the workflow, the docs and the table test agree.
 #

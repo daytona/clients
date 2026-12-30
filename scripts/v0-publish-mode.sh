@@ -17,7 +17,7 @@
 #   - the namespace code in only one of the two SDKs    -> error
 #
 # The publish gate runs main's copy of this script against source_ref's tree
-# (sdk_publish.yaml); sdk-python/tests/test_root_client.py covers each case.
+# (release-2x.yaml); sdk-python/tests/test_root_client.py covers each case.
 set -euo pipefail
 
 # --check-override: refuse a DAYTONA_V0_TAG (the `v0_tag` input) whenever the

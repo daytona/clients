@@ -16,7 +16,7 @@ on:
       - '!scripts/ax-evals/**'
       - 'scripts/v0-sdk-version'
       - '.github/workflows/sdk-ci.yaml'
-      - '.github/workflows/sdk_publish.yaml'
+      - '.github/workflows/release-2x.yaml'
       - 'upgrade/mapping/**'
   pull_request:
     paths:
@@ -28,7 +28,7 @@ on:
       - '!scripts/ax-evals/**'
       - 'scripts/v0-sdk-version'
       - '.github/workflows/sdk-ci.yaml'
-      - '.github/workflows/sdk_publish.yaml'
+      - '.github/workflows/release-2x.yaml'
       - 'upgrade/mapping/**'
 
 # Every job only reads the repository (least-privilege GITHUB_TOKEN).
@@ -61,7 +61,7 @@ jobs:
       - run: bash scripts/resolve-v0-tag.sh --verify
 
   # Bundle from the publish gate's snapshot, not a git checkout: the same tar
-  # shape as sdk_publish.yaml "Snapshot SDK sources", unpacked into a clean
+  # shape as release-2x.yaml "Snapshot SDK sources", unpacked into a clean
   # directory, bundled as the build jobs do (DAYTONA_V0_SRC_VERIFIED=1). Keep
   # the tar command in step with that workflow.
   v0-bundle-from-snapshot:
@@ -161,7 +161,7 @@ jobs:
           set -euo pipefail
           bash ../scripts/bundle-v0.sh --lang python
           python -m pip install --upgrade build
-          # Wheel and sdist, checked exactly as sdk_publish.yaml checks them.
+          # Wheel and sdist, checked exactly as release-2x.yaml checks them.
           python -m build --outdir "$RUNNER_TEMP/wheel"
           python ../scripts/check_dist_artifacts.py python "$RUNNER_TEMP/wheel" --v0
       - name: Install on python:3.10 with its default pip (plain and [v0-sdk])

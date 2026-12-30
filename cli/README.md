@@ -64,8 +64,11 @@ that built and published it. Check a downloaded asset with the
 
 ```sh
 gh attestation verify daytona-linux-amd64 --repo daytona/clients \
-  --signer-workflow daytona/clients/.github/workflows/sdk_publish.yaml
+  --signer-workflow daytona/clients/.github/workflows/release-2x.yaml
 ```
+
+Releases up to 2.23.0 were published by `sdk_publish.yaml`; name that file
+for them.
 
 The command exits 0 only when the file's SHA-256 digest is attested by that
 workflow in this repository. Releases published before attestations were

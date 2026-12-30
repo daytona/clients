@@ -3,11 +3,12 @@
 Unreleased SDK changes live here, **one file per user-visible change** (one
 changelog bullet each; a PR with several changes adds several files), instead
 of an `## [Unreleased]` section in [`../CHANGELOG.md`](../CHANGELOG.md) — so
-concurrent PRs never conflict on the changelog. At release time the
-prepare-release workflow runs
-`python3 scripts/changelog/assemble.py assemble --dir changelog.d --changelog CHANGELOG.md --version X.Y.Z --pr-links`,
-which folds every fragment into `CHANGELOG.md` under the new version heading
-and deletes the fragments. The rules:
+concurrent PRs never conflict on the changelog. Fragments stay here after a
+release: a 2.x release's notes are the fragments added since the previous
+release (for a stable version, since the previous stable one), rendered by
+`scripts/release-notes.sh` in the publish gate and used as the body of the
+CLI's GitHub Release. Do not delete or rename a released fragment: it would
+show up again, or be lost, in the next release's notes. The rules:
 
 - **Name:** `<id>.<type>.md`, where `<type>` is one of `breaking`, `added`,
   `changed`, `deprecated`, `removed`, `fixed`, `security`, and `<id>` is the PR

@@ -8,7 +8,7 @@
 # A tag is never moved: when both already exist on one digest the run is a
 # no-op; any other existing state fails.
 #
-# sdk_publish.yaml calls this after a CLI release that carries the MCP module;
+# release-2x.yaml calls this after a CLI release that carries the MCP module;
 # that run's own approval covers the image. Dispatch it by hand to publish the
 # image of an existing release (one approval):
 #   gh workflow run mcp_image.yaml -f version=v2.10.0
@@ -50,12 +50,12 @@ jobs:
   # Every run asks for the one approval here, on `release-approval` (required
   # reviewers, holds nothing), before `image` uses `release` (the credentials,
   # no reviewers). The only exception is a call from this repository's
-  # sdk_publish.yaml, which calls this only after its own approval: in a
+  # release-2x.yaml, which calls this only after its own approval: in a
   # reusable workflow `github.workflow_ref` names the CALLING workflow, so no
   # other caller and no dispatch can skip this job.
   approve:
     name: Approve ghcr.io/daytona/mcp:${{ inputs.version }}
-    if: ${{ !startsWith(github.workflow_ref, format('{0}/.github/workflows/sdk_publish.yaml@', github.repository)) }}
+    if: ${{ !startsWith(github.workflow_ref, format('{0}/.github/workflows/release-2x.yaml@', github.repository)) }}
     runs-on: ubuntu-latest
     environment: release-approval
     permissions: {}
@@ -70,7 +70,7 @@ jobs:
     needs: approve
     if: >-
       !cancelled() && (needs.approve.result == 'success'
-      || (needs.approve.result == 'skipped' && startsWith(github.workflow_ref, format('{0}/.github/workflows/sdk_publish.yaml@', github.repository))))
+      || (needs.approve.result == 'skipped' && startsWith(github.workflow_ref, format('{0}/.github/workflows/release-2x.yaml@', github.repository))))
     runs-on: ubuntu-latest
     # Runs only behind an approval, as every release target does: a branch
     # name alone proves nothing about who wrote the branch.
@@ -82,7 +82,7 @@ jobs:
       attestations: write # store it on this repository
     steps:
       # The Dockerfile comes from the dispatch ref and tags are never moved,
-      # so only a protected ref may publish (as sdk_publish.yaml requires).
+      # so only a protected ref may publish (as release-2x.yaml requires).
       - name: Require main or release/v0
         run: |
           set -euo pipefail
@@ -106,7 +106,7 @@ jobs:
           sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${VERSION}" --jq .sha)
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::could not resolve ${VERSION} to a commit"; exit 1; }
           # Only a release that carries the MCP module serves MCP; its module
-          # tag sits on the same commit (sdk_publish.yaml).
+          # tag sits on the same commit (release-2x.yaml).
           mcp_sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/mcp/${VERSION}" --jq .sha 2>/dev/null) \
             || { echo "::error::${VERSION} has no mcp/${VERSION} tag: that release does not carry the MCP module"; exit 1; }
           [ "$mcp_sha" = "$sha" ] \

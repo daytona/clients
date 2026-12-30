@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// The release-channel half of sdk_publish.yaml: the gate's derivation, the tap
+// The release-channel half of release-2x.yaml: the gate's derivation, the tap
 // check, the CLI release and the Homebrew update, each run from the workflow
 // text against fake gh / curl binaries (no network, nothing published).
 
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const workflow = readFileSync(join(repoRoot, '.github/workflows/sdk_publish.yaml'), 'utf8');
+const workflow = readFileSync(join(repoRoot, '.github/workflows/release-2x.yaml'), 'utf8');
 
 // The run script of the step whose `name:` line is exactly `name`.
 function step(name) {
@@ -275,10 +275,12 @@ function cliFixture(context) {
 }
 
 const cliRelease = step('Create (or confirm) the daytona CLI ${{ needs.gate.outputs.cli }} release');
+// The gate's release notes (scripts/release-notes.sh), the body after the install line.
+const RELEASE_NOTES = '## Changes since v2.0.0\n\n### Fixed\n\n- **A fix** (#1)';
 const channelEnv = {
-  alpha: { CHANNEL: 'alpha', PRERELEASE: 'true', FORMULA: 'daytona-alpha' },
-  rc: { CHANNEL: 'rc', PRERELEASE: 'true', FORMULA: 'daytona-rc' },
-  stable: { CHANNEL: 'stable', PRERELEASE: 'false', FORMULA: 'daytona' },
+  alpha: { CHANNEL: 'alpha', PRERELEASE: 'true', FORMULA: 'daytona-alpha', RELEASE_NOTES },
+  rc: { CHANNEL: 'rc', PRERELEASE: 'true', FORMULA: 'daytona-rc', RELEASE_NOTES },
+  stable: { CHANNEL: 'stable', PRERELEASE: 'false', FORMULA: 'daytona', RELEASE_NOTES },
 };
 
 for (const [title, version, channel, stable, flags, notFlags] of [
@@ -300,6 +302,8 @@ for (const [title, version, channel, stable, flags, notFlags] of [
     for (const flag of flags) assert.ok(create.split(' ').includes(flag), `${flag} missing: ${create}`);
     for (const flag of notFlags) assert.ok(!create.split(' ').includes(flag), `${flag} present: ${create}`);
     assert.ok(create.includes(`brew install daytonaio/cli/${channelEnv[channel].FORMULA}\``), create);
+    // The changelog notes follow the install line, after a blank line.
+    assert.ok(readFileSync(join(root, 'gh.log'), 'utf8').includes(`\n\n${RELEASE_NOTES} `), 'release notes missing');
   });
 }
 
@@ -444,7 +448,7 @@ for (const [stable, latest] of [[['v0.231.0'], true], [['v2.1.0', 'v0.240.0'], f
 test('CLI release: an unknown channel fails before anything is published', (context) => {
   const root = cliFixture(context);
   releaseGh(root);
-  const result = run(root, cliRelease, { CLI_VERSION: '2.0.0', SOURCE_SHA: 'abc', GH_LOG: join(root, 'gh.log'), CHANNEL: 'beta', PRERELEASE: 'true', FORMULA: 'daytona-beta' });
+  const result = run(root, cliRelease, { CLI_VERSION: '2.0.0', SOURCE_SHA: 'abc', GH_LOG: join(root, 'gh.log'), CHANNEL: 'beta', PRERELEASE: 'true', FORMULA: 'daytona-beta', RELEASE_NOTES });
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.ok(!existsSync(join(root, 'gh.log')));
 });
@@ -458,7 +462,7 @@ test('CLI release: an unknown channel fails before anything is published', (cont
 // one repeats). watchExit: the tap run's result. runsReadable: whether the
 // token can list the tap's runs.
 // v0Running / v0ReleaseRunning: the counts of in-progress release/v0
-// sdk_publish.yaml / release.yaml runs successive checks see.
+// release-2x.yaml / release.yaml runs successive checks see.
 // urlRepo: the repository the formula's url lines download from;
 // beforeUrlRepo: the one they name before the tap run.
 function homebrewGh(root, { v0Running = ['0'], v0ReleaseRunning = ['0'], before = '0.231.0', formulaVersion, watchExit = 0, runsReadable = true, clockStep = 100, urlRepo = 'daytona/clients', beforeUrlRepo = urlRepo }) {
@@ -943,16 +947,16 @@ test('release environment: every job holding the credentials runs behind the one
   // Given: every workflow file of this line.
   const dir = join(repoRoot, '.github/workflows');
   const files = readdirSync(dir).filter((file) => /\.ya?ml$/.test(file));
-  const caller = "startsWith(github.workflow_ref, format('{0}/.github/workflows/sdk_publish.yaml@', github.repository))";
+  const caller = "startsWith(github.workflow_ref, format('{0}/.github/workflows/release-2x.yaml@', github.repository))";
   // The only jobs that may use `release` (or call a workflow that does), with
   // exactly these conditions: each runs only after a successful `approve` of its run.
   const expected = {
-    'sdk_publish.yaml/publish': {
+    'release-2x.yaml/publish': {
       needs: ['gate', 'approve', 'registry-check', 'build-python', 'build-npm', 'build-cli', 'build-upgrade', 'build-go', 'build-mcp'],
       if: "!cancelled() && needs.gate.result == 'success' && needs.approve.result == 'success' && needs.registry-check.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')",
     },
     // The MCP image follows the approved publish: only a published CLI release triggers it.
-    'sdk_publish.yaml/mcp-image': {
+    'release-2x.yaml/mcp-image': {
       needs: ['gate', 'publish'],
       if: "!cancelled() && needs.gate.outputs.mcp != '' && needs.publish.outputs.cli == 'success'",
     },
@@ -960,13 +964,11 @@ test('release environment: every job holding the credentials runs behind the one
       needs: ['approve'],
       if: `!cancelled() && (needs.approve.result == 'success' || (needs.approve.result == 'skipped' && ${caller}))`,
     },
-    'prepare-release.yaml/prepare': { needs: ['approve'], if: "github.repository == 'daytona/clients'" },
   };
   const approvals = {
-    'sdk_publish.yaml': { needs: ['gate'], if: undefined },
-    // Skipped only when this repository's sdk_publish.yaml is the calling workflow.
+    'release-2x.yaml': { needs: ['gate'], if: undefined },
+    // Skipped only when this repository's release-2x.yaml is the calling workflow.
     'mcp_image.yaml': { needs: [], if: `\${{ !${caller} }}` },
-    'prepare-release.yaml': { needs: ['plan'], if: "github.repository == 'daytona/clients'" },
   };
   const found = {};
   for (const file of files) {
@@ -1085,41 +1087,3 @@ test('summary: a rejected approval leaves every built target unpublished and fai
     assert.ok(row.includes('not published — approval failure'), row);
   }
 });
-
-// ── prepare-release: only the versions the publish workflow takes ──────────
-
-const prepareStep = (() => {
-  const prepare = readFileSync(join(repoRoot, '.github/workflows/prepare-release.yaml'), 'utf8');
-  const lines = prepare.split('      - name: Validate the version for this line\n')[1].split('        run: |\n')[1].split('\n');
-  const end = lines.findIndex((line) => line.trim() !== '' && !line.startsWith(' '.repeat(10)));
-  return lines.slice(0, end === -1 ? undefined : end).map((line) => line.slice(10)).join('\n');
-})();
-
-for (const [version, tags, status, message] of [
-  ['v2.0.0-rc.1', [], 1, /2\.0\.0-rc\.1 is taken/],
-  ['v2.0.0-rc.2', [], 0],
-  ['v2.0.0-beta.1', [], 1],
-  ['v2.0.0', ['v2.0.0-alpha.8'], 0],
-  ['v2.0.5', ['v2.1.0', 'v2.0.0'], 1, /not above the highest stable 2\.x release v2\.1\.0/],
-  ['v2.1.1', ['v2.1.0', 'v0.300.0'], 0],
-]) {
-  test(`prepare-release: ${version} with tags ${tags.join(', ') || 'none'}`, (context) => {
-    // Given: a checkout with the release helpers and the tags so far.
-    const root = fixture(context);
-    const git = (...args) => assert.equal(spawnSync('git', ['-C', root, ...args]).status, 0);
-    git('init', '-q');
-    git('-c', 'user.email=a@b', '-c', 'user.name=x', 'commit', '-q', '--allow-empty', '-m', 'x');
-    for (const tag of tags) git('tag', tag);
-    mkdirSync(join(root, 'scripts'));
-    for (const script of ['sdk-version.sh', 'release-channel.sh']) {
-      writeFileSync(join(root, 'scripts', script), readFileSync(join(repoRoot, 'scripts', script)));
-      chmodSync(join(root, 'scripts', script), 0o755);
-    }
-    writeFileSync(join(root, 'output'), '');
-    // When
-    const result = run(root, prepareStep, { VERSION_INPUT: version, GITHUB_REF: 'refs/heads/main', GITHUB_OUTPUT: join(root, 'output') });
-    // Then: prepare-release takes what the publish gate takes.
-    assert.equal(result.status, status, result.stdout + result.stderr);
-    if (message) assert.match(result.stdout, message);
-  });
-}
