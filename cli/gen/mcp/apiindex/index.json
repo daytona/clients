@@ -4334,6 +4334,7 @@
       "method": "GET",
       "path": "/reservations",
       "summary": "List reservations",
+      "description": "Returns the organization's open reservations and those that ended in the last 30 days, newest first. Both filters apply before pagination. To keep the same selection, repeat the filters on each page.",
       "tags": [
         "reservations"
       ],
@@ -4362,6 +4363,38 @@
             "type": "integer",
             "format": "int64",
             "default": 100
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "query",
+          "description": "Return only reservations that belong to this project, including those moved to it.",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "description": "Comma-separated reservation statuses. Return reservations matching any of them.",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "pending_charge",
+                "pending_mac",
+                "active",
+                "ending",
+                "released",
+                "failed"
+              ],
+              "open_enum": true
+            },
+            "min_items": 1
           }
         }
       ],

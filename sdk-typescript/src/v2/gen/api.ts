@@ -2265,7 +2265,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List reservations */
+        /**
+         * List reservations
+         * @description Returns the organization's open reservations and those that ended in the last 30 days, newest first. Both filters apply before pagination. To keep the same selection, repeat the filters on each page.
+         */
         get: operations["list_reservations"];
         put?: never;
         /** Create a reservation */
@@ -2310,6 +2313,26 @@ export interface paths {
          * @description Ends up to 100 active Mac reservations of one region now instead of at the end of their paid time. The unused time is not refunded, and a reservation can be ended only once you have had its Mac for 24 hours, the shortest rental that Apple's license allows. No sandbox is stopped: a reservation whose Mac still holds one, or the only copy of its disk, is refused, and the others end.
          */
         post: operations["stop_reservations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reservations/purchase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a Mac reservation purchase
+         * @description Check a purchase from the original project without retrying any charges. Use the original region's API or send X-Daytona-Region. A request still in flight may not be visible yet, so keep the same key if you retry.
+         */
+        get: operations["get_reservation_purchase"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6758,6 +6781,32 @@ export interface components {
              *     ]
              */
             term_prices?: components["schemas"]["MacTermPrice"][] | null;
+        };
+        MacPurchaseOutcome: {
+            /** @description Why the reservation ended, or null while it is live. */
+            end_reason: null | components["schemas"]["MacReservationEndReason"];
+            /**
+             * Format: uuid
+             * @description Reservation ID.
+             */
+            id: string;
+            /** @description Current reservation status. */
+            status: components["schemas"]["MacReservationStatus"];
+        };
+        /** @description The original purchase and the current outcome of each reservation it created. */
+        MacPurchaseReceipt: {
+            /**
+             * Format: int32
+             * @description Number of Macs requested.
+             */
+            requested: number;
+            /** @description Current outcomes, ordered by reservation ID. */
+            reservations: components["schemas"]["MacPurchaseOutcome"][];
+            /**
+             * Format: int32
+             * @description Number of reservation records created, including failed and ended reservations.
+             */
+            reserved: number;
         };
         /** @description A Mac reservation. */
         MacReservation: {
@@ -21063,6 +21112,10 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque continuation token returned as `next_cursor` by a previous request */
                 cursor?: components["parameters"]["Cursor"];
+                /** @description Comma-separated reservation statuses. Return reservations matching any of them. */
+                status?: components["schemas"]["MacReservationStatus"][];
+                /** @description Return only reservations that belong to this project, including those moved to it. */
+                project_id?: string;
             };
             header?: never;
             path?: never;
@@ -21080,7 +21133,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReservationPage"];
                 };
             };
-            /** @description The limit or cursor is invalid (`BAD_REQUEST`) */
+            /** @description The limit, cursor, status or project ID is invalid (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21343,6 +21396,68 @@ export interface operations {
             };
             /** @description Region not found */
             404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    get_reservation_purchase: {
+        parameters: {
+            query: {
+                /** @description `true` for `POST /reservations/bulk`, `false` for `POST /reservations`. The two routes have separate keys. */
+                bulk: boolean;
+            };
+            header: {
+                /** @description The key sent with the original purchase */
+                "Idempotency-Key": string;
+                /** @description The purchase region when using the shared API URL */
+                "X-Daytona-Region"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The purchase receipt */
+            200: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MacPurchaseReceipt"];
+                };
+            };
+            /** @description The idempotency key or purchase type is missing or invalid (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Reservation purchase not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Payment or a refund for this purchase is not confirmed (`CONFLICT`) */
+            409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;

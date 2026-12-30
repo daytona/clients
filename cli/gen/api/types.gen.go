@@ -5358,6 +5358,30 @@ type MacPrice struct {
 	TermPrices *[]MacTermPrice `json:"term_prices,omitempty"`
 }
 
+// MacPurchaseOutcome defines model for MacPurchaseOutcome.
+type MacPurchaseOutcome struct {
+	// EndReason Why the reservation ended, or null while it is live.
+	EndReason *MacReservationEndReason `json:"end_reason"`
+
+	// Id Reservation ID.
+	Id openapi_types.UUID `json:"id"`
+
+	// Status Current reservation status.
+	Status MacReservationStatus `json:"status"`
+}
+
+// MacPurchaseReceipt The original purchase and the current outcome of each reservation it created.
+type MacPurchaseReceipt struct {
+	// Requested Number of Macs requested.
+	Requested int32 `json:"requested"`
+
+	// Reservations Current outcomes, ordered by reservation ID.
+	Reservations []MacPurchaseOutcome `json:"reservations"`
+
+	// Reserved Number of reservation records created, including failed and ended reservations.
+	Reserved int32 `json:"reserved"`
+}
+
 // MacReservation A Mac reservation.
 type MacReservation struct {
 	// ActivatedAt When the reservation became active.
@@ -10791,6 +10815,12 @@ type ListReservationsParams struct {
 
 	// Cursor Opaque continuation token returned as `next_cursor` by a previous request
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Status Comma-separated reservation statuses. Return reservations matching any of them.
+	Status *[]MacReservationStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// ProjectId Return only reservations that belong to this project, including those moved to it.
+	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // CreateReservationParams defines parameters for CreateReservation.
@@ -10803,6 +10833,18 @@ type CreateReservationParams struct {
 type CreateReservationsBulkParams struct {
 	// IdempotencyKey Unique per organization. A replay checks the original region, model, Mac count, minimum count, and number of periods or term. It does not apply changes to auto-renew settings.
 	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
+// GetReservationPurchaseParams defines parameters for GetReservationPurchase.
+type GetReservationPurchaseParams struct {
+	// Bulk `true` for `POST /reservations/bulk`, `false` for `POST /reservations`. The two routes have separate keys.
+	Bulk bool `form:"bulk" json:"bulk"`
+
+	// IdempotencyKey The key sent with the original purchase
+	IdempotencyKey string `json:"Idempotency-Key"`
+
+	// XDaytonaRegion The purchase region when using the shared API URL
+	XDaytonaRegion *string `json:"X-Daytona-Region,omitempty"`
 }
 
 // CreateReservationRenewalJSONBody defines parameters for CreateReservationRenewal.
