@@ -84,6 +84,7 @@ grep -qx 'Full diff: https://github.com/daytona/clients/compare/v2.2.0...v2.2.1'
 # instead of listing every fragment.
 mkdir -p "$work/bin"
 real_git=$(command -v git)
+# shellcheck disable=SC2016 # the shim's $1 and $@ are expanded when it runs
 printf '#!/usr/bin/env bash\n[ "$1" = describe ] && exit 128\nexec %q "$@"\n' "$real_git" >"$work/bin/git"
 chmod +x "$work/bin/git"
 if PATH="$work/bin:$PATH" notes 2.2.1 >/dev/null 2>&1; then fail "describe failure: no error"; fi

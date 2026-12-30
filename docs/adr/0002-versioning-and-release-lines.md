@@ -68,9 +68,10 @@ release exists, under the npm line tag `v0-latest`.
 | 0.x | `release/v0` | that branch's `prepare-release.yaml`, `release.yaml`, `sdk_publish.yaml` |
 
 PyPI and npm Trusted Publishing bind a package to a repository, a workflow
-file name and an environment. Both lines publish the same packages, so each
-package has one trusted publisher per line: `release-2x.yaml` for 2.x and
-`sdk_publish.yaml` for 0.x, both on environment `release`. The 0.x files also
+file name and an environment. The packages both lines publish, `daytona`
+(PyPI) and `@daytona/sdk` (npm), have one trusted publisher per line:
+`release-2x.yaml` for 2.x and `sdk_publish.yaml` for 0.x, both on environment
+`release`. The 0.x files also
 exist on `main` as stubs that only refuse, because GitHub dispatches a
 workflow only when its file is on the default branch; the dispatch ref's copy
 is what runs. Until 2026-12-30 both lines used the same file names and one

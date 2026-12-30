@@ -249,8 +249,9 @@ gate renders the fragments added since the previous release (for a stable
 version, since the previous stable one; `scripts/release-notes.sh`), shows
 them under the publish plan, and the CLI's GitHub Release carries them as
 its notes (a run with `publish_cli=false` creates no GitHub Release, so its
-notes are only in the run summary). `CHANGELOG.md` has no release sections; the changes of releases
-up to 2.23.0 are the fragments in `changelog.d/`.
+notes are only in the run summary). `CHANGELOG.md` has no release sections; for a release up to 2.23.0, run
+this checkout's `scripts/release-notes.sh X.Y.Z` inside a worktree of tag
+`vX.Y.Z` to print its notes.
 
 **Publish** from the commit to release:
 

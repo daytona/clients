@@ -30,7 +30,8 @@ repo=${GITHUB_REPOSITORY:-daytona/clients}
 max=${MAX_NOTES_BYTES:-100000}
 
 exclude=(--exclude "v${version}")
-candidates=$(git tag --merged HEAD --list 'v2.*' | grep -vxF "v${version}" || true)
+tags=$(git tag --merged HEAD --list 'v2.*')
+candidates=$(grep -vxF "v${version}" <<<"$tags" || true)
 case "$version" in
   *-*) ;;
   *)

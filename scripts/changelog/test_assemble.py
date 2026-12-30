@@ -39,11 +39,6 @@ class TempDirCase(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def changelog(self, text: str) -> Path:
-        path = self.root / "CHANGELOG.md"
-        path.write_text(text, encoding="utf-8")
-        return path
-
 
 class NameValidation(TempDirCase):
     def test_good_ids_and_types(self) -> None:
