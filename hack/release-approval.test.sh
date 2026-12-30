@@ -21,10 +21,19 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 found=''
 for path in "$root"/.github/workflows/*.y*ml; do
   file=$(basename "$path")
-  # Explicit keys (`? key`), merge keys and anchors/aliases can give a job an
-  # environment this line-based reader does not see: refuse them.
-  opaque=$(grep -nE '^[[:space:]]*(- +)?[?]([[:space:]]|$)|^[[:space:]]*(- +)?<<[[:space:]]*:|[:,[{-][[:space:]]+[&*][A-Za-z0-9_-]+' "$path" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
-  [ -z "$opaque" ] || fail "$file: no explicit keys, merge keys, anchors or aliases: $opaque"
+  # Explicit keys (`? key`), merge keys, anchors/aliases and escaped quoted keys
+  # can give a job an environment this line-based reader does not see: refuse them.
+  opaque=$(grep -nE '^[[:space:]]*(- +)?[?]([[:space:]]|$)|^[[:space:]]*(- +)?<<[[:space:]]*:|[:,[{-][[:space:]]+[&*][A-Za-z0-9_-]+|^[[:space:]]*(- +)?"[^"]*[\\][^"]*"[[:space:]]*:([[:space:]]|$)' "$path" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
+  [ -z "$opaque" ] || fail "$file: no explicit keys, merge keys, anchors, aliases or escaped keys: $opaque"
+  # Flow-style jobs or keys hide an environment from the reader below: every
+  # line naming an environment must be a plain job-level one, `jobs:` must be a
+  # block, and every job must open with a plain `  id:` line.
+  loose=$(grep -nE 'environment' "$path" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -vE '^[0-9]+:    environment: (release|release-approval)$' || true)
+  [ -z "$loose" ] || fail "$file: environment only as a plain job-level release or release-approval line: $loose"
+  flow=$(grep -nE '^jobs:' "$path" | grep -vE '^[0-9]+:jobs:[[:space:]]*$' || true)
+  [ -z "$flow" ] || fail "$file: jobs must be a block mapping: $flow"
+  headers=$(awk '/^jobs:/ { j = 1; next } j && /^[^ ]/ { j = 0 } j && /^  [^ #]/ && $0 !~ /^  [A-Za-z_][A-Za-z0-9_-]*:[[:space:]]*$/ { print FNR ": " $0 }' "$path")
+  [ -z "$headers" ] || fail "$file: each job must open with a plain id line: $headers"
   # job<TAB>environment<TAB>needs<TAB>if (folded if lines joined), plus one
   # BAD line per environment key that is not a plain job-level name.
   rows=$(awk '
