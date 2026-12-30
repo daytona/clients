@@ -142,7 +142,8 @@ run-name: Release 2.x ${{ inputs.version }}
 #        publish` by default, and expires unless it publishes within 2 days)
 #        (requires npm CLI >= 11.5.1 in the job, installed below)
 # Tool  the same two registrations for PyPI project `daytona-upgrade` and npm
-#        package `@daytona/upgrade` (workflow release-2x.yaml, environment release)
+#        package `@daytona/upgrade` (workflow release-2x.yaml, environment release;
+#        on npm also allowed action `npm publish`, used within 2 days)
 # Go    no registry account or secret: requires PR #688's vanity-site deployment
 #        (scripts/go-vanity-site.sh and .github/workflows/go-vanity-pages.yaml).
 #        go.daytona.com/sdk must map to this repository's sdk-go/ directory;

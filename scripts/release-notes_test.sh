@@ -30,6 +30,8 @@ git add -A; git commit -qm readme
 # Given only the README: no entries.
 out=$(notes 2.0.0)
 grep -qx 'No changelog entries.' <<<"$out" || fail "no fragments: $out"
+out=$(MAX_NOTES_BYTES=5 notes 2.0.0)
+grep -qx 'No changelog entries.' <<<"$out" || fail "no fragments, small cap: $out"
 
 add 1.fixed.md '**Before any release** — first.'
 

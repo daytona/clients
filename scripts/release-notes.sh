@@ -63,7 +63,7 @@ if [ -z "$added" ]; then
 else
   body=$(python3 "$assemble" render --dir "$work" --pr-links)
 fi
-if [ "$(printf '%s' "$body" | wc -c)" -gt "$max" ]; then
+if [ -n "$added" ] && [ "$(printf '%s' "$body" | wc -c)" -gt "$max" ]; then
   count=$(grep -c . <<<"$added")
   body="The ${count} changelog entries of this release are too long for these notes: read the fragments added to [\`changelog.d/\`](https://github.com/${repo}/tree/v${version}/changelog.d)${prev:+ since ${prev}}."
 fi

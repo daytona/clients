@@ -163,7 +163,8 @@ already shipped.
 
 Either way, breaking changes are called out in the changelog, as a
 `<id>.breaking.md` fragment under [`changelog.d/`](../changelog.d/), which the
-release notes list under `### BREAKING`. Since `2.0.0`, a breaking change in a stable
+release notes list under `### BREAKING` (notes too long for a GitHub Release
+point to the fragments instead). Since `2.0.0`, a breaking change in a stable
 release requires a MAJOR bump.
 
 ## SDKs, one version line
@@ -368,6 +369,7 @@ not done by any workflow.
 ## See also
 
 - [GitHub Releases](https://github.com/daytona/clients/releases) — what changed
-  in each version, rendered from the fragments in
-  [`changelog.d/`](../changelog.d/).
+  in each 2.x release that publishes the CLI, rendered from the fragments in
+  [`changelog.d/`](../changelog.d/); 0.x releases follow their own process on
+  `release/v0`.
 - [RELEASING.md](RELEASING.md) — how to publish.
