@@ -1,0 +1,14 @@
+changelog.d/cli-create-windows.added.md
+  h_5fc330b445be98 7-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "28878db762ac6af4a5a328ef4da65f3dc2cf12de",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

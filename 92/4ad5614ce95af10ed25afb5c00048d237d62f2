@@ -1,0 +1,26 @@
+changelog.d/cli-create-windows.added.md
+  h_5fc330b445be98 5-8
+cli/README.md
+  h_5fc330b445be98 747-748,751-753
+cli/cmd/sandbox_create.go
+  h_5fc330b445be98 317,319
+cli/cmd/sandbox_create_windows_class_test.go
+  h_5fc330b445be98 49
+cli/cmd/sandbox_fork.go
+  h_5fc330b445be98 97
+cli/gen/mcp/apiindex/index.json
+  h_5fc330b445be98 2760-3222
+cli/internal/input/request_fields_gen.go
+  h_5fc330b445be98 421
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "924ad5614ce95af10ed25afb5c00048d237d62f2",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

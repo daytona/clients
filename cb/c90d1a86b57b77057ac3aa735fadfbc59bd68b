@@ -1,0 +1,16 @@
+cli/gen/mcp/apiindex/index.json
+  h_5fc330b445be98 2719-3181
+cli/internal/input/request_fields_gen.go
+  h_5fc330b445be98 412
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cbc90d1a86b57b77057ac3aa735fadfbc59bd68b",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
