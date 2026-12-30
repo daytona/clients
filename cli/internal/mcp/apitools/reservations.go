@@ -21,6 +21,10 @@ import (
 	"github.com/google/uuid"
 )
 
+// unroutedReservation is noted on the result, success or error, of a call
+// whose reservation region lookup failed.
+const unroutedReservation = "the reservation's region could not be read, so the request went to the default Mac region"
+
 const purchaseRefusal = "this would buy a Mac reservation billed to the organization; buy one from the dashboard or with `daytona reservation create`, then call again"
 
 func (e executor) checkValues(call apiRequest) error {
@@ -133,16 +137,17 @@ func (e executor) routeReservation(ctx context.Context, call *apiRequest, in exe
 		return nil
 	}
 	region, err := macguard.RegionOf(ctx, id, reservationPages(op, call.client))
-	// The list leaves out reservations that ended more than 30 days ago,
-	// which can still be read and changed. A create needs a live one.
-	if err == nil && region == "" && call.op.ID != "create_macos_sandbox" {
+	// The list leaves out reservations that ended more than 30 days ago, and
+	// a cell that misses the router's list fan-out leaves out all of its own
+	// while the list still answers 200.
+	if err == nil && region == "" {
 		region, err = e.probeReservation(ctx, call.client, reference)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		call.notes = append(call.notes, "the reservation's region could not be read, so the request went to the default Mac region")
+		call.routeNote = unroutedReservation
 		return nil
 	}
 	call.region = region

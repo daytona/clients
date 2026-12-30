@@ -277,9 +277,9 @@ func TestHostedReservationLookupWithoutAMatchSendsNoRegion(t *testing.T) {
 	}
 }
 
-// The list leaves out a reservation that ended more than 30 days ago: reads
-// and changes find it in the Mac Edge that answers, and a create, which needs a
-// live reservation, does not look.
+// The list leaves out a reservation that ended more than 30 days ago, or every
+// reservation of a cell that missed the router's fan-out while the list still
+// answers 200: each call finds it in the Mac Edge that answers.
 func TestHostedReservationLookupProbesUnlistedReservations(t *testing.T) {
 	for _, tc := range []struct {
 		call   reservationCall
@@ -288,11 +288,12 @@ func TestHostedReservationLookupProbesUnlistedReservations(t *testing.T) {
 	}{
 		{reservationCalls[0], []string{"eu-fra-1", "us-ash-1", "us-ash-1"}, "us-ash-1"},
 		{reservationCalls[1], []string{"eu-fra-1", "us-ash-1"}, "us-ash-1"},
-		{reservationCalls[2], nil, ""},
+		{reservationCalls[2], []string{"eu-fra-1", "us-ash-1"}, "us-ash-1"},
 	} {
 		t.Run(tc.call.name, func(t *testing.T) {
 			// Given
-			upstream := regionAPI(t, map[string]runtimeReply{"": {status: 200, body: `{"reservations":[]}`}}, "us-ash-1")
+			upstream := regionAPI(t, map[string]runtimeReply{"": {status: 200, body: `{"reservations":[]}`,
+				headers: http.Header{"X-Daytona-Cells-Failed": {"us-ash"}}}}, "us-ash-1")
 			session := runtimeSession(t, &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true, hosted: true})
 			// When
 			result := runtimeCall(t, session, &mcp.CallToolParams{Name: tc.call.tool, Arguments: tc.call.args(regionReservationBase58)})
@@ -300,12 +301,29 @@ func TestHostedReservationLookupProbesUnlistedReservations(t *testing.T) {
 			require.False(t, result.IsError)
 			requests := upstream.requests()
 			require.Equal(t, tc.reads, readRegions(requests))
-			if tc.region == "" {
-				require.Zero(t, regionReads(requests))
-			} else {
-				require.Equal(t, 1, regionReads(requests))
-			}
+			require.Equal(t, 1, regionReads(requests))
 			require.Equal(t, tc.region, reservationTarget(t, requests, tc.call).request.Header.Get("X-Daytona-Region"))
+		})
+	}
+}
+
+// A failed lookup notes it on the call's error too: the default Mac region
+// answers 404 for a reservation it does not hold.
+func TestHostedReservationLookupFailureIsNotedOnAnError(t *testing.T) {
+	for _, call := range reservationCalls {
+		t.Run(call.name, func(t *testing.T) {
+			// Given
+			upstream := newRuntimeAPI(t, func(r *http.Request, _ []byte) runtimeReply {
+				if r.URL.Path == "/reservations" {
+					return runtimeReply{status: 503, body: `{"code":"SERVICE_UNAVAILABLE","message":"try again","source":"DAYTONA_API"}`}
+				}
+				return runtimeReply{status: 404, body: reservationNotFound}
+			})
+			session := runtimeSession(t, &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true, hosted: true})
+			// When
+			result := runtimeCall(t, session, &mcp.CallToolParams{Name: call.tool, Arguments: call.args(regionReservationID)})
+			// Then
+			require.Contains(t, runtimeError(t, result, "NOT_FOUND"), unroutedReservation)
 		})
 	}
 }
