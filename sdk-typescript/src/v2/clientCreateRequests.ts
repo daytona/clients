@@ -14,7 +14,7 @@ import { deprecatedResourcesInput, resourceMib, warnResourcesDeprecated } from '
 import { labelsWithName } from './clientCreateNames.js'
 import { createNetworkPolicyCreateField } from './NetworkPolicy.js'
 import { serializeSandboxSecretsInput } from './SandboxSecrets.js'
-import { desktopBody } from './desktop.js'
+import { desktopBody, macosDesktopBody } from './desktop.js'
 import type { DesktopBody } from './desktop.js'
 
 // `image` is optional: an imageless Linux create boots the platform default.
@@ -163,6 +163,7 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
     auto_renew: options.autoRenew,
     model: options.model,
     ca_certificates: caCertificates(options.caCertificates),
+    desktop: macosDesktopBody(options.desktop),
     lifecycle_policy: lifecyclePolicy,
     wait_seconds: wireWaitSeconds(createWaitSeconds(options.waitSeconds)),
     create_timeout_seconds: createTimeoutSeconds(options.createTimeoutSeconds),

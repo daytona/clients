@@ -17,6 +17,7 @@ from .desktop import (
     DesktopResolutionJSON,
     DesktopSettings,
     DesktopSettingsJSON,
+    MacosDesktopConfig,
 )
 from .build_logs import (
     BuildLogChunkEvent,
@@ -433,6 +434,7 @@ __all__ = [
     "DesktopResolutionJSON",
     "DesktopSettings",
     "DesktopSettingsJSON",
+    "MacosDesktopConfig",
     "AsyncSandboxMcpService",
     "SandboxMcpService",
     "McpEndpoint",

@@ -21,8 +21,8 @@ const (
 	DesktopEnvironmentUnknown DesktopEnvironment = "unknown"
 )
 
-// DesktopResolution is a desktop size in pixels. Supported sizes are
-// 1024x768, 1280x720 and 1920x1080.
+// DesktopResolution is a desktop size in pixels. Supported sizes depend on
+// the sandbox class (DesktopConfig or MacOSDesktopConfig).
 type DesktopResolution struct {
 	// Width is the width in pixels.
 	Width int
@@ -39,8 +39,8 @@ type DesktopResolution struct {
 // Error.Details.Feature "desktop"). The server returns ErrBadRequest for an
 // unsupported environment or resolution, and for limits below the desktop's
 // floor: Resources.CPUMax / MemoryMaxMiB (or their defaults) of at least
-// 1 core and 2048 MiB for XFCE, 2 cores and 8192 MiB for GNOME. Snapshot, macOS and
-// fork creates take no desktop.
+// 1 core and 2048 MiB for XFCE, 2 cores and 8192 MiB for GNOME. Snapshot and
+// fork creates take no desktop. For macOS use MacOSDesktopConfig.
 //
 // These are create-time settings. Computer use has its own types for the
 // running desktop: ComputerUseResolution and ComputerUseDesktopEnvironment,
@@ -57,6 +57,12 @@ type DesktopConfig struct {
 	// Resolution is the desktop size; nil uses the server's default (1280x720).
 	// Each axis must be within 0..math.MaxInt32, or the create returns
 	// ErrBadRequest before any request.
+	Resolution *DesktopResolution
+}
+
+// MacOSDesktopConfig selects the macOS desktop size at creation.
+type MacOSDesktopConfig struct {
+	// Resolution is 1280x800 (the default when nil), 1600x900 or 1920x1080.
 	Resolution *DesktopResolution
 }
 
@@ -102,19 +108,30 @@ func desktopBody(config *DesktopConfig) (*desktopWire, error) {
 		return nil, badRequest("Desktop.Environment must not be blank")
 	}
 	body := &desktopWire{Environment: string(config.Environment)}
-	if config.Resolution != nil {
-		// The contract's non-negative int32; supported sizes are the server's call.
-		for _, axis := range []struct {
-			name  string
-			value int
-		}{{"Width", config.Resolution.Width}, {"Height", config.Resolution.Height}} {
-			if axis.value < 0 || int64(axis.value) > math.MaxInt32 {
-				return nil, badRequest("Desktop.Resolution." + axis.name + " must be a non-negative 32-bit integer")
-			}
-		}
-		body.Resolution = &desktopResolutionWire{Width: config.Resolution.Width, Height: config.Resolution.Height}
+	if err := body.setResolution(config.Resolution, 0); err != nil {
+		return nil, err
 	}
 	return body, nil
+}
+
+func (body *desktopWire) setResolution(resolution *DesktopResolution, minimum int) error {
+	if resolution == nil {
+		return nil
+	}
+	for _, axis := range []struct {
+		name  string
+		value int
+	}{{"Width", resolution.Width}, {"Height", resolution.Height}} {
+		if axis.value < minimum || int64(axis.value) > math.MaxInt32 {
+			bound := "non-negative"
+			if minimum == 1 {
+				bound = "positive"
+			}
+			return badRequest("Desktop.Resolution." + axis.name + " must be a " + bound + " 32-bit integer")
+		}
+	}
+	body.Resolution = &desktopResolutionWire{Width: resolution.Width, Height: resolution.Height}
+	return nil
 }
 
 func parseDesktopSettings(object jsonObject) (*DesktopSettings, error) {

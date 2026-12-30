@@ -25,7 +25,7 @@ export const CREATE_KEYS = optionKeys<CreateSandboxOptions>()({
 export const SNAPSHOT_CREATE_KEYS = optionKeys<CreateSandboxFromSnapshotOptions>()(BASE_KEYS)
 export const MACOS_CREATE_KEYS = optionKeys<CreateMacosSandboxOptions>()({
   ...BASE_KEYS, volumes: true, env: true, secrets: true, resources: true, persistent: true,
-  reservation: true, autoRenew: true, model: true, caCertificates: true, networkPolicy: true,
+  reservation: true, autoRenew: true, model: true, caCertificates: true, networkPolicy: true, desktop: true,
 })
 export const GPU_CREATE_KEYS = optionKeys<CreateGpuSandboxOptions>()({
   ...BASE_KEYS, gpuType: true, gpuCount: true, volumes: true, env: true, resources: true,

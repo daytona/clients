@@ -110,6 +110,7 @@ func TestCreateMacOS_whenOptionsAreGiven(t *testing.T) {
 		Persistent: &persistent, Reservation: "new", AutoRenew: &renew, Model: "m4pro-12c-24g",
 		CACertificates: []string{"-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"},
 		Resources:      &MacOSResources{CPU: 6, MemoryMiB: 8704, DiskMiB: 82432},
+		Desktop:        &MacOSDesktopConfig{Resolution: &DesktopResolution{Width: 1600, Height: 900}},
 		Env:            map[string]string{}, Secrets: []string{}, Volumes: []VolumeMount{},
 		Ports: []PortMapping{{Port: 5900}}, ClearNetworkPolicy: true,
 		LifecyclePolicy: &LifecyclePolicyOptions{Timeout: time.Hour, OnTimeout: LifecycleActionStop},
@@ -122,6 +123,7 @@ func TestCreateMacOS_whenOptionsAreGiven(t *testing.T) {
 	require.JSONEq(t, `{"name":"mac","image":"base-macos","labels":{"name":"mac"},"region_id":"region-c",
 		"wait_seconds":0,"create_timeout_seconds":0,
 		"persistent":true,"reservation":"new","auto_renew":false,"model":"m4pro-12c-24g",
+		"desktop":{"resolution":{"width":1600,"height":900}},
 		"ca_certificates":["-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"],"cores":6,"memory_mib":8704,"disk_mib":82432,
 		"env":{},"secrets":[],"volumes":[],"ports":[{"port":5900,"proto":"tcp"}],"network_policy":null,
 		"lifecycle_policy":{"timeout_seconds":3600,"on_timeout":"stop"}}`, string(fake.requests()[0].Body))

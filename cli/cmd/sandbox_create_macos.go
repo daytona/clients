@@ -4,9 +4,12 @@
 package cmd
 
 import (
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -19,6 +22,18 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
+
+var macosDesktopSizes = map[string]struct{ width, height int32 }{
+	"1280x800":  {1280, 800},
+	"1600x900":  {1600, 900},
+	"1920x1080": {1920, 1080},
+}
+
+var macosDesktopResolutions = slices.Sorted(maps.Keys(macosDesktopSizes))
+
+func invalidMacosResolution() error {
+	return cerr.Usage("--desktop-resolution (desktop.resolution) must be one of: %s", strings.Join(macosDesktopResolutions, ", "))
+}
 
 func newSandboxCreateMacosCommand() *cobra.Command {
 	return newCreateSurfaceCommand(createSurface{
@@ -66,6 +81,12 @@ func checkMacosCreate(req gen.CreateMacosSandboxRequest) error {
 	for _, m := range minimums {
 		if m.value != nil && *m.value < m.min {
 			return cerr.Usage("%s must be at least %d, got %d", m.flag, m.min, *m.value)
+		}
+	}
+	if req.Desktop != nil && req.Desktop.Resolution != nil {
+		size := req.Desktop.Resolution
+		if _, ok := macosDesktopSizes[fmt.Sprintf("%dx%d", size.Width, size.Height)]; !ok {
+			return invalidMacosResolution()
 		}
 	}
 	if usesTransparentTCP(req.NetworkPolicy) {
@@ -206,6 +227,8 @@ func macosCreateFlags(f *pflag.FlagSet, flags *sandboxCreateFlags) {
 	f.BoolVar(&flags.autoRenew, "auto-renew", false, autoRenewUsage+"; only with --reservation new")
 	f.StringArrayVar(&flags.caCertFiles, caCertificateFlag, nil, "PEM file of a CA certificate the sandbox's processes and egress proxy trust for TLS (repeatable, at most 4; apps that use the macOS system trust store do not trust it)")
 	f.StringVar(&flags.macModel, "model", "", "Mac model to buy, from mac-model list; only with --reservation new (default: the cheapest available model that fits)")
+	f.StringVar(&flags.macResolution, "desktop-resolution", "", "desktop size in pixels: "+strings.Join(macosDesktopResolutions, ", ")+"; requires the reservation feature desktop_resolution (see daytona reservation get ID); omit for 1280x800")
+	flagPlaceholder(f, "desktop-resolution", "WIDTHxHEIGHT")
 	flagPlaceholder(f, "cores", "N")
 	flagPlaceholder(f, "memory", "MIB")
 	flagPlaceholder(f, "disk", "MIB")

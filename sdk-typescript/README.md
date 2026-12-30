@@ -873,8 +873,11 @@ Desktop creates are available only where the deployment enables them;
 elsewhere the create rejects with `FeatureNotEnabledError` (403
 `FEATURE_NOT_ENABLED`). `sandbox.desktop` is the desktop the sandbox was
 created with (for a restored or forked sandbox, the one captured from its
-source), not live state: `sandbox.computerUse.display.info()` reports the live
-display size. It is read from every response that carries it: `get()`,
+source). On macOS `sandbox.desktop` is always `undefined`, even if you set
+`desktop.resolution` at creation. Use `await sandbox.computerUse.display.info()`
+for the live display size.
+
+`sandbox.desktop` is read from every response that carries it: `get()`,
 `refreshData()` and `list()` / `search()` items. It is `undefined` for a
 sandbox without a desktop, and on a `create*()` or `fork()` handle until it is
 read (`refreshData()`), since those responses have no such field. A wait's
@@ -1024,7 +1027,16 @@ they throw `ForbiddenError` (403).
 
 A macOS sandbox runs on a dedicated Mac reserved by your organization. Create
 one with `daytona.v2.createMacos(image, options)` (`POST /sandboxes/macos`).
-`create()` makes Linux sandboxes. `image` is a macOS image name
+`create()` makes Linux sandboxes.
+
+Set `desktop: { resolution: { width: 1920, height: 1080 } }` on `createMacos`
+to choose the desktop size in pixels: 1280×800 (default), 1600×900 or 1920×1080.
+The size applies to screenshots, recordings and mouse coordinates too.
+To request any size, even 1280×800, check that
+`reservation.software?.features.includes('desktop_resolution')` is true.
+Otherwise omit `desktop` to use the default, or choose another reservation.
+
+`image` is a macOS image name
 such as `base-macos`. Set `resources: { cpu, memoryMib, diskMib }`:
 `cpu` is an integer number of physical cores (at
 least 4), `memoryMib` is integer MiB (at least 4096), and `diskMib` is integer

@@ -4,8 +4,8 @@
  */
 
 import type { OtelApiLike } from './http.js'
-import type { DesktopConfig, DesktopSettings } from './desktop.js'
-export type { DesktopConfig, DesktopEnvironment, DesktopSettings, DesktopResolution } from './desktop.js'
+import type { DesktopConfig, DesktopSettings, MacosDesktopConfig } from './desktop.js'
+export type { DesktopConfig, DesktopEnvironment, DesktopSettings, DesktopResolution, MacosDesktopConfig } from './desktop.js'
 import { optionKeys } from './options.js'
 /** Public V2 SDK types. */
 
@@ -836,6 +836,12 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
   readonly secrets?: readonly (string | SandboxSecretAttachment)[]
   /** Physical cores and MiB; omitted axes use the platform defaults. */
   readonly resources?: MacosResources
+  /**
+   * Desktop size in pixels. Persists across stop/start and pause/resume.
+   * An explicit size requires `desktop_resolution` in the reservation's
+   * `software.features`. Omit `desktop` to use 1280x800 on any Mac.
+   */
+  readonly desktop?: MacosDesktopConfig
   /**
    * Keep the sandbox's disk and machine across stop and start, and its memory
    * across pause and resume. A start can run on any Mac of the organization;

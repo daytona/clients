@@ -77,7 +77,7 @@ const (
 	MacReservationFeatureIdentityFetch MacReservationFeature = "identity_fetch"
 	// MacReservationFeatureCACertificates trusts your own certificate authorities in a sandbox.
 	MacReservationFeatureCACertificates MacReservationFeature = "ca_certificates"
-	// MacReservationFeatureDesktopResolution chooses a sandbox's desktop size.
+	// MacReservationFeatureDesktopResolution lets a create select the macOS desktop size.
 	MacReservationFeatureDesktopResolution MacReservationFeature = "desktop_resolution"
 )
 
