@@ -79,6 +79,54 @@ async def test_region_uses_id_suffix_when_create_selector_is_local() -> None:
         assert sandbox.region == "region-c"
 
 
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize(
+    "requested, reported, expected",
+    [
+        # The reported region wins over the requested one and the id's tag.
+        ("earth", "region-m", "region-m"),
+        (None, "region-m", "region-m"),
+        # A response without one (an older server) keeps the requested region,
+        # else the id's tag; an empty or mistyped one is none.
+        ("region-b", "missing", "region-b"),
+        (None, "missing", "region-e"),
+        (None, "", "region-e"),
+        ("region-b", 7, "region-b"),
+    ],
+)
+async def test_create_reports_the_response_region_and_routes_by_id(
+    requested: str | None, reported: object, expected: str
+) -> None:
+    # Given a create response whose id is tagged independently of its region_id.
+    sandbox_id = "57VSdKNrJGxnSAabjcHD4M-region-e"
+    created: dict[str, object] = {
+        "id": sandbox_id,
+        "status": "running",
+        "name": "test",
+        "toolbox_proxy_url": "http://toolbox.invalid",
+        "wait_cap_seconds": 0,
+    }
+    if reported != "missing":
+        created["region_id"] = reported
+    respx.post("http://api.invalid/sandboxes").respond(200, json=created)
+    detail = _sandbox_detail_payload(sandbox_id, "running")
+    detail["region_id"] = "region-m"
+    read = respx.get(f"http://api.invalid/sandboxes/{sandbox_id}").respond(200, json=detail)
+    async with AsyncDaytona(_config_at("http://api.invalid", api_key="key")) as client:
+        # When the sandbox is created and then read again.
+        sandbox = await client.create(region=requested, wait_seconds=0)
+
+        # Then the handle reports the region right after the create.
+        assert sandbox.region == expected
+        assert sandbox.to_json().get("region") == expected
+        # And the next request still routes by the id, with no region selector.
+        await sandbox.refresh_data()
+        assert read.call_count == 1
+        assert "x-daytona-region" not in read.calls.last.request.headers
+        assert sandbox.region == "region-m"
+
+
 @pytest.mark.parametrize("region", ["", "region-a"])
 def test_detail_region_uses_id_suffix_when_response_region_is_empty(region: str) -> None:
     # Given a response whose region may be empty.

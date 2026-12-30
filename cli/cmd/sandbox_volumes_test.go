@@ -43,7 +43,7 @@ func TestSandboxCreate_sendsVolumesFromFlagsAndFile(t *testing.T) {
 				_, _, err := runCLI(t, args, []expectedRequest{{
 					method: http.MethodPost, path: path, status: 202,
 					bodyJSON: `{"image":"base","volumes":[{"volume":"data","mount_path":"/data","subpath":"project"}]}`,
-					response: `{"toolbox_proxy_url":"https://proxy.example","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`,
+					response: `{"toolbox_proxy_url":"https://proxy.example","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 				}, {
 					method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200,
 					response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", class, "pending"),
@@ -59,7 +59,7 @@ func TestSandboxCreate_sendsReadOnlyVolume(t *testing.T) {
 	_, _, err := runCLI(t, []string{"sandbox", "create", "--volume", "data:/data:ro", "--no-wait"}, []expectedRequest{{
 		method: http.MethodPost, path: "/sandboxes", status: 202,
 		bodyJSON: `{"volumes":[{"volume":"data","mount_path":"/data","read_only":true}]}`,
-		response: `{"toolbox_proxy_url":"https://proxy.example","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {
 		method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200,
 		response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending"),

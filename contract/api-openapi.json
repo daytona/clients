@@ -10609,7 +10609,7 @@
             "type": "string"
           },
           "requested_region_id": {
-            "description": "The region the sandbox was requested in: the `region_id` its create\nnamed or, when the create named none, the default it resolved to (the\nproject's, then the organization's, then `earth`). A restore that names\nno region requests its snapshot's region. A fork names no region and\nreports the region its usage is priced at. When this is a broader\nregion such as `earth`, `region_id` names the narrower region inside it\nthat the sandbox runs in. Equal to `region_id` for a sandbox created\nbefore Daytona recorded the request. Absent from a search result\nindexed before the field existed.",
+            "description": "The region the sandbox was requested in: the `region_id` its create\nnamed or, when the create named none, the default it resolved to (the\nproject's, then the organization's, then `earth`). A restore that names\nno region reports the region its usage is priced at. A fork names no\nregion and reports the region its usage is priced at. When this is a broader\nregion such as `earth`, `region_id` names the narrower region inside it\nthat the sandbox runs in. Equal to `region_id` for a sandbox created\nbefore Daytona recorded the request. Absent from a search result\nindexed before the field existed.",
             "example": "earth",
             "type": "string"
           },
@@ -10857,6 +10857,11 @@
             "description": "Sandbox name (caller-provided or the generated `sandbox-<short-id>`).",
             "type": "string"
           },
+          "region_id": {
+            "description": "The region the sandbox reports, as `GET /sandboxes/{id}` returns it.",
+            "example": "us",
+            "type": "string"
+          },
           "reservation_id": {
             "description": "The Mac reservation that the sandbox runs on; null until the sandbox\nreaches a Mac.",
             "type": [
@@ -10882,6 +10887,7 @@
         },
         "required": [
           "name",
+          "region_id",
           "status",
           "toolbox_proxy_url",
           "id",
@@ -15607,7 +15613,7 @@
     },
     "/events/{region}/ticket": {
       "post": {
-        "description": "Returns a single-use ticket that opens the sandbox event stream at `GET /events/{region}`, valid for `expires_in_ms` after it is minted. Send both requests to the same base URL: the `api_base_url` that `GET /regions` lists for the region. Present the ticket in the `Sec-WebSocket-Protocol` header as `daytona.events.v1, daytona.ticket.<ticket>`; it is not accepted as a bearer token or a query parameter.",
+        "description": "Returns a single-use ticket that opens the sandbox event stream at `GET /events/{region}`, valid for `expires_in_ms` after it is minted. Send both requests to the same base URL: the `api_base_url` that `GET /regions` lists for the region, or the default API URL when the region lists none. Present the ticket in the `Sec-WebSocket-Protocol` header as `daytona.events.v1, daytona.ticket.<ticket>`; it is not accepted as a bearer token or a query parameter.",
         "operationId": "mint_sandbox_event_ticket",
         "parameters": [
           {

@@ -87,6 +87,44 @@ describe('sandbox region', () => {
     expect(payload.region).toBe(expected)
   })
 
+  it.each([
+    // The reported region wins over the requested one and the id's tag.
+    { requested: 'earth', reported: 'region-m', expected: 'region-m' },
+    { requested: undefined, reported: 'region-m', expected: 'region-m' },
+    // A response without one (an older server) keeps the requested region,
+    // else the id's tag; an empty or mistyped one is none.
+    { requested: 'region-b', reported: undefined, expected: 'region-b' },
+    { requested: undefined, reported: undefined, expected: 'region-e' },
+    { requested: undefined, reported: '', expected: 'region-e' },
+    { requested: 'region-b', reported: 7, expected: 'region-b' },
+  ])('reports region_id $reported from the create (requested $requested)', async ({ requested, reported, expected }) => {
+    // Given a create response whose id is tagged independently of its region_id.
+    const id = '57VSdKNrJGxnSAabjcHD4M-region-e'
+    const api = await startFakeApi([
+      { status: 200, body: { id, name: 'test', status: 'running', toolbox_proxy_url: 'http://toolbox.invalid', wait_cap_seconds: 0, ...(reported === undefined ? {} : { region_id: reported }) } },
+      { status: 200, body: { id, class: 'linux', name: 'test', status: 'running', toolbox_proxy_url: 'http://toolbox.invalid', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: 'region-m', port_map: [] } },
+    ])
+    process.env.DAYTONA_V2_API_URL = api.url
+    const client = new Daytona({ apiKey: 'key' })
+    try {
+      // When the sandbox is created and then read again.
+      const sandbox = await client.create({ ...(requested === undefined ? {} : { region: requested }), waitSeconds: 0 })
+
+      // Then the handle reports the region right after the create.
+      expect(sandbox.region).toBe(expected)
+      expect(sandbox.toJSON().region).toBe(expected)
+      // And the next request still routes by the id, with no region selector.
+      await sandbox.refreshData()
+      const read = api.requests[1]
+      expect(read?.path).toBe(`/sandboxes/${id}`)
+      expect(read?.headers['x-daytona-region']).toBeUndefined()
+      expect(sandbox.region).toBe('region-m')
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
   it('uses the region tag when the create selector is local', async () => {
     // Given a create response with a region-tagged id.
     const api = await startFakeApi([{ status: 200, body: {

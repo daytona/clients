@@ -3301,6 +3301,23 @@ async def test_a_sandbox_without_a_region_tag_learns_its_regions_endpoint() -> N
 
 
 @pytest.mark.anyio
+async def test_a_tagged_id_is_keyed_by_its_tag_whatever_region_it_reports() -> None:
+    # A sandbox's reported region can differ from its id's tag: the hint it
+    # passes never moves the subscription, or what it learns, off the tag.
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
+    try:
+        assert hub._socket_key_for("sbx-region-a", "region-m") == (_region_key("region-a"), "region-a")
+        hub.learn("sbx-region-a", "endpoint-b", region_hint="region-m")
+        assert hub._socket_key_for("sbx-region-a", "region-m") == (_learned_key("endpoint-b"), "region-a")
+        assert hub._socket_key_for("0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70", "region-m") == (
+            _region_key("region-m"),
+            "region-m",
+        )
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_a_batch_answer_after_the_deadline_does_not_settle_the_wait(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -120,7 +120,11 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
     name: text(created, 'name'),
     rawState: status,
     state,
-    region,
+    // The region the sandbox reports, as a read returns it; a response
+    // without one keeps the requested region, else the id's tag. Requests
+    // still follow the id, and event sockets the id's region tag; only an
+    // id without a tag keys its event socket on this value.
+    region: text(created, 'region_id') || region,
     image: bootedId !== undefined && bootedId !== ''
       ? artifactRefOf({ id: bootedId, name: text(booted, 'name') })
       : metadata.image?.startsWith('img_') ? { id: metadata.image } : undefined,

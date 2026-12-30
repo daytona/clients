@@ -370,8 +370,21 @@ whole reference on one page. Use `daytona docs --dir DIR` for separate Markdown
 files instead; `--full` and `--dir` cannot be combined.
 
 `daytona region list` prints the region catalog as a tree, each NAME indented
-under the region it is inside, with the columns NAME, ID, PRICE MULTIPLIER and
-AVAILABLE. PRICE MULTIPLIER is what
+under the region it is inside, with the columns NAME, ID, PRICE MULTIPLIER,
+AVAILABLE and CLASSES. CLASSES lists the sandbox classes (`linux`, `windows`,
+`gpu`, `macos`) a create naming the region can run, as configured rather than
+as currently available (for a region that contains others, the classes of the
+regions inside it that accept automatic placement), or `-` when the region
+declares none; JSON/YAML output
+carries the API's `classes` field as it was sent.
+`--class <class>` keeps the regions that can run any of the given classes
+(repeatable or comma-separated, as in `--class gpu,linux`) and those that
+declare no classes, which may run any, filtering on the client:
+`daytona region list --class gpu` lists the regions that declare GPU support plus
+those that declare no classes. A filtered table is not indented,
+since a kept region's parents may be left out, and JSON/YAML output carries a
+null `default_region_id` when the default region is filtered out. PRICE
+MULTIPLIER is what
 a create naming the region is billed at, relative to `earth`. It is read for
 the selected organization after `daytona login` with `read:billing`; with an
 API key or without that permission the table shows `-` and JSON/YAML output

@@ -20,7 +20,7 @@ func kvmCreateRequests(body string) []expectedRequest {
 		path:     "/sandboxes",
 		status:   202,
 		bodyJSON: body,
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + kvmSandboxID + `","name":"box","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + kvmSandboxID + `","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/sandboxes/" + kvmSandboxID, status: 200, response: sandboxDetailFixture(kvmSandboxID, "linux", "pending")}}
 }
 

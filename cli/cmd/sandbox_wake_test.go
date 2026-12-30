@@ -35,7 +35,7 @@ func TestSandboxCreate_sendsWakeOnRequest_whenPersistent(t *testing.T) {
 			_, _, err := runCLI(t, args, []expectedRequest{
 				{method: http.MethodPost, path: map[string]string{"create": "/sandboxes", "create-from-snapshot": "/sandboxes/from-snapshot"}[tc.command],
 					status: 202, bodyJSON: tc.body,
-					response: `{"name":"box","id":"` + id + `","status":"pending","toolbox_proxy_url":"https://proxy.example/test-tools","wait_cap_seconds":3}`},
+					response: `{"name":"box","id":"` + id + `","status":"pending","toolbox_proxy_url":"https://proxy.example/test-tools","region_id":"us","wait_cap_seconds":3}`},
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "pending")},
 			})
 			// Then

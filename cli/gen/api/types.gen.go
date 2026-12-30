@@ -7792,8 +7792,8 @@ type Sandbox struct {
 	// RequestedRegionId The region the sandbox was requested in: the `region_id` its create
 	// named or, when the create named none, the default it resolved to (the
 	// project's, then the organization's, then `earth`). A restore that names
-	// no region requests its snapshot's region. A fork names no region and
-	// reports the region its usage is priced at. When this is a broader
+	// no region reports the region its usage is priced at. A fork names no
+	// region and reports the region its usage is priced at. When this is a broader
 	// region such as `earth`, `region_id` names the narrower region inside it
 	// that the sandbox runs in. Equal to `region_id` for a sandbox created
 	// before Daytona recorded the request. Absent from a search result
@@ -7916,6 +7916,9 @@ type SandboxCreateOperation struct {
 
 	// Name Sandbox name (caller-provided or the generated `sandbox-<short-id>`).
 	Name string `json:"name"`
+
+	// RegionId The region the sandbox reports, as `GET /sandboxes/{id}` returns it.
+	RegionId string `json:"region_id"`
 
 	// ReservationId The Mac reservation that the sandbox runs on; null until the sandbox
 	// reaches a Mac.
@@ -8341,8 +8344,8 @@ type SandboxListItem struct {
 	// RequestedRegionId The region the sandbox was requested in: the `region_id` its create
 	// named or, when the create named none, the default it resolved to (the
 	// project's, then the organization's, then `earth`). A restore that names
-	// no region requests its snapshot's region. A fork names no region and
-	// reports the region its usage is priced at. When this is a broader
+	// no region reports the region its usage is priced at. A fork names no
+	// region and reports the region its usage is priced at. When this is a broader
 	// region such as `earth`, `region_id` names the narrower region inside it
 	// that the sandbox runs in. Equal to `region_id` for a sandbox created
 	// before Daytona recorded the request. Absent from a search result

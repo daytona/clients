@@ -39,7 +39,7 @@ func TestSandboxCapacity_retriesSubmission_whenAPIRefusesCapacity(t *testing.T) 
 					path, body = "/sandboxes/"+id+"/"+verb, ""
 					requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "paused")})
 				}
-				accepted := `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","name":"box","status":"pending","wait_cap_seconds":3}`
+				accepted := `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`
 				if verb != "create" {
 					accepted = wakeAck(id)
 				}

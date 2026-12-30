@@ -1286,6 +1286,12 @@ class AsyncDaytona:
         # The create response has no `kvm`: the handle holds the requested
         # value, unknown when the create left it to the server default.
         kvm = config.get("kvm")
+        # The region the sandbox reports, as a read returns it; a response
+        # without one keeps the requested region, else the id's tag. Requests
+        # still follow the id, and event sockets the id's region tag; only an
+        # id without a tag keys its event socket on this value.
+        reported_region = data.get("region_id")
+        region = reported_region if isinstance(reported_region, str) and reported_region else target
         info = _SandboxInfo(
             id=sandbox_id,
             name=str(data.get("name")) if isinstance(data.get("name"), str) else None,
@@ -1293,7 +1299,7 @@ class AsyncDaytona:
             raw_state=raw_status,
             image=ImageRef(id=booted.id, name=booted.name) if booted is not None else image_ref,
             snapshot=snapshot_ref,
-            region=target,
+            region=region,
             # The create route fixes the class (linux or macos); a GPU create
             # passes None, leaving it unknown until a read reports it.
             sandbox_class=sandbox_class,

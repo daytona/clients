@@ -32,7 +32,7 @@ func TestSandboxCommands_routeAndRenderJSON(t *testing.T) {
 			name: "create linux waits for running",
 			args: []string{"sandbox", "create", "--image", "python:3.12", "--env", "A=B", "--label", "team=cli", "--idle-timeout", "10m", "--on-idle-timeout", "delete"},
 			expected: []expectedRequest{
-				{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{"image":"python:3.12","env":{"A":"B"},"labels":{"team":"cli"},"lifecycle_policy":{"idle_expiry_seconds":600,"on_idle_timeout":"delete"}}`, response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`},
+				{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{"image":"python:3.12","env":{"A":"B"},"labels":{"team":"cli"},"lifecycle_policy":{"idle_expiry_seconds":600,"on_idle_timeout":"delete"}}`, response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`},
 				{method: http.MethodGet, path: "/regions", status: 200, response: fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil, "default_region_pinned": false})},
 				{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")},
 			},

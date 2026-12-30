@@ -25,7 +25,7 @@ func TestSandboxCreate_linuxWithoutImageOmitsImage(t *testing.T) {
 		check: func(t *testing.T, r *http.Request, _ []byte) {
 			assert.Equal(t, "name:example-user", r.Header.Get("Idempotency-Key"))
 		},
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"example-user","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"example-user","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")}})
 	require.NoError(t, err)
 	require.Equal(t, "pending", requireJSONStdout(t, stdout)["status"])
@@ -37,7 +37,7 @@ func TestSandboxCreate_linuxWithoutImageOmitsImage(t *testing.T) {
 		path:     "/sandboxes",
 		status:   202,
 		bodyJSON: `{"memory_mib":256}`,
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")}})
 	require.NoError(t, err)
 }
@@ -51,7 +51,7 @@ func TestSandboxCreate_fileSendsOutboundProxy(t *testing.T) {
 		path:     "/sandboxes",
 		status:   202,
 		bodyJSON: policy,
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")}})
 	require.NoError(t, err)
 }
@@ -66,7 +66,7 @@ func TestSandboxCreate_linuxWithNoFlagsSendsEmptyBody(t *testing.T) {
 		check: func(t *testing.T, r *http.Request, _ []byte) {
 			assert.Regexp(t, uuidRe, r.Header.Get("Idempotency-Key"))
 		},
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")}})
 	require.NoError(t, err)
 }
@@ -146,7 +146,7 @@ func TestSandboxCreate_fileBaseWithFlagOverride(t *testing.T) {
 		path:     "/sandboxes",
 		status:   202,
 		bodyJSON: `{"image":"flag-wins","name":"file-name","labels":{"name":"file-name"},"memory_mib":512}`,
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"file-name","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"file-name","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")}})
 	require.NoError(t, err)
 	require.Equal(t, "pending", requireJSONStdout(t, stdout)["status"])
@@ -157,7 +157,7 @@ func TestSandboxCreate_waitAndCreateTTLShape(t *testing.T) {
 		path:     "/sandboxes",
 		status:   202,
 		bodyJSON: `{"image":"python:3.12","wait_seconds":9,"create_timeout_seconds":600}`,
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()},
 		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")}})
 	require.NoError(t, err)
@@ -170,7 +170,7 @@ func TestSandboxCreate_durationKeywordsAndValidation(t *testing.T) {
 		path:     "/sandboxes",
 		status:   202,
 		bodyJSON: `{"wait_seconds":0,"create_timeout_seconds":-1}`,
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()},
 		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")}})
 	require.NoError(t, err)
@@ -205,7 +205,7 @@ func TestSandboxCreate_lifecycleActionsFollowTheClass(t *testing.T) {
 		path:     "/sandboxes/macos",
 		status:   202,
 		bodyJSON: `{"image":"base-macos","reservation":"region-a:res-1","persistent":true,"lifecycle_policy":{"timeout_seconds":3600,"on_timeout":"stop"}}`,
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"33333333-3333-3333-3333-333333333333","name":"macbox","status":"pending","wait_cap_seconds":3,"reservation_id":null}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"33333333-3333-3333-3333-333333333333","name":"macbox","status":"pending","region_id":"us","wait_cap_seconds":3,"reservation_id":null}`,
 	}, {method: http.MethodGet, path: "/sandboxes/33333333-3333-3333-3333-333333333333", status: 200, response: sandboxDetailFixture("33333333-3333-3333-3333-333333333333", "macos", "pending")}})
 	require.NoError(t, err)
 }
@@ -219,7 +219,7 @@ func TestSandboxCreate_noWaitReturnsImmediately(t *testing.T) {
 		path:     "/sandboxes",
 		status:   202,
 		bodyJSON: `{"image":"python:3.12"}`,
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3,"access_token":"fixture-access-token"}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3,"access_token":"fixture-access-token"}`,
 	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: detail}})
 	// Then
 	require.NoError(t, err)
@@ -236,7 +236,7 @@ func TestSandboxCreateFromSnapshot_linuxRouteAndBody(t *testing.T) {
 		check: func(t *testing.T, r *http.Request, _ []byte) {
 			assert.Equal(t, "name:restored", r.Header.Get("Idempotency-Key"))
 		},
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"restored","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"restored","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")}})
 	require.NoError(t, err)
 	require.JSONEq(t, sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending"), stdout)
@@ -299,7 +299,7 @@ func TestSandboxCreate_allResourceFlags(t *testing.T) {
 			_, hasBlockAll := policy["block_all"]
 			assert.False(t, hasBlockAll, "omitted --block-all is left for the API to normalize")
 		},
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"full","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"full","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()},
 		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")}})
 	require.NoError(t, err)
@@ -325,7 +325,7 @@ func TestSandboxCreate_linuxLimitFlags(t *testing.T) {
 			assert.EqualValues(t, 10240, m["disk_mib"])
 			assert.EqualValues(t, 10240, m["disk_max_mib"])
 		},
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")}})
 	require.NoError(t, err)
 }
@@ -341,7 +341,7 @@ func TestSandboxCreate_fileIdempotencyKeyAlsoSetsHeader(t *testing.T) {
 			assert.Equal(t, "idem-file", r.Header.Get("Idempotency-Key"))
 			assert.JSONEq(t, `{"image":"from-file","idempotency_key":"idem-file"}`, string(body))
 		},
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"file-name","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"file-name","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")}})
 	require.NoError(t, err)
 	require.Equal(t, "pending", requireJSONStdout(t, stdout)["status"])
@@ -358,7 +358,7 @@ func TestSandboxCreate_flagIdempotencyKeyOverridesFileBodyKey(t *testing.T) {
 			assert.Equal(t, "idem-flag", r.Header.Get("Idempotency-Key"))
 			assert.JSONEq(t, `{"image":"from-file"}`, string(body))
 		},
-		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"file-name","status":"pending","wait_cap_seconds":3}`,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"file-name","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")}})
 	require.NoError(t, err)
 	require.Equal(t, "pending", requireJSONStdout(t, stdout)["status"])
@@ -390,7 +390,7 @@ func TestSandboxCreate_cidrOnlyNetworkPolicy(t *testing.T) {
 				_, hasDomains := policy["allow_domains"]
 				assert.False(t, hasDomains, "no --allow-domain means allow_domains stays null")
 			},
-			response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"x","status":"pending","wait_cap_seconds":3}`,
+			response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"x","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 		},
 		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")},
 	})
@@ -422,7 +422,7 @@ func TestSandboxCreate_allowCIDRAcceptsBlockAllFromFile(t *testing.T) {
 				assert.Equal(t, true, policy["block_all"])
 				assert.Equal(t, []any{"10.1.0.0/16"}, policy["allow_cidrs"])
 			},
-			response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"x","status":"pending","wait_cap_seconds":3}`,
+			response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"x","status":"pending","region_id":"us","wait_cap_seconds":3}`,
 		},
 		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")},
 	})

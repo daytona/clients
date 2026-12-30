@@ -847,6 +847,18 @@ this SDK does not list is kept as reported. It is empty until a read reports
 it, for a sandbox without GPUs, while a GPU sandbox is not yet placed on a
 machine, and when the API reports an empty type.
 
+Some GPU capacity is offered only in a region that contains other locations:
+`daytona region list --class gpu` (`GET /regions`) lists the regions that
+declare GPU support, plus any that declare no classes, which may run any; a GPU
+create can name one of these whose AVAILABLE is `true`, and that region's row
+in `GET /gpu-catalog` covers only the locations inside it that have no row of
+their own.
+`Info().Region` is the region the sandbox reports, read
+from the create response as soon as `CreateGPU` returns (an API that sends
+none leaves the requested region, else the ID's region tag), so a GPU sandbox
+can report such a containing region. The tag at the end of a sandbox ID is
+opaque: read the region from `Info().Region`, never from the ID.
+
 GPU sandboxes must be enabled for the organization; otherwise the API returns
 `ErrFeatureNotEnabled`. While the organization's GPU access is under review
 it returns `ErrGPUAccessUnderReview` (an `ErrForbidden`), and without a paid

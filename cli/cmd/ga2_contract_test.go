@@ -23,7 +23,7 @@ import (
 
 const ga2SandboxID = "11111111-1111-1111-1111-111111111111"
 
-const ga2CreateAck = `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + ga2SandboxID + `","name":"box","status":"pending","wait_cap_seconds":3,"access_token":"sandbox-token-must-not-print","access_token_expires_at":"2026-09-13T00:05:00Z"}`
+const ga2CreateAck = `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + ga2SandboxID + `","name":"box","status":"pending","region_id":"us","wait_cap_seconds":3,"access_token":"sandbox-token-must-not-print","access_token_expires_at":"2026-09-13T00:05:00Z"}`
 
 // --no-wait prints the sandbox detail (the shape `sandbox get` prints), never
 // the create acknowledgement and its access token.

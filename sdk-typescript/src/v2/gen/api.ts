@@ -172,7 +172,7 @@ export interface paths {
         put?: never;
         /**
          * Mint a sandbox event ticket
-         * @description Returns a single-use ticket that opens the sandbox event stream at `GET /events/{region}`, valid for `expires_in_ms` after it is minted. Send both requests to the same base URL: the `api_base_url` that `GET /regions` lists for the region. Present the ticket in the `Sec-WebSocket-Protocol` header as `daytona.events.v1, daytona.ticket.<ticket>`; it is not accepted as a bearer token or a query parameter.
+         * @description Returns a single-use ticket that opens the sandbox event stream at `GET /events/{region}`, valid for `expires_in_ms` after it is minted. Send both requests to the same base URL: the `api_base_url` that `GET /regions` lists for the region, or the default API URL when the region lists none. Present the ticket in the `Sec-WebSocket-Protocol` header as `daytona.events.v1, daytona.ticket.<ticket>`; it is not accepted as a bearer token or a query parameter.
          */
         post: operations["mint_sandbox_event_ticket"];
         delete?: never;
@@ -9000,8 +9000,8 @@ export interface components {
              * @description The region the sandbox was requested in: the `region_id` its create
              *     named or, when the create named none, the default it resolved to (the
              *     project's, then the organization's, then `earth`). A restore that names
-             *     no region requests its snapshot's region. A fork names no region and
-             *     reports the region its usage is priced at. When this is a broader
+             *     no region reports the region its usage is priced at. A fork names no
+             *     region and reports the region its usage is priced at. When this is a broader
              *     region such as `earth`, `region_id` names the narrower region inside it
              *     that the sandbox runs in. Equal to `region_id` for a sandbox created
              *     before Daytona recorded the request. Absent from a search result
@@ -9139,6 +9139,11 @@ export interface components {
             lifecycle_policy?: null | components["schemas"]["LifecyclePolicy"];
             /** @description Sandbox name (caller-provided or the generated `sandbox-<short-id>`). */
             name: string;
+            /**
+             * @description The region the sandbox reports, as `GET /sandboxes/{id}` returns it.
+             * @example us
+             */
+            region_id: string;
             /**
              * @description The Mac reservation that the sandbox runs on; null until the sandbox
              *     reaches a Mac.
