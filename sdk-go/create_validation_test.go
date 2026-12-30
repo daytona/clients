@@ -98,6 +98,12 @@ func TestCreateMacOS_whenInvalidOptionsAreGiven(t *testing.T) {
 		{name: "empty image", image: ""},
 		{name: "blank image", image: "\x1f"},
 		{name: "auto renew without new", image: "macos", opts: CreateMacOSOptions{AutoRenew: &renew}},
+		{name: "missing desktop height", image: "macos", opts: CreateMacOSOptions{
+			Desktop: &MacOSDesktopConfig{Resolution: &DesktopResolution{Width: 1600}},
+		}},
+		{name: "desktop width overflow", image: "macos", opts: CreateMacOSOptions{
+			Desktop: &MacOSDesktopConfig{Resolution: &DesktopResolution{Width: math.MaxInt32 + 1, Height: 900}},
+		}},
 		{name: "cpu below floor", image: "macos", opts: CreateMacOSOptions{Resources: &MacOSResources{CPU: 3}}},
 		{name: "cpu overflow", image: "macos", opts: CreateMacOSOptions{Resources: &MacOSResources{CPU: math.MaxInt32 + 1}}},
 		{name: "memory floor", image: "macos", opts: CreateMacOSOptions{Resources: &MacOSResources{MemoryGiB: 3.5}}},

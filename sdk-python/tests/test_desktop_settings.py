@@ -25,6 +25,7 @@ from daytona.v2 import (
     DesktopSettings,
     FeatureNotEnabledError,
     ImageBuilder,
+    MacosDesktopConfig,
     SandboxEventsConfig,
 )
 from daytona.v2._gen.api import Sandbox
@@ -252,9 +253,50 @@ async def test_detail_refuses_malformed_desktop(desktop: JsonValue) -> None:
     assert caught.value.source == "SDK"
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize("desktop", [None, {}, {"resolution": {"width": 1600, "height": 900}}])
+@respx.mock
+async def test_macos_desktop_request(desktop: MacosDesktopConfig | None) -> None:
+    route = respx.post(f"{_API}/sandboxes/macos").respond(202, json={"id": "sbx"})
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        await root.v2.create_macos("base-macos", desktop=desktop, wait_seconds=0)
+    body = json.loads(route.calls[0].request.content)
+    assert ("desktop" in body) is (desktop is not None)
+    assert body.get("desktop") == desktop
+
+
+@respx.mock
+def test_sync_macos_desktop_request() -> None:
+    route = respx.post(f"{_API}/sandboxes/macos").respond(202, json={"id": "sbx"})
+    with Daytona(DaytonaConfig(api_key="key")) as root:
+        root.v2.create_macos(
+            "base-macos", desktop={"resolution": DesktopResolution(width=1920, height=1080)}, wait_seconds=0
+        )
+    assert json.loads(route.calls[0].request.content)["desktop"] == {
+        "resolution": {"width": 1920, "height": 1080}
+    }
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("desktop", "message"),
+    [
+        ({"environment": "xfce"}, "desktop contains unknown fields: environment"),
+        ({"resolution": {"width": 1600}}, "desktop.resolution.height must be an integer"),
+        ({"resolution": {"width": 0, "height": 900}}, "desktop.resolution.width must be a positive"),
+    ],
+)
+@respx.mock
+async def test_macos_rejects_invalid_desktop_before_create(desktop: object, message: str) -> None:
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(BadRequestError, match=message):
+            await root.v2.create_macos("base-macos", desktop=desktop, wait_seconds=0)  # type: ignore[arg-type]
+    assert not respx.calls
+
+
 @pytest.mark.parametrize("sync", [False, True])
 @respx.mock
-def test_snapshot_macos_and_fork_creates_take_no_desktop(sync: bool) -> None:
+def test_snapshot_and_fork_creates_take_no_desktop(sync: bool) -> None:
     # Given
     client = Daytona if sync else AsyncDaytona
     root = client(DaytonaConfig(api_key="key"))
@@ -262,8 +304,6 @@ def test_snapshot_macos_and_fork_creates_take_no_desktop(sync: bool) -> None:
     # When / Then: Python's explicit signatures reject unsupported keywords.
     with pytest.raises(TypeError, match="desktop"):
         root.v2.create_from_snapshot("snap", desktop={})  # type: ignore[call-arg]
-    with pytest.raises(TypeError, match="desktop"):
-        root.v2.create_macos(desktop={})  # type: ignore[call-arg]
     with pytest.raises(TypeError, match="desktop"):
         sandbox.fork(desktop={})  # type: ignore[call-arg]
     assert not respx.calls

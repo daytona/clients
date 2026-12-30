@@ -1045,6 +1045,7 @@ const (
 	Gb10       GpuType = "gb10"
 	H100       GpuType = "h100"
 	RtxPro6000 GpuType = "rtx-pro-6000"
+	T4         GpuType = "t4"
 )
 
 // Valid indicates whether the value is a known member of the GpuType enum.
@@ -1055,6 +1056,8 @@ func (e GpuType) Valid() bool {
 	case H100:
 		return true
 	case RtxPro6000:
+		return true
+	case T4:
 		return true
 	default:
 		return false
@@ -1517,6 +1520,7 @@ func (e MacReservationEndReason) Valid() bool {
 // Defines values for MacReservationFeature.
 const (
 	MacReservationFeatureCaCertificates           MacReservationFeature = "ca_certificates"
+	MacReservationFeatureDesktopResolution        MacReservationFeature = "desktop_resolution"
 	MacReservationFeatureIdentityFetch            MacReservationFeature = "identity_fetch"
 	MacReservationFeatureIdentityTokens           MacReservationFeature = "identity_tokens"
 	MacReservationFeatureNetworkPolicy            MacReservationFeature = "network_policy"
@@ -1530,6 +1534,8 @@ const (
 func (e MacReservationFeature) Valid() bool {
 	switch e {
 	case MacReservationFeatureCaCertificates:
+		return true
+	case MacReservationFeatureDesktopResolution:
 		return true
 	case MacReservationFeatureIdentityFetch:
 		return true
@@ -1970,6 +1976,48 @@ func (e RegistryKind) Valid() bool {
 	case RegistryKindGcr:
 		return true
 	case RegistryKindGhcr:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReservationEndOutcome.
+const (
+	ReservationEndOutcomeEnded       ReservationEndOutcome = "ended"
+	ReservationEndOutcomeRefused     ReservationEndOutcome = "refused"
+	ReservationEndOutcomeUnconfirmed ReservationEndOutcome = "unconfirmed"
+)
+
+// Valid indicates whether the value is a known member of the ReservationEndOutcome enum.
+func (e ReservationEndOutcome) Valid() bool {
+	switch e {
+	case ReservationEndOutcomeEnded:
+		return true
+	case ReservationEndOutcomeRefused:
+		return true
+	case ReservationEndOutcomeUnconfirmed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReservationMoveOutcome.
+const (
+	ReservationMoveOutcomeMoved     ReservationMoveOutcome = "moved"
+	ReservationMoveOutcomeRefused   ReservationMoveOutcome = "refused"
+	ReservationMoveOutcomeUnchanged ReservationMoveOutcome = "unchanged"
+)
+
+// Valid indicates whether the value is a known member of the ReservationMoveOutcome enum.
+func (e ReservationMoveOutcome) Valid() bool {
+	switch e {
+	case ReservationMoveOutcomeMoved:
+		return true
+	case ReservationMoveOutcomeRefused:
+		return true
+	case ReservationMoveOutcomeUnchanged:
 		return true
 	default:
 		return false
@@ -3131,6 +3179,14 @@ type BuildLogsUrl struct {
 	Url string `json:"url"`
 }
 
+// BuilderSandbox defines model for BuilderSandbox.
+type BuilderSandbox struct {
+	// RegionId The region to create the image in. When omitted, the project's default
+	// region is used, then the organization's, then the platform's default
+	// region.
+	RegionId *string `json:"region_id,omitempty"`
+}
+
 // ChangeImpact defines model for ChangeImpact.
 type ChangeImpact struct {
 	// RevokedApiKeys The number of API keys the change would revoke.
@@ -3333,15 +3389,19 @@ type CpuType struct {
 
 // CreateBuildContextUploadRequest defines model for CreateBuildContextUploadRequest.
 type CreateBuildContextUploadRequest struct {
+	// BuilderSandbox Where the upload and its build are placed. Only `region_id` is
+	// accepted. The response's `region_id` is the region the upload, its
+	// completion and its build must use.
+	BuilderSandbox *BuilderSandbox `json:"builder_sandbox,omitempty"`
+
 	// Bytes The size of the build-context tar in bytes, at most 1 GiB.
 	Bytes int64 `json:"bytes"`
 
 	// Dockerfile Path of the Dockerfile within the context. Defaults to `Dockerfile`.
 	Dockerfile *string `json:"dockerfile,omitempty"`
 
-	// RegionId The region the image will be built in. When omitted, the project's
-	// default region is used, then the organization's, then the platform's
-	// default region. A build can use the upload only in this region.
+	// RegionId Deprecated: use `builder_sandbox.region_id`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	RegionId *string `json:"region_id,omitempty"`
 
 	// Sha256 The SHA-256 of the build-context tar, as 64 lowercase hex characters.
@@ -3487,6 +3547,10 @@ type CreateImageDiskSizeRequest struct {
 // CreateImageMultipartRequest The `multipart/form-data` variant of `POST /images`: a Dockerfile build
 // with an uploaded build context.
 type CreateImageMultipartRequest struct {
+	// BuilderSandbox Where the image is built, as one JSON object part sent before
+	// `context`. Only `region_id` is accepted.
+	BuilderSandbox *BuilderSandbox `json:"builder_sandbox,omitempty"`
+
 	// Context The build-context tar, at most 64 MiB. Upload a larger context, up to
 	// 1 GiB, with `POST /build-contexts` and build it with `context_upload_id`.
 	Context openapi_types.File `json:"context"`
@@ -3507,14 +3571,16 @@ type CreateImageMultipartRequest struct {
 	// Name The project-unique image name. Omit it to create an anonymous image.
 	Name *string `json:"name,omitempty"`
 
-	// RegionId The region to create the image in. When omitted, the project's default
-	// region is used, then the organization's, then the platform's default
-	// region.
+	// RegionId Deprecated: use `builder_sandbox.region_id`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	RegionId *string `json:"region_id,omitempty"`
 }
 
 // CreateImageRequest defines model for CreateImageRequest.
 type CreateImageRequest struct {
+	// BuilderSandbox Where the image is built. Only `region_id` is accepted.
+	BuilderSandbox *BuilderSandbox `json:"builder_sandbox,omitempty"`
+
 	// ContextUploadId A `ready` build-context upload from `POST /build-contexts` to build:
 	// the Dockerfile at the upload's `dockerfile` path, with the uploaded
 	// archive as its context. The image must be created in the upload's
@@ -3544,9 +3610,8 @@ type CreateImageRequest struct {
 	// Name The project-unique image name. Omit it to create an anonymous image.
 	Name *string `json:"name,omitempty"`
 
-	// RegionId The region to create the image in. When omitted, the project's default
-	// region is used, then the organization's, then the platform's default
-	// region.
+	// RegionId Deprecated: use `builder_sandbox.region_id`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	RegionId *string `json:"region_id,omitempty"`
 
 	// Source A registry image or an existing project image. Mutually exclusive with
@@ -3582,8 +3647,14 @@ type CreateMacosSandboxRequest struct {
 	// Cores CPU cores for this sandbox, at least 4. A Mac core is one CPU of the Mac (Apple Silicon has no SMT). Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).
 	Cores *int32 `json:"cores,omitempty"`
 
-	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an image that is converted on the Mac first defaults to 86400, and the time includes the conversion. `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
+
+	// Desktop Choose the macOS desktop resolution. An empty object or no desktop
+	// setting keeps the default of 1280x800. The size applies to the live
+	// desktop, screenshots, recordings and mouse coordinates. It survives
+	// stop and start, including on another Mac, and pause and resume.
+	Desktop *MacDesktop `json:"desktop,omitempty"`
 
 	// DiskMib Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
 	DiskMib *int32 `json:"disk_mib,omitempty"`
@@ -3607,8 +3678,9 @@ type CreateMacosSandboxRequest struct {
 	IdentityTokens *[]SandboxIdentityToken `json:"identity_tokens,omitempty"`
 
 	// Image The name or `img_…` ID of a platform macOS image such as `base-macos`,
-	// or a macOS image in this project. You can also use a named project
-	// image from another eligible region when regional sharing is enabled.
+	// or a macOS image in this project. You can also use a project image
+	// from another eligible region when regional sharing is enabled; use
+	// the ID for an anonymous image.
 	Image string `json:"image"`
 
 	// Labels User-defined labels. Not visible inside the sandbox.
@@ -3788,6 +3860,21 @@ type CreateRegionRegistrationTokenRequest struct {
 
 	// Name The display name, 1 to 100 characters.
 	Name string `json:"name"`
+}
+
+// CreateReservationMovesRequest defines model for CreateReservationMovesRequest.
+type CreateReservationMovesRequest struct {
+	// DestinationProjectId The project that takes the reservations and pays for their renewals.
+	DestinationProjectId openapi_types.UUID `json:"destination_project_id"`
+
+	// RegionId The region ID of the reservations.
+	RegionId string `json:"region_id"`
+
+	// ReservationIds The IDs of the reservations to move, 1 to 100.
+	ReservationIds []openapi_types.UUID `json:"reservation_ids"`
+
+	// SourceProjectId The project the reservations belong to now.
+	SourceProjectId openapi_types.UUID `json:"source_project_id"`
 }
 
 // CreateReservationRenewalRequest POST /reservations/{id}/renew body.
@@ -4408,7 +4495,7 @@ type GpuLimits struct {
 	Concurrent UsageLimit `json:"concurrent"`
 }
 
-// GpuType A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
+// GpuType A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
 type GpuType string
 
 // GpuTypeSelector A GPU type slug, or several slugs in order of preference.
@@ -5204,6 +5291,18 @@ type MacCatalogRegion struct {
 	Models []MacCatalogModel `json:"models"`
 }
 
+// MacDesktop defines model for MacDesktop.
+type MacDesktop struct {
+	// Resolution Desktop size in pixels. Choose one of: 1280x800, 1600x900, 1920x1080. Omit for 1280x800.
+	Resolution *struct {
+		// Height Height in pixels.
+		Height int32 `json:"height"`
+
+		// Width Width in pixels.
+		Width int32 `json:"width"`
+	} `json:"resolution,omitempty"`
+}
+
 // MacModel A Mac model.
 type MacModel struct {
 	// Cores CPU cores in the Mac. A Mac core is one CPU (Apple Silicon has no SMT).
@@ -5310,14 +5409,18 @@ type MacReservation struct {
 	// PeriodStartedAt When the first paid period started. Renewals do not change it.
 	PeriodStartedAt *time.Time `json:"period_started_at,omitempty"`
 
-	// ProjectId The project whose key bought the reservation. The reservation serves
+	// ProjectId The project the reservation belongs to: the one whose key bought it, or
+	// the one it was last moved to (`POST /orgs/{org_id}/reservations/move`). The reservation serves
 	// every project of the organization, unless the organization ties
 	// reservations to their project; then it serves only this one. This
 	// project's monthly budget gates its renewals, manual and automatic,
 	// which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.
 	// Only this project can renew the reservation or change its auto-renew
 	// settings. If the project was deleted, other projects of the organization
-	// can only turn those settings off.
+	// can turn those settings off, end the reservation, or move it to a project
+	// that exists.
+	// Charges made before a move to another project stay with the project that
+	// paid them.
 	ProjectId openapi_types.UUID `json:"project_id"`
 
 	// RegionId The reservation region.
@@ -5374,6 +5477,7 @@ type MacReservationEndReason string
 // - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.
 // - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.
 // - `ca_certificates`: trust your own certificate authorities with `ca_certificates`.
+// - `desktop_resolution`: choose the desktop size with `desktop.resolution`.
 type MacReservationFeature string
 
 // MacReservationListItem A Mac reservation with its pagination cursor.
@@ -5433,14 +5537,18 @@ type MacReservationListItem struct {
 	// PeriodStartedAt When the first paid period started. Renewals do not change it.
 	PeriodStartedAt *time.Time `json:"period_started_at,omitempty"`
 
-	// ProjectId The project whose key bought the reservation. The reservation serves
+	// ProjectId The project the reservation belongs to: the one whose key bought it, or
+	// the one it was last moved to (`POST /orgs/{org_id}/reservations/move`). The reservation serves
 	// every project of the organization, unless the organization ties
 	// reservations to their project; then it serves only this one. This
 	// project's monthly budget gates its renewals, manual and automatic,
 	// which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.
 	// Only this project can renew the reservation or change its auto-renew
 	// settings. If the project was deleted, other projects of the organization
-	// can only turn those settings off.
+	// can turn those settings off, end the reservation, or move it to a project
+	// that exists.
+	// Charges made before a move to another project stay with the project that
+	// paid them.
 	ProjectId openapi_types.UUID `json:"project_id"`
 
 	// RegionId The reservation region.
@@ -5532,7 +5640,7 @@ type MacosSettings struct {
 	// MacosAutoReserveMaxReservations The most live auto-created reservations the org may hold at once.
 	MacosAutoReserveMaxReservations int32 `json:"macos_auto_reserve_max_reservations"`
 
-	// MacosReservationProjectBinding Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project. Off by default: sandboxes of every project in the organization can run on every reservation.
+	// MacosReservationProjectBinding Whether each Mac reservation runs only sandboxes of its own project. A reservation whose project was deleted runs sandboxes of every project. Off by default: sandboxes of every project in the organization can run on every reservation.
 	MacosReservationProjectBinding bool `json:"macos_reservation_project_binding"`
 }
 
@@ -7143,6 +7251,9 @@ type Region struct {
 	// Available Whether this region can be requested when creating a sandbox. For a region containing other regions, at least one must accept new sandboxes. This is not a health or capacity guarantee.
 	Available bool `json:"available"`
 
+	// Classes Sandbox classes (`linux`, `windows`, `gpu`, `macos`) a create naming this region can run, as the deployment's configuration declares them, sorted. For a region containing other regions, the union over the regions inside it that accept automatic placement. Describes configuration, not live capacity. Absent when the classes are not declared: do not filter such a region out for any class. More values may be added.
+	Classes *[]string `json:"classes,omitempty"`
+
 	// Id Region ID, the value a create request names in `region_id`.
 	Id string `json:"id"`
 
@@ -7396,6 +7507,48 @@ type RegistryPage struct {
 	Registries []Registry `json:"registries"`
 }
 
+// ReservationEndOutcome What happened to a reservation: `ended` (its Mac is being erased, or it was over already), `refused` (it stays as it was) or `unconfirmed` (it may have ended: send the same request again).
+type ReservationEndOutcome string
+
+// ReservationEndResult defines model for ReservationEndResult.
+type ReservationEndResult struct {
+	// Error Why the reservation did not end, or null. The codes are `NOT_FOUND`, `FORBIDDEN` (it belongs to another project, which was not deleted), `SERVICE_UNAVAILABLE` (send the same request again) and `CONFLICT`: its Mac is in use, you have not had that Mac for 24 hours, it is waiting for a Mac, a renewal is pending, or a reservation target would replace it.
+	Error *ReservationRefusal `json:"error,omitempty"`
+
+	// Outcome What happened to the reservation. An ended one counts toward your Mac reservation limit until its Mac is erased.
+	Outcome ReservationEndOutcome `json:"outcome"`
+
+	// ReservationId The reservation ID, as the request gave it.
+	ReservationId string `json:"reservation_id"`
+}
+
+// ReservationEnds defines model for ReservationEnds.
+type ReservationEnds struct {
+	// Results One result per requested reservation, in the order of the request. Sending the same request again is safe.
+	Results []ReservationEndResult `json:"results"`
+}
+
+// ReservationMoveOutcome What happened to a reservation: `moved`, `unchanged` (it was in the destination project already) or `refused` (it stays as it was).
+type ReservationMoveOutcome string
+
+// ReservationMoveResult defines model for ReservationMoveResult.
+type ReservationMoveResult struct {
+	// Error Why the reservation was refused, or null. The codes are `NOT_FOUND`, `LIMIT_EXCEEDED` (the destination project's Mac reservation limit) and `CONFLICT`: it belongs to another project than the source, is not active, has a renewal pending or its paid time is over, or another project uses its Mac while reservations are tied to their project.
+	Error *ReservationRefusal `json:"error,omitempty"`
+
+	// Outcome What happened to the reservation.
+	Outcome ReservationMoveOutcome `json:"outcome"`
+
+	// ReservationId The reservation ID.
+	ReservationId openapi_types.UUID `json:"reservation_id"`
+}
+
+// ReservationMoves defines model for ReservationMoves.
+type ReservationMoves struct {
+	// Results One result per requested reservation, in the order of the request. Those that can move do, whatever happens to the others, and sending the same request again is safe.
+	Results []ReservationMoveResult `json:"results"`
+}
+
 // ReservationPage GET /reservations response.
 type ReservationPage struct {
 	// NextCursor The cursor for the next page, or null on the last page.
@@ -7403,6 +7556,15 @@ type ReservationPage struct {
 
 	// Reservations The reservations in this page.
 	Reservations []MacReservationListItem `json:"reservations"`
+}
+
+// ReservationRefusal Why a reservation of a bulk request was left as it was.
+type ReservationRefusal struct {
+	// Code The error code of this refusal.
+	Code ApiErrorCode `json:"code"`
+
+	// Message Human-readable explanation of the refusal.
+	Message string `json:"message"`
 }
 
 // ResizeSandboxRequest A new size for a sandbox.
@@ -7520,8 +7682,9 @@ type Sandbox struct {
 	// Desktop Desktop settings this sandbox was created with: the create request, or for
 	// a restored or forked sandbox the settings captured from its source. Not
 	// live state: a desktop restart can change them. GET /computeruse/display/info
-	// reports the live display size. Omitted when the sandbox has no desktop, and
-	// from batch-wait (`GET /sandboxes/batch-wait`) snapshots.
+	// reports the live display size. Omitted when the sandbox has no desktop, for
+	// every macOS sandbox, also one created with `desktop.resolution`, and from
+	// batch-wait (`GET /sandboxes/batch-wait`) snapshots.
 	Desktop *DesktopSettings `json:"desktop,omitempty"`
 
 	// DiskMaxMib Maximum writable disk size in MiB.
@@ -7597,6 +7760,17 @@ type Sandbox struct {
 
 	// RegionId The region the sandbox runs in.
 	RegionId string `json:"region_id"`
+
+	// RequestedRegionId The region the sandbox was requested in: the `region_id` its create
+	// named or, when the create named none, the default it resolved to (the
+	// project's, then the organization's, then `earth`). A restore that names
+	// no region requests its snapshot's region. A fork names no region and
+	// reports the region its usage is priced at. When this is a broader
+	// region such as `earth`, `region_id` names the narrower region inside it
+	// that the sandbox runs in. Equal to `region_id` for a sandbox created
+	// before Daytona recorded the request. Absent from a search result
+	// indexed before the field existed.
+	RequestedRegionId *string `json:"requested_region_id,omitempty"`
 
 	// ReservationId The Mac reservation that the macOS sandbox runs on, or ran on last.
 	// Null before the sandbox first reaches a Mac; absent for other sandbox
@@ -8057,8 +8231,9 @@ type SandboxListItem struct {
 	// Desktop Desktop settings this sandbox was created with: the create request, or for
 	// a restored or forked sandbox the settings captured from its source. Not
 	// live state: a desktop restart can change them. GET /computeruse/display/info
-	// reports the live display size. Omitted when the sandbox has no desktop, and
-	// from batch-wait (`GET /sandboxes/batch-wait`) snapshots.
+	// reports the live display size. Omitted when the sandbox has no desktop, for
+	// every macOS sandbox, also one created with `desktop.resolution`, and from
+	// batch-wait (`GET /sandboxes/batch-wait`) snapshots.
 	Desktop *DesktopSettings `json:"desktop,omitempty"`
 
 	// DiskMaxMib Maximum writable disk size in MiB.
@@ -8134,6 +8309,17 @@ type SandboxListItem struct {
 
 	// RegionId The region the sandbox runs in.
 	RegionId string `json:"region_id"`
+
+	// RequestedRegionId The region the sandbox was requested in: the `region_id` its create
+	// named or, when the create named none, the default it resolved to (the
+	// project's, then the organization's, then `earth`). A restore that names
+	// no region requests its snapshot's region. A fork names no region and
+	// reports the region its usage is priced at. When this is a broader
+	// region such as `earth`, `region_id` names the narrower region inside it
+	// that the sandbox runs in. Equal to `region_id` for a sandbox created
+	// before Daytona recorded the request. Absent from a search result
+	// indexed before the field existed.
+	RequestedRegionId *string `json:"requested_region_id,omitempty"`
 
 	// ReservationId The Mac reservation that the macOS sandbox runs on, or ran on last.
 	// Null before the sandbox first reaches a Mac; absent for other sandbox
@@ -8931,6 +9117,15 @@ type StartSandboxRequest struct {
 	QueueTimeoutSeconds *int64 `json:"queue_timeout_seconds,omitempty"`
 }
 
+// StopReservationsRequest POST /reservations/end body.
+type StopReservationsRequest struct {
+	// RegionId The region ID of the reservations.
+	RegionId string `json:"region_id"`
+
+	// ReservationIds The IDs of the reservations to end, 1 to 100.
+	ReservationIds []string `json:"reservation_ids"`
+}
+
 // StorageLimits defines model for StorageLimits.
 type StorageLimits struct {
 	// Images The image count. Captured, built, and imported images count; failed images do not. Its organization limit is not returned, so `limit` is always `null`.
@@ -9008,7 +9203,7 @@ type UpdateMacosSettingsRequest struct {
 	// MacosAutoReserveMaxReservations Maximum number of automatically created reservations.
 	MacosAutoReserveMaxReservations *int32 `json:"macos_auto_reserve_max_reservations,omitempty"`
 
-	// MacosReservationProjectBinding Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project.
+	// MacosReservationProjectBinding Whether each Mac reservation runs only sandboxes of its own project. A reservation whose project was deleted runs sandboxes of every project.
 	MacosReservationProjectBinding *bool `json:"macos_reservation_project_binding,omitempty"`
 }
 
@@ -9907,6 +10102,13 @@ type WebhookSandbox struct {
 
 	// RegionId The region the sandbox runs in.
 	RegionId string `json:"region_id"`
+
+	// RequestedRegionId The region the sandbox was requested in, such as `earth`: the
+	// `requested_region_id` the sandbox's own read reports. Equal to
+	// `region_id` when the sandbox was requested in the region it runs in.
+	// Absent from a message first sent before the field existed (a retry or
+	// replay of one).
+	RequestedRegionId *string `json:"requested_region_id,omitempty"`
 
 	// Status The sandbox status.
 	Status SandboxStatus `json:"status"`
@@ -11126,6 +11328,9 @@ type RotateRegionProxyTokenJSONRequestBody = RotateRegionProxyTokenRequest
 // CreateRegionRegistrationTokenJSONRequestBody defines body for CreateRegionRegistrationToken for application/json ContentType.
 type CreateRegionRegistrationTokenJSONRequestBody = CreateRegionRegistrationTokenRequest
 
+// CreateReservationMovesJSONRequestBody defines body for CreateReservationMoves for application/json ContentType.
+type CreateReservationMovesJSONRequestBody = CreateReservationMovesRequest
+
 // CreateOrganizationRoleJSONRequestBody defines body for CreateOrganizationRole for application/json ContentType.
 type CreateOrganizationRoleJSONRequestBody = CreateOrganizationRoleRequest
 
@@ -11182,6 +11387,9 @@ type CreateReservationJSONRequestBody = CreateReservationRequest
 
 // CreateReservationsBulkJSONRequestBody defines body for CreateReservationsBulk for application/json ContentType.
 type CreateReservationsBulkJSONRequestBody = CreateReservationsBulkRequest
+
+// StopReservationsJSONRequestBody defines body for StopReservations for application/json ContentType.
+type StopReservationsJSONRequestBody = StopReservationsRequest
 
 // UpdateReservationJSONRequestBody defines body for UpdateReservation for application/json ContentType.
 type UpdateReservationJSONRequestBody = UpdateReservationRequest

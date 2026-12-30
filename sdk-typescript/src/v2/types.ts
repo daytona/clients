@@ -4,8 +4,8 @@
  */
 
 import type { OtelApiLike } from './http.js'
-import type { DesktopConfig, DesktopSettings } from './desktop.js'
-export type { DesktopConfig, DesktopEnvironment, DesktopSettings, DesktopResolution } from './desktop.js'
+import type { DesktopConfig, DesktopSettings, MacosDesktopConfig } from './desktop.js'
+export type { DesktopConfig, DesktopEnvironment, DesktopSettings, DesktopResolution, MacosDesktopConfig } from './desktop.js'
 import { optionKeys } from './options.js'
 /** Public V2 SDK types. */
 
@@ -323,12 +323,12 @@ export type SandboxClass = 'linux' | 'macos' | 'gpu'
 /**
  * GPU types the platform offers, for `createGpu()` and a sandbox's
  * `gpuType`: `'gb10'` (a whole NVIDIA DGX Spark, one GPU), `'h100'`
- * (NVIDIA H100) and `'rtx-pro-6000'` (NVIDIA RTX PRO 6000). Open: `createGpu`
- * also takes any other type name, sent unchanged, so a type the platform adds
- * later works before this SDK lists it, and a sandbox reports such a type as
- * the string it is.
+ * (NVIDIA H100), `'rtx-pro-6000'` (NVIDIA RTX PRO 6000) and `'t4'` (NVIDIA
+ * T4). Open: `createGpu` also takes any other type name, sent unchanged, so a
+ * type the platform adds later works before this SDK lists it, and a sandbox
+ * reports such a type as the string it is.
  */
-export type GpuType = 'gb10' | 'h100' | 'rtx-pro-6000'
+export type GpuType = 'gb10' | 'h100' | 'rtx-pro-6000' | 't4'
 
 export interface ImageRef {
   readonly id: string
@@ -836,6 +836,12 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
   readonly secrets?: readonly (string | SandboxSecretAttachment)[]
   /** Physical cores and MiB; omitted axes use the platform defaults. */
   readonly resources?: MacosResources
+  /**
+   * Desktop size in pixels. Persists across stop/start and pause/resume.
+   * An explicit size requires `desktop_resolution` in the reservation's
+   * `software.features`. Omit `desktop` to use 1280x800 on any Mac.
+   */
+  readonly desktop?: MacosDesktopConfig
   /**
    * Keep the sandbox's disk and machine across stop and start, and its memory
    * across pause and resume. A start can run on any Mac of the organization;

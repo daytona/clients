@@ -672,6 +672,17 @@ network error, a 5xx, a timeout), the error's hint names the key to retry with.
 A named create also stamps the name as the label `name`, which the SDKs'
 `find_by_name` matches; a `--label name=…` that disagrees with `--name` is a
 usage error, and so is a blank `--name` (omit it for a generated name).
+
+`sandbox create-macos --image base-macos --desktop-resolution 1920x1080`
+sets the desktop size in pixels. Choose `1280x800` (default), `1600x900` or
+`1920x1080`. With `--file`, use
+`{"image":"base-macos","desktop":{"resolution":{"width":1920,"height":1080}}}`.
+The size applies to screenshots, recordings and mouse coordinates too.
+To request any size, including `1280x800`, check that `daytona reservation get ID`
+lists `desktop_resolution` under `software_features`. If it doesn't, choose
+another reservation or use the default: omit `--desktop-resolution` and remove
+the `desktop` field from any `--file` input.
+
 `sandbox create-macos` checks its sizes (`--cores` at least 4, `--memory` at
 least 4096, `--disk` at least 81920), `--auto-renew` and `--model` (only with
 `--reservation new`; `--model` buys that Mac model instead of the cheapest
@@ -736,8 +747,9 @@ daytona sandbox delete <id>
 
 `--gpu-type` names the GPU type, or several in order of preference
 (repeatable or comma-separated): `gb10` (a whole NVIDIA DGX Spark), `h100`,
-`rtx-pro-6000` (NVIDIA RTX PRO 6000), or any other type name, which is sent
-as given; shell completion offers `gb10`, `h100` and `rtx-pro-6000`. Without
+`rtx-pro-6000` (NVIDIA RTX PRO 6000), `t4` (NVIDIA T4), or any other type
+name, which is sent as given; shell completion offers `gb10`, `h100`,
+`rtx-pro-6000` and `t4`. Without
 it the platform picks its default type.
 `--gpu-count` is the number of GPUs (default 1), each a whole card no other
 sandbox uses. The API validates the types and the count, and names the valid
@@ -1964,7 +1976,7 @@ too. The bodies use the API's request fields, except `builder_sandbox`, whose
 |---|---|
 | `sandbox create` | `image`, `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `cpu_arch`, `cpu_type`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `persistent`, `spot`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-from-snapshot` | `snapshot` (the positional argument wins), `name`, `labels`, `ports`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
-| `sandbox create-macos` | `image`, `name`, `cores`, `memory_mib`, `disk_mib`, `persistent`, `reservation`, `auto_renew`, `model`, `ca_certificates`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
+| `sandbox create-macos` | `image`, `name`, `cores`, `memory_mib`, `disk_mib`, `desktop`, `persistent`, `reservation`, `auto_renew`, `model`, `ca_certificates`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-gpu` | `image` (the positional argument wins), `gpu` (default 1, not `null`; `--gpu-count` wins), `gpu_type` (a type name or an array of names; `null` is the platform's default type), `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox update` | `{"labels": {...}, "lifecycle_policy": {...}}` only: `labels` replaces the label set except the label `name`, which is kept unless the new set names it (then it must equal the sandbox name; `--clear-labels` keeps it too), `lifecycle_policy` takes `timeout_seconds`, `on_timeout`, `idle_expiry_seconds` (`-1` clears), `on_idle_timeout`, `wake_on_request` (boolean). The CLI sends them as two requests (labels first) |
 | `snapshot create` | `name` |

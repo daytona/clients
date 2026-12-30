@@ -45,6 +45,7 @@ from daytona.v2._gen.api.models.build_log_source_changed import BuildLogSourceCh
 from daytona.v2._gen.api.models.build_log_state import BuildLogState as BuildLogState
 from daytona.v2._gen.api.models.build_log_unavailable import BuildLogUnavailable as BuildLogUnavailable
 from daytona.v2._gen.api.models.build_logs_url import BuildLogsUrl as BuildLogsUrl
+from daytona.v2._gen.api.models.builder_sandbox import BuilderSandbox as BuilderSandbox
 from daytona.v2._gen.api.models.change_impact import ChangeImpact as ChangeImpact
 from daytona.v2._gen.api.models.charge import Charge as Charge
 from daytona.v2._gen.api.models.charge_page import ChargePage as ChargePage
@@ -72,6 +73,7 @@ from daytona.v2._gen.api.models.create_project_api_key_request import CreateProj
 from daytona.v2._gen.api.models.create_project_request import CreateProjectRequest as CreateProjectRequest
 from daytona.v2._gen.api.models.create_region_proxy_token_request import CreateRegionProxyTokenRequest as CreateRegionProxyTokenRequest
 from daytona.v2._gen.api.models.create_region_registration_token_request import CreateRegionRegistrationTokenRequest as CreateRegionRegistrationTokenRequest
+from daytona.v2._gen.api.models.create_reservation_moves_request import CreateReservationMovesRequest as CreateReservationMovesRequest
 from daytona.v2._gen.api.models.create_reservation_renewal_request import CreateReservationRenewalRequest as CreateReservationRenewalRequest
 from daytona.v2._gen.api.models.create_reservation_request import CreateReservationRequest as CreateReservationRequest
 from daytona.v2._gen.api.models.create_reservations_bulk_request import CreateReservationsBulkRequest as CreateReservationsBulkRequest
@@ -158,6 +160,8 @@ from daytona.v2._gen.api.models.lookup_invitation_request import LookupInvitatio
 from daytona.v2._gen.api.models.mac_catalog import MacCatalog as MacCatalog
 from daytona.v2._gen.api.models.mac_catalog_model import MacCatalogModel as MacCatalogModel
 from daytona.v2._gen.api.models.mac_catalog_region import MacCatalogRegion as MacCatalogRegion
+from daytona.v2._gen.api.models.mac_desktop import MacDesktop as MacDesktop
+from daytona.v2._gen.api.models.mac_desktop_resolution import MacDesktopResolution as MacDesktopResolution
 from daytona.v2._gen.api.models.mac_model import MacModel as MacModel
 from daytona.v2._gen.api.models.mac_model_list import MacModelList as MacModelList
 from daytona.v2._gen.api.models.mac_price import MacPrice as MacPrice
@@ -278,7 +282,14 @@ from daytona.v2._gen.api.models.registration_token_with_token import Registratio
 from daytona.v2._gen.api.models.registry import Registry as Registry
 from daytona.v2._gen.api.models.registry_kind import RegistryKind as RegistryKind
 from daytona.v2._gen.api.models.registry_page import RegistryPage as RegistryPage
+from daytona.v2._gen.api.models.reservation_end_outcome import ReservationEndOutcome as ReservationEndOutcome
+from daytona.v2._gen.api.models.reservation_end_result import ReservationEndResult as ReservationEndResult
+from daytona.v2._gen.api.models.reservation_ends import ReservationEnds as ReservationEnds
+from daytona.v2._gen.api.models.reservation_move_outcome import ReservationMoveOutcome as ReservationMoveOutcome
+from daytona.v2._gen.api.models.reservation_move_result import ReservationMoveResult as ReservationMoveResult
+from daytona.v2._gen.api.models.reservation_moves import ReservationMoves as ReservationMoves
 from daytona.v2._gen.api.models.reservation_page import ReservationPage as ReservationPage
+from daytona.v2._gen.api.models.reservation_refusal import ReservationRefusal as ReservationRefusal
 from daytona.v2._gen.api.models.resize_sandbox_request import ResizeSandboxRequest as ResizeSandboxRequest
 from daytona.v2._gen.api.models.restart_sandbox_request import RestartSandboxRequest as RestartSandboxRequest
 from daytona.v2._gen.api.models.resume_sandbox_request import ResumeSandboxRequest as ResumeSandboxRequest
@@ -362,6 +373,7 @@ from daytona.v2._gen.api.models.sso_connection import SsoConnection as SsoConnec
 from daytona.v2._gen.api.models.sso_connection_page import SsoConnectionPage as SsoConnectionPage
 from daytona.v2._gen.api.models.sso_setup_link import SsoSetupLink as SsoSetupLink
 from daytona.v2._gen.api.models.start_sandbox_request import StartSandboxRequest as StartSandboxRequest
+from daytona.v2._gen.api.models.stop_reservations_request import StopReservationsRequest as StopReservationsRequest
 from daytona.v2._gen.api.models.storage_limits import StorageLimits as StorageLimits
 from daytona.v2._gen.api.models.timeout_source import TimeoutSource as TimeoutSource
 from daytona.v2._gen.api.models.token_exchange import TokenExchange as TokenExchange

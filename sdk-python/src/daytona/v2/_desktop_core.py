@@ -13,6 +13,7 @@ from .errors import create_error
 from .types import JsonObject, JsonValue
 
 _CONFIG_FIELDS: Final[frozenset[str]] = frozenset({"environment", "resolution"})
+_MACOS_CONFIG_FIELDS: Final[frozenset[str]] = frozenset({"resolution"})
 _RESOLUTION_FIELDS: Final[frozenset[str]] = frozenset({"width", "height"})
 
 
@@ -36,11 +37,11 @@ def _object_fields(value: object, name: str, known: frozenset[str]) -> dict[str,
     return {str(key): item for key, item in value.items()}
 
 
-def desktop_config_body(value: object) -> JsonObject | None:
+def desktop_config_body(value: object, *, macos: bool = False) -> JsonObject | None:
     """The create request's ``desktop`` object, or ``None`` to omit it.
 
     Any mapping is accepted at run time (the public type is
-    :class:`DesktopConfig`), and a :class:`DesktopResolution` or a
+    :class:`DesktopConfig` or :class:`MacosDesktopConfig`), and a :class:`DesktopResolution` or a
     :class:`ComputerUseResolution` as the resolution. Unknown fields, wrong types, a blank environment and a
     resolution without both axes are refused before any request; ``None``
     members are omitted, as every create option is. Supported environments and
@@ -48,7 +49,7 @@ def desktop_config_body(value: object) -> JsonObject | None:
     """
     if value is None:
         return None
-    fields = _object_fields(value, "desktop", _CONFIG_FIELDS)
+    fields = _object_fields(value, "desktop", _MACOS_CONFIG_FIELDS if macos else _CONFIG_FIELDS)
     body: JsonObject = {}
     environment = fields.get("environment")
     if environment is not None:
@@ -79,10 +80,10 @@ def desktop_config_body(value: object) -> JsonObject | None:
             size = axes.get(axis)
             if not isinstance(size, int) or isinstance(size, bool):
                 raise create_error(f"desktop.resolution.{axis} must be an integer", 400, "BAD_REQUEST", "SDK")
-            # The contract's non-negative int32; supported sizes are the server's call.
-            if not 0 <= size <= INT32_MAX:
+            if not (1 if macos else 0) <= size <= INT32_MAX:
+                bound = "positive" if macos else "non-negative"
                 raise create_error(
-                    f"desktop.resolution.{axis} must be a non-negative 32-bit integer",
+                    f"desktop.resolution.{axis} must be a {bound} 32-bit integer",
                     400,
                     "BAD_REQUEST",
                     "SDK",

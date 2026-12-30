@@ -18,7 +18,7 @@ from typing_extensions import Self
 from .. import daytona as _async
 from .._bridge import SyncBridge
 from ..daytona import _UNSET_NETWORK_POLICY
-from ..desktop import DesktopConfig
+from ..desktop import DesktopConfig, MacosDesktopConfig
 from ..image import ImageBuilder
 from ..types import (
     AuditActionList,
@@ -602,6 +602,7 @@ class Daytona:
         /,
         *,
         resources: Optional[MacosResources] = None,
+        desktop: MacosDesktopConfig | None = None,
         name: Optional[str] = None,
         env: Optional[Mapping[str, str]] = None,
         labels: Optional[Mapping[str, str]] = None,
@@ -621,6 +622,13 @@ class Daytona:
         ca_certificates: Optional[Sequence[str]] = None,
     ) -> Sandbox:
         """Create a macOS sandbox on a reserved Mac from a macOS image name.
+
+        ``desktop`` (:class:`MacosDesktopConfig`) sets the desktop size in pixels:
+        1280x800 (default), 1600x900 or 1920x1080. For example, pass
+        ``desktop={"resolution": {"width": 1920, "height": 1080}}``.
+        The size persists across stop/start and pause/resume.
+        An explicit size requires ``desktop_resolution`` in the reservation's
+        ``software.features``. Omit ``desktop`` to use 1280x800 on any Mac.
 
         ``resources`` sizes the sandbox (:class:`MacosResources`: physical CPU
         cores, at least 4; ``memory_mib`` at least 4096; ``disk_mib`` at least 81920,
@@ -702,6 +710,7 @@ class Daytona:
                 lambda: self._impl.create_macos(
                     image,
                     resources=resources,
+                    desktop=desktop,
                     name=name,
                     env=env,
                     labels=labels,

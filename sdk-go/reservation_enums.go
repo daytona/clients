@@ -77,6 +77,8 @@ const (
 	MacReservationFeatureIdentityFetch MacReservationFeature = "identity_fetch"
 	// MacReservationFeatureCACertificates trusts your own certificate authorities in a sandbox.
 	MacReservationFeatureCACertificates MacReservationFeature = "ca_certificates"
+	// MacReservationFeatureDesktopResolution lets a create select the macOS desktop size.
+	MacReservationFeatureDesktopResolution MacReservationFeature = "desktop_resolution"
 )
 
 func reservationStatus(raw string) MacReservationStatus {
@@ -115,7 +117,8 @@ func reservationFeature(raw string) MacReservationFeature {
 	case MacReservationFeatureUnknown, MacReservationFeatureNetworkPolicy, MacReservationFeatureOutboundProxy,
 		MacReservationFeatureOutboundProxyCredentials, MacReservationFeatureOutboundProxyIdentity,
 		MacReservationFeaturePassthroughDomains, MacReservationFeatureIdentityTokens,
-		MacReservationFeatureIdentityFetch, MacReservationFeatureCACertificates:
+		MacReservationFeatureIdentityFetch, MacReservationFeatureCACertificates,
+		MacReservationFeatureDesktopResolution:
 		return MacReservationFeature(raw)
 	default:
 		return MacReservationFeatureUnknown

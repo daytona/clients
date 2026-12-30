@@ -55,6 +55,7 @@ MacReservationFeature = Literal[
     "identity_tokens",
     "identity_fetch",
     "ca_certificates",
+    "desktop_resolution",
     "unknown",
 ]
 # How a macOS sandbox resumed, as reported by the API.
@@ -201,6 +202,8 @@ class GpuType(str, Enum):
     """NVIDIA H100."""
     RTX_PRO_6000 = "rtx-pro-6000"
     """NVIDIA RTX PRO 6000."""
+    T4 = "t4"
+    """NVIDIA T4."""
 
     def __str__(self) -> str:
         return self.value

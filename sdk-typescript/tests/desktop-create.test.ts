@@ -291,7 +291,38 @@ it('surfaces a disabled desktop as FeatureNotEnabledError', async () => {
   }
 })
 
-it.each(['snapshot', 'fork', 'macos'] as const)('refuses desktop on %s through its option-key check', async (source) => {
+it.each([{}, { resolution: { width: 1600, height: 900 } }])('sends the macOS desktop %j without Linux settings', async (desktop) => {
+  const api = await startFakeApi([{ status: 202, body: { id: 'sandbox', status: 'running' } }])
+  const client = clientAt(api.url)
+  try {
+    await client.v2.createMacos('base-macos', { desktop, waitSeconds: 0 })
+    const request = sentRequest(api, 1)
+    expect(request.path).toBe('/sandboxes/macos')
+    expect(jsonBody(request)).toHaveProperty('desktop', desktop)
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it.each([
+  { environment: 'xfce' },
+  { resolution: { width: 1600 } },
+  { resolution: { width: 0, height: 900 } },
+])('refuses an invalid macOS desktop before create: %j', async (desktop) => {
+  const api = await startFakeApi([])
+  const client = clientAt(api.url)
+  try {
+    const options = Object.assign<{ waitSeconds: number }, object>({ waitSeconds: 0 }, { desktop })
+    await expect(client.v2.createMacos('base-macos', options)).rejects.toMatchObject({ code: 'BAD_REQUEST', source: 'SDK' })
+    expect(api.requests).toEqual([])
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it.each(['snapshot', 'fork'] as const)('refuses desktop on %s through its option-key check', async (source) => {
   // Given a desktop option supplied to a route that does not support it.
   const api = await startFakeApi([])
   const client = clientAt(api.url)
@@ -299,8 +330,7 @@ it.each(['snapshot', 'fork', 'macos'] as const)('refuses desktop on %s through i
   try {
     // When validating unsupported create/fork options.
     const pending = source === 'snapshot' ? client.v2.createFromSnapshot('snap_base', options)
-      : source === 'macos' ? client.v2.createMacos('macos', options)
-        : createSandbox('sandbox').fork(options)
+      : createSandbox('sandbox').fork(options)
     // Then the option cannot be silently dropped.
     await expect(pending).rejects.toMatchObject({ code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining('desktop') })
     expect(api.requests).toEqual([])

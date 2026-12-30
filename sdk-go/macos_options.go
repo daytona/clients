@@ -62,6 +62,10 @@ type CreateMacOSOptions struct {
 	SecretAttachments []SandboxSecretAttachment
 	// Resources sizes the sandbox; nil uses the defaults described by MacOSResources.
 	Resources *MacOSResources
+	// Desktop sets the display size, which persists across stop/start and pause/resume.
+	// An explicit size requires MacReservationFeatureDesktopResolution.
+	// Leave Desktop nil to use 1280x800 on any Mac.
+	Desktop *MacOSDesktopConfig
 	// Persistent retains disk across stop/start and memory across pause/resume.
 	Persistent *bool
 	// Reservation selects a reservation ID or "new"; empty uses a fitting reservation.

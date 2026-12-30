@@ -660,8 +660,11 @@ class AsyncSandbox:
         snapshot-restored sandbox the ones captured from its source
         (:class:`DesktopSettings`).
 
-        Not live state: ``computer_use.display.info()`` reports the live
-        display size. Read from every response that carries it: ``get()``,
+        On macOS this is always ``None``, even if you set ``desktop.resolution``
+        at creation. Use ``await sandbox.computer_use.display.info()`` for the
+        live display size.
+
+        Read from every response that carries it: ``get()``,
         ``refresh_data()`` and ``list()`` / ``search()`` items. ``None`` for a
         sandbox without a desktop, and on a ``create*()`` or ``fork()`` handle
         until a read, since those responses have no such field

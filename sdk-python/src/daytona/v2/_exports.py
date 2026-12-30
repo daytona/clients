@@ -9,6 +9,7 @@ ROOT_EXPORTS = [
     "DesktopResolutionJSON",
     "DesktopSettings",
     "DesktopSettingsJSON",
+    "MacosDesktopConfig",
     "AsyncSandboxMcpService",
     "SandboxMcpService",
     "McpEndpoint",

@@ -123,11 +123,12 @@
                     "any_of": [
                       {
                         "type": "string",
-                        "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be ad",
+                        "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). Mo",
                         "enum": [
                           "gb10",
                           "h100",
-                          "rtx-pro-6000"
+                          "rtx-pro-6000",
+                          "t4"
                         ],
                         "open_enum": true
                       },
@@ -144,11 +145,12 @@
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be ad",
+                          "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). Mo",
                           "enum": [
                             "gb10",
                             "h100",
-                            "rtx-pro-6000"
+                            "rtx-pro-6000",
+                            "t4"
                           ],
                           "open_enum": true
                         },
@@ -725,6 +727,17 @@
       "request_body": {
         "type": "object",
         "properties": {
+          "builder_sandbox": {
+            "type": "object",
+            "description": "Where the image is built. Only `region_id` is accepted.",
+            "properties": {
+              "region_id": {
+                "type": "string",
+                "description": "The region to create the image in. When omitted, the project's default\nregion is used, then the organization's, then the platform's default\nregion.",
+                "nullable": true
+              }
+            }
+          },
           "context_upload_id": {
             "type": "string",
             "format": "uuid",
@@ -760,7 +773,7 @@
           },
           "region_id": {
             "type": "string",
-            "description": "The region to create the image in. When omitted, the project's default\nregion is used, then the organization's, then the platform's default\nregion.",
+            "description": "Deprecated: use `builder_sandbox.region_id`.",
             "nullable": true
           },
           "source": {
@@ -939,6 +952,34 @@
             "format": "int64",
             "description": "Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); a create from an im",
             "nullable": true
+          },
+          "desktop": {
+            "type": "object",
+            "description": "Choose the macOS desktop resolution. An empty object or no desktop\nsetting keeps the default of 1280x800. The size applies to the live\ndesktop, screenshots, rec",
+            "properties": {
+              "resolution": {
+                "type": "object",
+                "description": "Desktop size in pixels. Choose one of: 1280x800, 1600x900, 1920x1080. Omit for 1280x800.",
+                "properties": {
+                  "height": {
+                    "type": "integer",
+                    "format": "int32",
+                    "description": "Height in pixels.",
+                    "minimum": 1
+                  },
+                  "width": {
+                    "type": "integer",
+                    "format": "int32",
+                    "description": "Width in pixels.",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "width",
+                  "height"
+                ]
+              }
+            }
           },
           "disk_mib": {
             "type": "integer",
@@ -1194,7 +1235,7 @@
           },
           "image": {
             "type": "string",
-            "description": "The name or `img_…` ID of a platform macOS image such as `base-macos`,\nor a macOS image in this project. You can also use a named project\nimage from another eli"
+            "description": "The name or `img_…` ID of a platform macOS image such as `base-macos`,\nor a macOS image in this project. You can also use a project image\nfrom another eligible "
           },
           "labels": {
             "type": "object",
@@ -3151,7 +3192,7 @@
       "method": "GET",
       "path": "/gpu-catalog",
       "summary": "Get the GPU catalog",
-      "description": "Shows, per region and GPU type, which GPU counts a sandbox is accepted for and which recently could start with default resources. Availability is a recent observation, not a reservation.",
+      "description": "Shows, per region and GPU type, which GPU counts a sandbox is accepted for and which recently could start with default resources. Availability is a recent observation, not a reservation. A row for a region that contains others aggregates the GPU capacity of the locations inside it that have no row of their own.",
       "tags": [
         "catalog"
       ],
@@ -3421,7 +3462,7 @@
         }
       ],
       "responses": {
-        "200": "a62f1f914f3d6867",
+        "200": "fc3de5c52c820e15",
         "401": "fee60531d02df848",
         "403": "fee60531d02df848",
         "404": "fee60531d02df848",
@@ -3484,7 +3525,7 @@
         }
       ],
       "responses": {
-        "200": "93ca1029c4a0920c",
+        "200": "90b7333d1dd090b3",
         "400": "fee60531d02df848",
         "401": "fee60531d02df848",
         "403": "fee60531d02df848",
@@ -4238,7 +4279,7 @@
       "class": "read",
       "policy": "read",
       "responses": {
-        "200": "c1d88e822203bbdc",
+        "200": "4787fd9dbe7e2d41",
         "401": "fee60531d02df848",
         "429": "fee60531d02df848",
         "503": "fee60531d02df848"
@@ -4325,7 +4366,7 @@
         }
       ],
       "responses": {
-        "200": "f0e9c7eb479d9ae5",
+        "200": "7989c0bbf47a5251",
         "400": "fee60531d02df848",
         "401": "fee60531d02df848",
         "403": "fee60531d02df848",
@@ -4726,7 +4767,7 @@
       },
       "request_body_required": true,
       "responses": {
-        "200": "93ca1029c4a0920c",
+        "200": "90b7333d1dd090b3",
         "400": "fee60531d02df848",
         "401": "fee60531d02df848",
         "403": "fee60531d02df848",
@@ -6568,7 +6609,7 @@
       },
       "request_body_required": true,
       "responses": {
-        "200": "a62f1f914f3d6867",
+        "200": "fc3de5c52c820e15",
         "400": "fee60531d02df848",
         "401": "fee60531d02df848",
         "403": "fee60531d02df848",
@@ -6739,7 +6780,7 @@
         }
       ],
       "responses": {
-        "200": "b2e923608acf5e66",
+        "200": "55fc60e0c78c8915",
         "400": "fee60531d02df848",
         "401": "fee60531d02df848",
         "403": "fee60531d02df848",
@@ -6770,6 +6811,7 @@
     "set_secret": "Use the dashboard or CLI to set secret values without passing them through the model.",
     "sign_sandbox_access_url": "Use the sandbox tools; credential-returning operations are not available through the API tools.",
     "sign_sandbox_file_url": "Use sandbox_upload_url or sandbox_download_url.",
+    "stop_reservations": "MCP cannot end Mac reservations. To end one early, use the dashboard. Unused paid time is not refunded.",
     "update_secret": "Use the dashboard or CLI to set secret values without passing them through the model."
   },
   "schemas": {
@@ -8320,6 +8362,74 @@
         "updated_at"
       ]
     },
+    "4787fd9dbe7e2d41": {
+      "type": "object",
+      "description": "The caller's regions.",
+      "properties": {
+        "default_region_id": {
+          "type": "string",
+          "description": "ID of the caller's default region: the project's default region, else\nthe organization's, else the platform's. A client sends a create that\nnames no region to this region's `api_base_url`. `null` when that\nregion is not listed.",
+          "nullable": true
+        },
+        "default_region_pinned": {
+          "type": "boolean",
+          "description": "Whether a create that names no region is placed in the default region.\n`true` when the project or organization sets one. `false`: the create\nis placed in a region that accepts automatic placement."
+        },
+        "regions": {
+          "type": "array",
+          "description": "Every listed region in tree order: Earth first, then each region followed by the regions inside it.",
+          "items": {
+            "type": "object",
+            "description": "A region that can be named in a create.",
+            "properties": {
+              "api_base_url": {
+                "type": "string",
+                "description": "API base URL when this region publishes one.",
+                "nullable": true
+              },
+              "available": {
+                "type": "boolean",
+                "description": "Whether this region can be requested when creating a sandbox. For a region containing other regions, at least one must accept new sandboxes. This is not a health or capacity guarantee."
+              },
+              "classes": {
+                "type": "array",
+                "description": "Sandbox classes (`linux`, `windows`, `gpu`, `macos`) a create naming this region can run, as the deployment's configuration declares them, sorted. For a region containing other regions, the union over the regions inside it that accept automatic placement. Describes configuration, not live capacity. Absent when the classes are not declared: do not filter such a region out for any class. More values may be added.",
+                "items": {
+                  "type": "string"
+                },
+                "nullable": true
+              },
+              "id": {
+                "type": "string",
+                "description": "Region ID, the value a create request names in `region_id`."
+              },
+              "name": {
+                "type": "string",
+                "description": "Display name."
+              },
+              "parent_region_ids": {
+                "type": "array",
+                "description": "IDs of the containing regions, outermost first; the last is the direct parent. Empty for `earth`. All IDs appear in this response. A create that names one of these regions is placed here only if this region accepts automatic placement, and membership does not guarantee capacity.",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "available",
+              "parent_region_ids"
+            ]
+          }
+        }
+      },
+      "required": [
+        "regions",
+        "default_region_id",
+        "default_region_pinned"
+      ]
+    },
     "47cc4f867af9d1e4": {
       "type": "object",
       "properties": {
@@ -8751,6 +8861,536 @@
       },
       "required": [
         "mac_models"
+      ]
+    },
+    "55fc60e0c78c8915": {
+      "type": "object",
+      "description": "The requested sandboxes, after the optional wait.",
+      "properties": {
+        "sandboxes": {
+          "type": "array",
+          "description": "The requested sandboxes.",
+          "items": {
+            "type": "object",
+            "description": "A sandbox and its current configuration.",
+            "properties": {
+              "ca_certificate_fingerprints": {
+                "type": "array",
+                "description": "Lowercase hex SHA-256 fingerprints of this macOS sandbox's CA certificates, in request order without duplicates. Omitted when empty.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "class": {
+                "type": "string",
+                "description": "Sandbox class.",
+                "enum": [
+                  "linux",
+                  "gpu",
+                  "macos"
+                ],
+                "open_enum": true
+              },
+              "cores_max": {
+                "type": "number",
+                "format": "double",
+                "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat, a multiple of 0.5."
+              },
+              "cpu": {
+                "type": "number",
+                "format": "double",
+                "description": "Reserved CPU, in cores (1 core = 2 vCPUs)."
+              },
+              "create_timeout_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Create deadline; absent after the sandbox reaches its target status.\nA create that timed out keeps the deadline that passed.",
+                "nullable": true
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox was created.",
+                "nullable": true
+              },
+              "data_policy": {
+                "type": "string",
+                "description": "The data policy the sandbox was created under. It never changes: a\nlater change to the project's or organization's policy applies only to\nsandboxes created after it.",
+                "enum": [
+                  "standard",
+                  "zdr"
+                ],
+                "open_enum": true
+              },
+              "deleted_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,\nand only when the status is `deleted`; omitted from batch-wait\n(`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays\nreadable for a while after its deletion; after that, reading it\nreturns 404."
+              },
+              "desktop": {
+                "type": "object",
+                "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, for\nevery macOS sandbox, also one created with `desktop.resolution`, and from\nbatch-wait (`GET /sandboxes/batch-wait`) snapshots.",
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "description": "Desktop session the sandbox was created with.",
+                    "enum": [
+                      "xfce",
+                      "gnome"
+                    ],
+                    "open_enum": true
+                  },
+                  "resolution": {
+                    "type": "object",
+                    "description": "Exactly 1024×768, 1280×720, or 1920×1080.",
+                    "properties": {
+                      "height": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Height in pixels.",
+                        "minimum": 0
+                      },
+                      "width": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Width in pixels.",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "width",
+                      "height"
+                    ]
+                  }
+                },
+                "required": [
+                  "environment",
+                  "resolution"
+                ]
+              },
+              "disk_max_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Maximum writable disk size in MiB.",
+                "nullable": true
+              },
+              "disk_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Writable disk size in MiB."
+              },
+              "error": {
+                "type": "string",
+                "description": "Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started.",
+                "nullable": true
+              },
+              "forked_from": {
+                "type": "string",
+                "description": "Source sandbox ID when this sandbox is a fork.",
+                "nullable": true
+              },
+              "gpu_count": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Number of attached GPUs.",
+                "nullable": true
+              },
+              "gpu_type": {
+                "description": "The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.",
+                "any_of": [
+                  {
+                    "type": "string",
+                    "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
+                    "enum": [
+                      "gb10",
+                      "h100",
+                      "rtx-pro-6000",
+                      "t4"
+                    ],
+                    "open_enum": true
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "id": {
+                "type": "string",
+                "description": "The sandbox ID."
+              },
+              "image": {
+                "description": "The image the sandbox was created from; absent when it was created\nfrom a snapshot.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Image used to create a sandbox.",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The image ID."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The image name, when one is assigned.",
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "image_build_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Build ID associated with the sandbox image.",
+                "nullable": true
+              },
+              "image_ref": {
+                "type": "string",
+                "description": "The original image reference when no image resource is associated.",
+                "nullable": true
+              },
+              "imported_from": {
+                "type": "object",
+                "description": "The platform and sandbox ID this sandbox was imported from; absent for\na sandbox created here.",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The resource's ID on the source platform."
+                  },
+                  "platform": {
+                    "type": "string",
+                    "description": "The source platform. `v0` (Daytona v0) is the only value."
+                  }
+                },
+                "required": [
+                  "platform",
+                  "id"
+                ]
+              },
+              "kvm": {
+                "type": "boolean",
+                "description": "Whether the sandbox was created with nested virtualization (`kvm`), so\nit has `/dev/kvm`.",
+                "nullable": true
+              },
+              "labels": {
+                "type": "object",
+                "description": "User-defined sandbox labels.",
+                "additional_properties": {
+                  "type": "string"
+                },
+                "open": true,
+                "nullable": true
+              },
+              "last_activity_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When activity was last observed.",
+                "nullable": true
+              },
+              "last_error": {
+                "description": "Why the last start, resume or restart this sandbox accepted ended without\nrunning it, or null. `QUEUE_TIMEOUT`: it was not placed before\n`start_timeout_at`. Cleared when the next start, resume or restart is accepted.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "description": "Why the last start, resume or restart a sandbox accepted ended without running it.",
+                    "enum": [
+                      "QUEUE_TIMEOUT"
+                    ],
+                    "open_enum": true
+                  }
+                ]
+              },
+              "lifecycle_policy": {
+                "description": "Automatic timeout and idle-expiry behavior.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "The sandbox's lifecycle policy: the configured timeout and idle expiry,\nthe deadlines derived from them, and the activity clock.",
+                    "properties": {
+                      "idle_expiry_seconds": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Configured idle expiry in seconds.",
+                        "nullable": true
+                      },
+                      "idle_timeout_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Absolute idle-expiry deadline, or null when idle expiry is not armed.",
+                        "nullable": true
+                      },
+                      "last_activity_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When activity was last observed, or null when no activity is recorded.",
+                        "nullable": true
+                      },
+                      "last_activity_source": {
+                        "type": "string",
+                        "description": "The kind of activity most recently observed, such as an explicit idle-timer reset (`api`), a running command, or sandbox traffic. Open vocabulary: treat an unrecognized value as sandbox activity.",
+                        "nullable": true
+                      },
+                      "on_idle_timeout": {
+                        "description": "The action run when the idle expiry elapses, or null when idle expiry\nis not armed.",
+                        "one_of": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "string",
+                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                            "enum": [
+                              "stop",
+                              "pause",
+                              "delete"
+                            ],
+                            "open_enum": true
+                          }
+                        ]
+                      },
+                      "on_timeout": {
+                        "description": "The action run when the timeout expires, or null when no timeout is\narmed.",
+                        "one_of": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "string",
+                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                            "enum": [
+                              "stop",
+                              "pause",
+                              "delete"
+                            ],
+                            "open_enum": true
+                          }
+                        ]
+                      },
+                      "timeout_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Absolute timeout deadline, or null when no timeout is armed.",
+                        "nullable": true
+                      },
+                      "timeout_seconds": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Configured timeout in seconds.",
+                        "nullable": true
+                      },
+                      "wake_on_request": {
+                        "type": "boolean",
+                        "description": "Whether incoming traffic resumes the sandbox."
+                      }
+                    },
+                    "required": [
+                      "wake_on_request"
+                    ]
+                  }
+                ]
+              },
+              "mac_boot_mode": {
+                "type": "string",
+                "description": "How a macOS sandbox resumed; absent when it has not resumed.",
+                "nullable": true
+              },
+              "memory_max_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Maximum memory in MiB.",
+                "nullable": true
+              },
+              "memory_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Reserved memory in MiB."
+              },
+              "name": {
+                "type": "string",
+                "description": "The sandbox name."
+              },
+              "persistent": {
+                "type": "boolean",
+                "description": "Whether the sandbox keeps its disk across stop and start.",
+                "nullable": true
+              },
+              "port_map": {
+                "type": "array",
+                "description": "Port assignments reported for the sandbox.",
+                "items": {
+                  "type": "object",
+                  "description": "A port the platform exposes for a sandbox.",
+                  "properties": {
+                    "host_port": {
+                      "type": "integer",
+                      "format": "int32",
+                      "description": "The port exposed on the platform side.",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "proto": {
+                      "type": "string",
+                      "description": "The transport protocol.",
+                      "enum": [
+                        "tcp",
+                        "udp"
+                      ],
+                      "open_enum": true
+                    },
+                    "vm_port": {
+                      "type": "integer",
+                      "format": "int32",
+                      "description": "The port inside the sandbox.",
+                      "minimum": 1,
+                      "maximum": 65535
+                    }
+                  },
+                  "required": [
+                    "host_port",
+                    "vm_port",
+                    "proto"
+                  ]
+                }
+              },
+              "region_id": {
+                "type": "string",
+                "description": "The region the sandbox runs in."
+              },
+              "requested_region_id": {
+                "type": "string",
+                "description": "The region the sandbox was requested in: the `region_id` its create\nnamed or, when the create named none, the default it resolved to (the\nproject's, then the organization's, then `earth`). A restore that names\nno region requests its snapshot's region. A fork names no region and\nreports the region its usage is priced at. When this is a broader\nregion such as `earth`, `region_id` names the narrower region inside it\nthat the sandbox runs in. Equal to `region_id` for a sandbox created\nbefore Daytona recorded the request. Absent from a search result\nindexed before the field existed."
+              },
+              "reservation_id": {
+                "type": "string",
+                "description": "The Mac reservation that the macOS sandbox runs on, or ran on last.\nNull before the sandbox first reaches a Mac; absent for other sandbox\nclasses.",
+                "nullable": true
+              },
+              "snapshot": {
+                "description": "The snapshot the sandbox was created from; absent when it was\ncreated from an image.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Snapshot used to create a sandbox.",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The snapshot ID."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The snapshot name, when one is assigned.",
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "spot": {
+                "type": "boolean",
+                "description": "Whether discounted interruptible capacity was requested.",
+                "nullable": true
+              },
+              "spot_evicted_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When discounted capacity reclaimed the sandbox; absent when it has\nnot been reclaimed.",
+                "nullable": true
+              },
+              "ssh_gateway_host": {
+                "type": "string",
+                "description": "SSH gateway host for the sandbox region.",
+                "nullable": true
+              },
+              "ssh_gateway_port": {
+                "type": "integer",
+                "format": "int32",
+                "description": "SSH gateway port for the sandbox region.",
+                "nullable": true,
+                "minimum": 0
+              },
+              "start_pending": {
+                "type": "boolean",
+                "description": "Whether a start, resume or restart this sandbox accepted has not\nreached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.",
+                "nullable": true
+              },
+              "start_timeout_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Deadline of the pending start, resume or restart; absent when none is pending."
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox most recently started.",
+                "nullable": true
+              },
+              "status": {
+                "type": "string",
+                "description": "Current lifecycle status."
+              },
+              "stopped_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox most recently stopped.",
+                "nullable": true
+              },
+              "toolbox_proxy_url": {
+                "type": "string",
+                "description": "Base URL for sandbox tools.",
+                "nullable": true
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox was last updated.",
+                "nullable": true
+              },
+              "user": {
+                "type": "string",
+                "description": "Default operating-system user.",
+                "nullable": true
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Counter that increases with every change to this sandbox. Compare it\nwith the `version` of a start, resume or restart response to ignore\nolder reads. `0` on a read whose `status` may predate its version:\nread again."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "cpu",
+              "memory_mib",
+              "disk_mib",
+              "cores_max",
+              "port_map",
+              "region_id",
+              "class"
+            ]
+          }
+        }
+      },
+      "required": [
+        "sandboxes"
       ]
     },
     "56939db5c2f3de54": {
@@ -9274,6 +9914,319 @@
         "total_relation"
       ]
     },
+    "7989c0bbf47a5251": {
+      "type": "object",
+      "description": "GET /reservations response.",
+      "properties": {
+        "next_cursor": {
+          "type": "string",
+          "description": "The cursor for the next page, or null on the last page.",
+          "nullable": true
+        },
+        "reservations": {
+          "type": "array",
+          "description": "The reservations in this page.",
+          "items": {
+            "description": "A Mac reservation with its pagination cursor.",
+            "all_of": [
+              {
+                "type": "object",
+                "description": "A Mac reservation.",
+                "properties": {
+                  "activated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation became active.",
+                    "nullable": true
+                  },
+                  "auto_renew": {
+                    "type": "boolean",
+                    "description": "The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. If the Mac fails and no replacement is free by `period_end`, the reservation waits for one for up to 7 more days. While it waits, it takes no new sandboxes and no renewal is charged. The wait ends early if the renewal would be refused, for example because the balance is too low. Once a replacement takes it, it renews by the same rule. Turn `auto_renew` off to end the wait. A reservation with `origin` `auto` ends at `period_end` instead."
+                  },
+                  "auto_renew_when_empty": {
+                    "type": "boolean",
+                    "description": "Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false."
+                  },
+                  "capacity": {
+                    "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
+                        "properties": {
+                          "cores": {
+                            "type": "integer",
+                            "format": "int32",
+                            "description": "CPU cores."
+                          },
+                          "disk_mib": {
+                            "type": "integer",
+                            "format": "int32",
+                            "description": "Sandbox disk in MiB."
+                          },
+                          "memory_mib": {
+                            "type": "integer",
+                            "format": "int32",
+                            "description": "Memory in MiB."
+                          }
+                        },
+                        "required": [
+                          "cores",
+                          "memory_mib",
+                          "disk_mib"
+                        ]
+                      }
+                    ]
+                  },
+                  "created_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation was created."
+                  },
+                  "end_reason": {
+                    "description": "Why the reservation ended, or `null` while it is live.",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "expired",
+                          "released",
+                          "charge_failed",
+                          "not_accepted",
+                          "reissued",
+                          "operator"
+                        ],
+                        "open_enum": true
+                      }
+                    ]
+                  },
+                  "ended_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation ended.",
+                    "nullable": true
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "The reservation ID."
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
+                    "nullable": true
+                  },
+                  "org_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The organization ID."
+                  },
+                  "origin": {
+                    "type": "string",
+                    "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
+                    "enum": [
+                      "explicit",
+                      "auto"
+                    ],
+                    "open_enum": true
+                  },
+                  "pending_mac_started_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
+                    "nullable": true
+                  },
+                  "period_end": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts. Moves later when a replacement Mac takes an auto-renewing reservation shortly before this time or after it, so the renewal has time to complete.",
+                    "nullable": true
+                  },
+                  "period_n": {
+                    "type": "integer",
+                    "format": "int32",
+                    "description": "The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods."
+                  },
+                  "period_seconds": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once."
+                  },
+                  "period_started_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the first paid period started. Renewals do not change it.",
+                    "nullable": true
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The project the reservation belongs to: the one whose key bought it, or\nthe one it was last moved to (`POST /orgs/{org_id}/reservations/move`). The reservation serves\nevery project of the organization, unless the organization ties\nreservations to their project; then it serves only this one. This\nproject's monthly budget gates its renewals, manual and automatic,\nwhich answer `PROJECT_BUDGET_EXCEEDED` while the project is held.\nOnly this project can renew the reservation or change its auto-renew\nsettings. If the project was deleted, other projects of the organization\ncan turn those settings off, end the reservation, or move it to a project\nthat exists.\nCharges made before a move to another project stay with the project that\npaid them."
+                  },
+                  "region_id": {
+                    "type": "string",
+                    "description": "The reservation region."
+                  },
+                  "reissued_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Set when the reservation moved to another Mac after a Mac failure.",
+                    "nullable": true
+                  },
+                  "renewal_error": {
+                    "type": "string",
+                    "description": "Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.",
+                    "nullable": true
+                  },
+                  "renewal_pending": {
+                    "type": "boolean",
+                    "description": "A renewal charge is still waiting for billing's answer."
+                  },
+                  "resources_used": {
+                    "type": "object",
+                    "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
+                    "properties": {
+                      "cores": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "CPU cores."
+                      },
+                      "disk_mib": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Sandbox disk in MiB."
+                      },
+                      "memory_mib": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Memory in MiB."
+                      }
+                    },
+                    "required": [
+                      "cores",
+                      "memory_mib",
+                      "disk_mib"
+                    ]
+                  },
+                  "slots_used": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`)."
+                  },
+                  "software": {
+                    "description": "The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "description": "The software on a reservation's Mac, as the Mac last reported it.",
+                        "properties": {
+                          "build_sha": {
+                            "type": "string",
+                            "description": "The build identifier of the Mac's software. Null when the Mac did not report one.",
+                            "nullable": true
+                          },
+                          "built_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "When the Mac's software was built. Null when unknown.",
+                            "nullable": true
+                          },
+                          "features": {
+                            "type": "array",
+                            "description": "The create options this Mac supports. A create that names this reservation and uses one that is not listed is refused. A listed option does not mean that the Mac can take another sandbox now.",
+                            "items": {
+                              "type": "string",
+                              "description": "A create option that needs support from the Mac.\n\n- `network_policy`: limit the sandbox's outbound network access with `network_policy`.\n- `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`.\n- `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`.\n- `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`.\n- `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them.\n- `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.\n- `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.\n- `ca_certificates`: trust your own certificate authorities with `ca_certificates`.\n- `desktop_resolution`: choose the desktop size with `desktop.resolution`.",
+                              "enum": [
+                                "network_policy",
+                                "outbound_proxy",
+                                "outbound_proxy_credentials",
+                                "outbound_proxy_identity",
+                                "passthrough_domains",
+                                "identity_tokens",
+                                "identity_fetch",
+                                "ca_certificates",
+                                "desktop_resolution"
+                              ],
+                              "open_enum": true
+                            }
+                          },
+                          "version": {
+                            "type": "string",
+                            "description": "The Daytona release the Mac's software belongs to. Builds between two releases report the same version; `build_sha` tells them apart. Null when the Mac did not report one.",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "features"
+                        ]
+                      }
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "description": "The reservation status.",
+                    "enum": [
+                      "pending_charge",
+                      "pending_mac",
+                      "active",
+                      "ending",
+                      "released",
+                      "failed"
+                    ],
+                    "open_enum": true
+                  },
+                  "term_days": {
+                    "type": "integer",
+                    "format": "int32",
+                    "description": "The length of the term the reservation was bought with, in days: 1 or 30. Automatic renewal adds one term of this length. Manual renewals add 24-hour periods. Not set for reservations bought with `periods`.",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "id",
+                  "org_id",
+                  "project_id",
+                  "region_id",
+                  "status",
+                  "origin",
+                  "auto_renew",
+                  "slots_used",
+                  "period_n",
+                  "period_seconds",
+                  "renewal_pending",
+                  "created_at",
+                  "resources_used"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "cursor": {
+                    "type": "string",
+                    "description": "Opaque token that resumes immediately after this reservation."
+                  }
+                },
+                "required": [
+                  "cursor"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "reservations"
+      ]
+    },
     "7b00ec1e82bed5e3": {
       "type": "object",
       "description": "An organization's limits and current usage. Some organization limits are not returned. Daytona determines them for each organization to keep the platform available for everyone. A create that reaches one is refused with `LIMIT_EXCEEDED`; contact support to request a higher limit.",
@@ -9780,7 +10733,7 @@
         "id"
       ]
     },
-    "93ca1029c4a0920c": {
+    "90b7333d1dd090b3": {
       "type": "object",
       "description": "A sandbox and its current configuration.",
       "properties": {
@@ -9839,7 +10792,7 @@
         },
         "desktop": {
           "type": "object",
-          "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, and\nfrom batch-wait (`GET /sandboxes/batch-wait`) snapshots.",
+          "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, for\nevery macOS sandbox, also one created with `desktop.resolution`, and from\nbatch-wait (`GET /sandboxes/batch-wait`) snapshots.",
           "properties": {
             "environment": {
               "type": "string",
@@ -9910,11 +10863,12 @@
           "any_of": [
             {
               "type": "string",
-              "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
+              "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
               "enum": [
                 "gb10",
                 "h100",
-                "rtx-pro-6000"
+                "rtx-pro-6000",
+                "t4"
               ],
               "open_enum": true
             },
@@ -10176,6 +11130,10 @@
         "region_id": {
           "type": "string",
           "description": "The region the sandbox runs in."
+        },
+        "requested_region_id": {
+          "type": "string",
+          "description": "The region the sandbox was requested in: the `region_id` its create\nnamed or, when the create named none, the default it resolved to (the\nproject's, then the organization's, then `earth`). A restore that names\nno region requests its snapshot's region. A fork names no region and\nreports the region its usage is priced at. When this is a broader\nregion such as `earth`, `region_id` names the narrower region inside it\nthat the sandbox runs in. Equal to `region_id` for a sandbox created\nbefore Daytona recorded the request. Absent from a search result\nindexed before the field existed."
         },
         "reservation_id": {
           "type": "string",
@@ -10527,283 +11485,6 @@
         "regions"
       ]
     },
-    "a62f1f914f3d6867": {
-      "type": "object",
-      "description": "A Mac reservation.",
-      "properties": {
-        "activated_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the reservation became active.",
-          "nullable": true
-        },
-        "auto_renew": {
-          "type": "boolean",
-          "description": "The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. If the Mac fails and no replacement is free by `period_end`, the reservation waits for one for up to 7 more days. While it waits, it takes no new sandboxes and no renewal is charged. The wait ends early if the renewal would be refused, for example because the balance is too low. Once a replacement takes it, it renews by the same rule. Turn `auto_renew` off to end the wait. A reservation with `origin` `auto` ends at `period_end` instead."
-        },
-        "auto_renew_when_empty": {
-          "type": "boolean",
-          "description": "Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false."
-        },
-        "capacity": {
-          "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
-              "properties": {
-                "cores": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "CPU cores."
-                },
-                "disk_mib": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Sandbox disk in MiB."
-                },
-                "memory_mib": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Memory in MiB."
-                }
-              },
-              "required": [
-                "cores",
-                "memory_mib",
-                "disk_mib"
-              ]
-            }
-          ]
-        },
-        "created_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the reservation was created."
-        },
-        "end_reason": {
-          "description": "Why the reservation ended, or `null` while it is live.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "string",
-              "enum": [
-                "expired",
-                "released",
-                "charge_failed",
-                "not_accepted",
-                "reissued",
-                "operator"
-              ],
-              "open_enum": true
-            }
-          ]
-        },
-        "ended_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the reservation ended.",
-          "nullable": true
-        },
-        "id": {
-          "type": "string",
-          "description": "The reservation ID."
-        },
-        "model": {
-          "type": "string",
-          "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
-          "nullable": true
-        },
-        "org_id": {
-          "type": "string",
-          "format": "uuid",
-          "description": "The organization ID."
-        },
-        "origin": {
-          "type": "string",
-          "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
-          "enum": [
-            "explicit",
-            "auto"
-          ],
-          "open_enum": true
-        },
-        "pending_mac_started_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
-          "nullable": true
-        },
-        "period_end": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts. Moves later when a replacement Mac takes an auto-renewing reservation shortly before this time or after it, so the renewal has time to complete.",
-          "nullable": true
-        },
-        "period_n": {
-          "type": "integer",
-          "format": "int32",
-          "description": "The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods."
-        },
-        "period_seconds": {
-          "type": "integer",
-          "format": "int64",
-          "description": "The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once."
-        },
-        "period_started_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the first paid period started. Renewals do not change it.",
-          "nullable": true
-        },
-        "project_id": {
-          "type": "string",
-          "format": "uuid",
-          "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization, unless the organization ties\nreservations to their project; then it serves only this one. This\nproject's monthly budget gates its renewals, manual and automatic,\nwhich answer `PROJECT_BUDGET_EXCEEDED` while the project is held.\nOnly this project can renew the reservation or change its auto-renew\nsettings. If the project was deleted, other projects of the organization\ncan only turn those settings off."
-        },
-        "region_id": {
-          "type": "string",
-          "description": "The reservation region."
-        },
-        "reissued_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Set when the reservation moved to another Mac after a Mac failure.",
-          "nullable": true
-        },
-        "renewal_error": {
-          "type": "string",
-          "description": "Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.",
-          "nullable": true
-        },
-        "renewal_pending": {
-          "type": "boolean",
-          "description": "A renewal charge is still waiting for billing's answer."
-        },
-        "resources_used": {
-          "type": "object",
-          "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
-          "properties": {
-            "cores": {
-              "type": "integer",
-              "format": "int32",
-              "description": "CPU cores."
-            },
-            "disk_mib": {
-              "type": "integer",
-              "format": "int32",
-              "description": "Sandbox disk in MiB."
-            },
-            "memory_mib": {
-              "type": "integer",
-              "format": "int32",
-              "description": "Memory in MiB."
-            }
-          },
-          "required": [
-            "cores",
-            "memory_mib",
-            "disk_mib"
-          ]
-        },
-        "slots_used": {
-          "type": "integer",
-          "format": "int64",
-          "description": "macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`)."
-        },
-        "software": {
-          "description": "The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "description": "The software on a reservation's Mac, as the Mac last reported it.",
-              "properties": {
-                "build_sha": {
-                  "type": "string",
-                  "description": "The build identifier of the Mac's software. Null when the Mac did not report one.",
-                  "nullable": true
-                },
-                "built_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "description": "When the Mac's software was built. Null when unknown.",
-                  "nullable": true
-                },
-                "features": {
-                  "type": "array",
-                  "description": "The create options this Mac supports. A create that names this reservation and uses one that is not listed is refused. A listed option does not mean that the Mac can take another sandbox now.",
-                  "items": {
-                    "type": "string",
-                    "description": "A create option that needs support from the Mac.\n\n- `network_policy`: limit the sandbox's outbound network access with `network_policy`.\n- `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`.\n- `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`.\n- `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`.\n- `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them.\n- `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.\n- `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.\n- `ca_certificates`: trust your own certificate authorities with `ca_certificates`.",
-                    "enum": [
-                      "network_policy",
-                      "outbound_proxy",
-                      "outbound_proxy_credentials",
-                      "outbound_proxy_identity",
-                      "passthrough_domains",
-                      "identity_tokens",
-                      "identity_fetch",
-                      "ca_certificates"
-                    ],
-                    "open_enum": true
-                  }
-                },
-                "version": {
-                  "type": "string",
-                  "description": "The Daytona release the Mac's software belongs to. Builds between two releases report the same version; `build_sha` tells them apart. Null when the Mac did not report one.",
-                  "nullable": true
-                }
-              },
-              "required": [
-                "features"
-              ]
-            }
-          ]
-        },
-        "status": {
-          "type": "string",
-          "description": "The reservation status.",
-          "enum": [
-            "pending_charge",
-            "pending_mac",
-            "active",
-            "ending",
-            "released",
-            "failed"
-          ],
-          "open_enum": true
-        },
-        "term_days": {
-          "type": "integer",
-          "format": "int32",
-          "description": "The length of the term the reservation was bought with, in days: 1 or 30. Automatic renewal adds one term of this length. Manual renewals add 24-hour periods. Not set for reservations bought with `periods`.",
-          "nullable": true
-        }
-      },
-      "required": [
-        "id",
-        "org_id",
-        "project_id",
-        "region_id",
-        "status",
-        "origin",
-        "auto_renew",
-        "slots_used",
-        "period_n",
-        "period_seconds",
-        "renewal_pending",
-        "created_at",
-        "resources_used"
-      ]
-    },
     "af7aa559adf59ad8": {
       "type": "object",
       "description": "A page of snapshots.",
@@ -10972,531 +11653,6 @@
       },
       "required": [
         "roles"
-      ]
-    },
-    "b2e923608acf5e66": {
-      "type": "object",
-      "description": "The requested sandboxes, after the optional wait.",
-      "properties": {
-        "sandboxes": {
-          "type": "array",
-          "description": "The requested sandboxes.",
-          "items": {
-            "type": "object",
-            "description": "A sandbox and its current configuration.",
-            "properties": {
-              "ca_certificate_fingerprints": {
-                "type": "array",
-                "description": "Lowercase hex SHA-256 fingerprints of this macOS sandbox's CA certificates, in request order without duplicates. Omitted when empty.",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "class": {
-                "type": "string",
-                "description": "Sandbox class.",
-                "enum": [
-                  "linux",
-                  "gpu",
-                  "macos"
-                ],
-                "open_enum": true
-              },
-              "cores_max": {
-                "type": "number",
-                "format": "double",
-                "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat, a multiple of 0.5."
-              },
-              "cpu": {
-                "type": "number",
-                "format": "double",
-                "description": "Reserved CPU, in cores (1 core = 2 vCPUs)."
-              },
-              "create_timeout_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "Create deadline; absent after the sandbox reaches its target status.\nA create that timed out keeps the deadline that passed.",
-                "nullable": true
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox was created.",
-                "nullable": true
-              },
-              "data_policy": {
-                "type": "string",
-                "description": "The data policy the sandbox was created under. It never changes: a\nlater change to the project's or organization's policy applies only to\nsandboxes created after it.",
-                "enum": [
-                  "standard",
-                  "zdr"
-                ],
-                "open_enum": true
-              },
-              "deleted_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,\nand only when the status is `deleted`; omitted from batch-wait\n(`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays\nreadable for a while after its deletion; after that, reading it\nreturns 404."
-              },
-              "desktop": {
-                "type": "object",
-                "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, and\nfrom batch-wait (`GET /sandboxes/batch-wait`) snapshots.",
-                "properties": {
-                  "environment": {
-                    "type": "string",
-                    "description": "Desktop session the sandbox was created with.",
-                    "enum": [
-                      "xfce",
-                      "gnome"
-                    ],
-                    "open_enum": true
-                  },
-                  "resolution": {
-                    "type": "object",
-                    "description": "Exactly 1024×768, 1280×720, or 1920×1080.",
-                    "properties": {
-                      "height": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Height in pixels.",
-                        "minimum": 0
-                      },
-                      "width": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Width in pixels.",
-                        "minimum": 0
-                      }
-                    },
-                    "required": [
-                      "width",
-                      "height"
-                    ]
-                  }
-                },
-                "required": [
-                  "environment",
-                  "resolution"
-                ]
-              },
-              "disk_max_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Maximum writable disk size in MiB.",
-                "nullable": true
-              },
-              "disk_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Writable disk size in MiB."
-              },
-              "error": {
-                "type": "string",
-                "description": "Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started.",
-                "nullable": true
-              },
-              "forked_from": {
-                "type": "string",
-                "description": "Source sandbox ID when this sandbox is a fork.",
-                "nullable": true
-              },
-              "gpu_count": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Number of attached GPUs.",
-                "nullable": true
-              },
-              "gpu_type": {
-                "description": "The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.",
-                "any_of": [
-                  {
-                    "type": "string",
-                    "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
-                    "enum": [
-                      "gb10",
-                      "h100",
-                      "rtx-pro-6000"
-                    ],
-                    "open_enum": true
-                  },
-                  {
-                    "type": "string"
-                  }
-                ]
-              },
-              "id": {
-                "type": "string",
-                "description": "The sandbox ID."
-              },
-              "image": {
-                "description": "The image the sandbox was created from; absent when it was created\nfrom a snapshot.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "Image used to create a sandbox.",
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "description": "The image ID."
-                      },
-                      "name": {
-                        "type": "string",
-                        "description": "The image name, when one is assigned.",
-                        "nullable": true
-                      }
-                    },
-                    "required": [
-                      "id"
-                    ]
-                  }
-                ]
-              },
-              "image_build_id": {
-                "type": "string",
-                "format": "uuid",
-                "description": "Build ID associated with the sandbox image.",
-                "nullable": true
-              },
-              "image_ref": {
-                "type": "string",
-                "description": "The original image reference when no image resource is associated.",
-                "nullable": true
-              },
-              "imported_from": {
-                "type": "object",
-                "description": "The platform and sandbox ID this sandbox was imported from; absent for\na sandbox created here.",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "description": "The resource's ID on the source platform."
-                  },
-                  "platform": {
-                    "type": "string",
-                    "description": "The source platform. `v0` (Daytona v0) is the only value."
-                  }
-                },
-                "required": [
-                  "platform",
-                  "id"
-                ]
-              },
-              "kvm": {
-                "type": "boolean",
-                "description": "Whether the sandbox was created with nested virtualization (`kvm`), so\nit has `/dev/kvm`.",
-                "nullable": true
-              },
-              "labels": {
-                "type": "object",
-                "description": "User-defined sandbox labels.",
-                "additional_properties": {
-                  "type": "string"
-                },
-                "open": true,
-                "nullable": true
-              },
-              "last_activity_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When activity was last observed.",
-                "nullable": true
-              },
-              "last_error": {
-                "description": "Why the last start, resume or restart this sandbox accepted ended without\nrunning it, or null. `QUEUE_TIMEOUT`: it was not placed before\n`start_timeout_at`. Cleared when the next start, resume or restart is accepted.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "string",
-                    "description": "Why the last start, resume or restart a sandbox accepted ended without running it.",
-                    "enum": [
-                      "QUEUE_TIMEOUT"
-                    ],
-                    "open_enum": true
-                  }
-                ]
-              },
-              "lifecycle_policy": {
-                "description": "Automatic timeout and idle-expiry behavior.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "The sandbox's lifecycle policy: the configured timeout and idle expiry,\nthe deadlines derived from them, and the activity clock.",
-                    "properties": {
-                      "idle_expiry_seconds": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Configured idle expiry in seconds.",
-                        "nullable": true
-                      },
-                      "idle_timeout_at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "description": "Absolute idle-expiry deadline, or null when idle expiry is not armed.",
-                        "nullable": true
-                      },
-                      "last_activity_at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "description": "When activity was last observed, or null when no activity is recorded.",
-                        "nullable": true
-                      },
-                      "last_activity_source": {
-                        "type": "string",
-                        "description": "The kind of activity most recently observed, such as an explicit idle-timer reset (`api`), a running command, or sandbox traffic. Open vocabulary: treat an unrecognized value as sandbox activity.",
-                        "nullable": true
-                      },
-                      "on_idle_timeout": {
-                        "description": "The action run when the idle expiry elapses, or null when idle expiry\nis not armed.",
-                        "one_of": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "string",
-                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
-                            "enum": [
-                              "stop",
-                              "pause",
-                              "delete"
-                            ],
-                            "open_enum": true
-                          }
-                        ]
-                      },
-                      "on_timeout": {
-                        "description": "The action run when the timeout expires, or null when no timeout is\narmed.",
-                        "one_of": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "string",
-                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
-                            "enum": [
-                              "stop",
-                              "pause",
-                              "delete"
-                            ],
-                            "open_enum": true
-                          }
-                        ]
-                      },
-                      "timeout_at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "description": "Absolute timeout deadline, or null when no timeout is armed.",
-                        "nullable": true
-                      },
-                      "timeout_seconds": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Configured timeout in seconds.",
-                        "nullable": true
-                      },
-                      "wake_on_request": {
-                        "type": "boolean",
-                        "description": "Whether incoming traffic resumes the sandbox."
-                      }
-                    },
-                    "required": [
-                      "wake_on_request"
-                    ]
-                  }
-                ]
-              },
-              "mac_boot_mode": {
-                "type": "string",
-                "description": "How a macOS sandbox resumed; absent when it has not resumed.",
-                "nullable": true
-              },
-              "memory_max_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Maximum memory in MiB.",
-                "nullable": true
-              },
-              "memory_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Reserved memory in MiB."
-              },
-              "name": {
-                "type": "string",
-                "description": "The sandbox name."
-              },
-              "persistent": {
-                "type": "boolean",
-                "description": "Whether the sandbox keeps its disk across stop and start.",
-                "nullable": true
-              },
-              "port_map": {
-                "type": "array",
-                "description": "Port assignments reported for the sandbox.",
-                "items": {
-                  "type": "object",
-                  "description": "A port the platform exposes for a sandbox.",
-                  "properties": {
-                    "host_port": {
-                      "type": "integer",
-                      "format": "int32",
-                      "description": "The port exposed on the platform side.",
-                      "minimum": 1,
-                      "maximum": 65535
-                    },
-                    "proto": {
-                      "type": "string",
-                      "description": "The transport protocol.",
-                      "enum": [
-                        "tcp",
-                        "udp"
-                      ],
-                      "open_enum": true
-                    },
-                    "vm_port": {
-                      "type": "integer",
-                      "format": "int32",
-                      "description": "The port inside the sandbox.",
-                      "minimum": 1,
-                      "maximum": 65535
-                    }
-                  },
-                  "required": [
-                    "host_port",
-                    "vm_port",
-                    "proto"
-                  ]
-                }
-              },
-              "region_id": {
-                "type": "string",
-                "description": "The region the sandbox runs in."
-              },
-              "reservation_id": {
-                "type": "string",
-                "description": "The Mac reservation that the macOS sandbox runs on, or ran on last.\nNull before the sandbox first reaches a Mac; absent for other sandbox\nclasses.",
-                "nullable": true
-              },
-              "snapshot": {
-                "description": "The snapshot the sandbox was created from; absent when it was\ncreated from an image.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "Snapshot used to create a sandbox.",
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "description": "The snapshot ID."
-                      },
-                      "name": {
-                        "type": "string",
-                        "description": "The snapshot name, when one is assigned.",
-                        "nullable": true
-                      }
-                    },
-                    "required": [
-                      "id"
-                    ]
-                  }
-                ]
-              },
-              "spot": {
-                "type": "boolean",
-                "description": "Whether discounted interruptible capacity was requested.",
-                "nullable": true
-              },
-              "spot_evicted_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When discounted capacity reclaimed the sandbox; absent when it has\nnot been reclaimed.",
-                "nullable": true
-              },
-              "ssh_gateway_host": {
-                "type": "string",
-                "description": "SSH gateway host for the sandbox region.",
-                "nullable": true
-              },
-              "ssh_gateway_port": {
-                "type": "integer",
-                "format": "int32",
-                "description": "SSH gateway port for the sandbox region.",
-                "nullable": true,
-                "minimum": 0
-              },
-              "start_pending": {
-                "type": "boolean",
-                "description": "Whether a start, resume or restart this sandbox accepted has not\nreached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.",
-                "nullable": true
-              },
-              "start_timeout_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "Deadline of the pending start, resume or restart; absent when none is pending."
-              },
-              "started_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox most recently started.",
-                "nullable": true
-              },
-              "status": {
-                "type": "string",
-                "description": "Current lifecycle status."
-              },
-              "stopped_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox most recently stopped.",
-                "nullable": true
-              },
-              "toolbox_proxy_url": {
-                "type": "string",
-                "description": "Base URL for sandbox tools.",
-                "nullable": true
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox was last updated.",
-                "nullable": true
-              },
-              "user": {
-                "type": "string",
-                "description": "Default operating-system user.",
-                "nullable": true
-              },
-              "version": {
-                "type": "integer",
-                "format": "int64",
-                "description": "Counter that increases with every change to this sandbox. Compare it\nwith the `version` of a start, resume or restart response to ignore\nolder reads. `0` on a read whose `status` may predate its version:\nread again."
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "status",
-              "cpu",
-              "memory_mib",
-              "disk_mib",
-              "cores_max",
-              "port_map",
-              "region_id",
-              "class"
-            ]
-          }
-        }
-      },
-      "required": [
-        "sandboxes"
       ]
     },
     "b8ee14bf636b3cea": {
@@ -11930,66 +12086,6 @@
         "platform",
         "default",
         "deprecated"
-      ]
-    },
-    "c1d88e822203bbdc": {
-      "type": "object",
-      "description": "The caller's regions.",
-      "properties": {
-        "default_region_id": {
-          "type": "string",
-          "description": "ID of the caller's default region: the project's default region, else\nthe organization's, else the platform's. A client sends a create that\nnames no region to this region's `api_base_url`. `null` when that\nregion is not listed.",
-          "nullable": true
-        },
-        "default_region_pinned": {
-          "type": "boolean",
-          "description": "Whether a create that names no region is placed in the default region.\n`true` when the project or organization sets one. `false`: the create\nis placed in a region that accepts automatic placement."
-        },
-        "regions": {
-          "type": "array",
-          "description": "Every listed region in tree order: Earth first, then each region followed by the regions inside it.",
-          "items": {
-            "type": "object",
-            "description": "A region that can be named in a create.",
-            "properties": {
-              "api_base_url": {
-                "type": "string",
-                "description": "API base URL when this region publishes one.",
-                "nullable": true
-              },
-              "available": {
-                "type": "boolean",
-                "description": "Whether this region can be requested when creating a sandbox. For a region containing other regions, at least one must accept new sandboxes. This is not a health or capacity guarantee."
-              },
-              "id": {
-                "type": "string",
-                "description": "Region ID, the value a create request names in `region_id`."
-              },
-              "name": {
-                "type": "string",
-                "description": "Display name."
-              },
-              "parent_region_ids": {
-                "type": "array",
-                "description": "IDs of the containing regions, outermost first; the last is the direct parent. Empty for `earth`. All IDs appear in this response. A create that names one of these regions is placed here only if this region accepts automatic placement, and membership does not guarantee capacity.",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "available",
-              "parent_region_ids"
-            ]
-          }
-        }
-      },
-      "required": [
-        "regions",
-        "default_region_id",
-        "default_region_pinned"
       ]
     },
     "c251b37d8ba62d47": {
@@ -12868,318 +12964,6 @@
         "cpu_types"
       ]
     },
-    "f0e9c7eb479d9ae5": {
-      "type": "object",
-      "description": "GET /reservations response.",
-      "properties": {
-        "next_cursor": {
-          "type": "string",
-          "description": "The cursor for the next page, or null on the last page.",
-          "nullable": true
-        },
-        "reservations": {
-          "type": "array",
-          "description": "The reservations in this page.",
-          "items": {
-            "description": "A Mac reservation with its pagination cursor.",
-            "all_of": [
-              {
-                "type": "object",
-                "description": "A Mac reservation.",
-                "properties": {
-                  "activated_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When the reservation became active.",
-                    "nullable": true
-                  },
-                  "auto_renew": {
-                    "type": "boolean",
-                    "description": "The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. If the Mac fails and no replacement is free by `period_end`, the reservation waits for one for up to 7 more days. While it waits, it takes no new sandboxes and no renewal is charged. The wait ends early if the renewal would be refused, for example because the balance is too low. Once a replacement takes it, it renews by the same rule. Turn `auto_renew` off to end the wait. A reservation with `origin` `auto` ends at `period_end` instead."
-                  },
-                  "auto_renew_when_empty": {
-                    "type": "boolean",
-                    "description": "Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false."
-                  },
-                  "capacity": {
-                    "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
-                    "one_of": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "object",
-                        "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
-                        "properties": {
-                          "cores": {
-                            "type": "integer",
-                            "format": "int32",
-                            "description": "CPU cores."
-                          },
-                          "disk_mib": {
-                            "type": "integer",
-                            "format": "int32",
-                            "description": "Sandbox disk in MiB."
-                          },
-                          "memory_mib": {
-                            "type": "integer",
-                            "format": "int32",
-                            "description": "Memory in MiB."
-                          }
-                        },
-                        "required": [
-                          "cores",
-                          "memory_mib",
-                          "disk_mib"
-                        ]
-                      }
-                    ]
-                  },
-                  "created_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When the reservation was created."
-                  },
-                  "end_reason": {
-                    "description": "Why the reservation ended, or `null` while it is live.",
-                    "one_of": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "expired",
-                          "released",
-                          "charge_failed",
-                          "not_accepted",
-                          "reissued",
-                          "operator"
-                        ],
-                        "open_enum": true
-                      }
-                    ]
-                  },
-                  "ended_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When the reservation ended.",
-                    "nullable": true
-                  },
-                  "id": {
-                    "type": "string",
-                    "description": "The reservation ID."
-                  },
-                  "model": {
-                    "type": "string",
-                    "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
-                    "nullable": true
-                  },
-                  "org_id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "The organization ID."
-                  },
-                  "origin": {
-                    "type": "string",
-                    "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
-                    "enum": [
-                      "explicit",
-                      "auto"
-                    ],
-                    "open_enum": true
-                  },
-                  "pending_mac_started_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
-                    "nullable": true
-                  },
-                  "period_end": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts. Moves later when a replacement Mac takes an auto-renewing reservation shortly before this time or after it, so the renewal has time to complete.",
-                    "nullable": true
-                  },
-                  "period_n": {
-                    "type": "integer",
-                    "format": "int32",
-                    "description": "The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods."
-                  },
-                  "period_seconds": {
-                    "type": "integer",
-                    "format": "int64",
-                    "description": "The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once."
-                  },
-                  "period_started_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When the first paid period started. Renewals do not change it.",
-                    "nullable": true
-                  },
-                  "project_id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization, unless the organization ties\nreservations to their project; then it serves only this one. This\nproject's monthly budget gates its renewals, manual and automatic,\nwhich answer `PROJECT_BUDGET_EXCEEDED` while the project is held.\nOnly this project can renew the reservation or change its auto-renew\nsettings. If the project was deleted, other projects of the organization\ncan only turn those settings off."
-                  },
-                  "region_id": {
-                    "type": "string",
-                    "description": "The reservation region."
-                  },
-                  "reissued_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "Set when the reservation moved to another Mac after a Mac failure.",
-                    "nullable": true
-                  },
-                  "renewal_error": {
-                    "type": "string",
-                    "description": "Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.",
-                    "nullable": true
-                  },
-                  "renewal_pending": {
-                    "type": "boolean",
-                    "description": "A renewal charge is still waiting for billing's answer."
-                  },
-                  "resources_used": {
-                    "type": "object",
-                    "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
-                    "properties": {
-                      "cores": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "CPU cores."
-                      },
-                      "disk_mib": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Sandbox disk in MiB."
-                      },
-                      "memory_mib": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Memory in MiB."
-                      }
-                    },
-                    "required": [
-                      "cores",
-                      "memory_mib",
-                      "disk_mib"
-                    ]
-                  },
-                  "slots_used": {
-                    "type": "integer",
-                    "format": "int64",
-                    "description": "macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`)."
-                  },
-                  "software": {
-                    "description": "The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.",
-                    "one_of": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "object",
-                        "description": "The software on a reservation's Mac, as the Mac last reported it.",
-                        "properties": {
-                          "build_sha": {
-                            "type": "string",
-                            "description": "The build identifier of the Mac's software. Null when the Mac did not report one.",
-                            "nullable": true
-                          },
-                          "built_at": {
-                            "type": "string",
-                            "format": "date-time",
-                            "description": "When the Mac's software was built. Null when unknown.",
-                            "nullable": true
-                          },
-                          "features": {
-                            "type": "array",
-                            "description": "The create options this Mac supports. A create that names this reservation and uses one that is not listed is refused. A listed option does not mean that the Mac can take another sandbox now.",
-                            "items": {
-                              "type": "string",
-                              "description": "A create option that needs support from the Mac.\n\n- `network_policy`: limit the sandbox's outbound network access with `network_policy`.\n- `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`.\n- `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`.\n- `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`.\n- `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them.\n- `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.\n- `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.\n- `ca_certificates`: trust your own certificate authorities with `ca_certificates`.",
-                              "enum": [
-                                "network_policy",
-                                "outbound_proxy",
-                                "outbound_proxy_credentials",
-                                "outbound_proxy_identity",
-                                "passthrough_domains",
-                                "identity_tokens",
-                                "identity_fetch",
-                                "ca_certificates"
-                              ],
-                              "open_enum": true
-                            }
-                          },
-                          "version": {
-                            "type": "string",
-                            "description": "The Daytona release the Mac's software belongs to. Builds between two releases report the same version; `build_sha` tells them apart. Null when the Mac did not report one.",
-                            "nullable": true
-                          }
-                        },
-                        "required": [
-                          "features"
-                        ]
-                      }
-                    ]
-                  },
-                  "status": {
-                    "type": "string",
-                    "description": "The reservation status.",
-                    "enum": [
-                      "pending_charge",
-                      "pending_mac",
-                      "active",
-                      "ending",
-                      "released",
-                      "failed"
-                    ],
-                    "open_enum": true
-                  },
-                  "term_days": {
-                    "type": "integer",
-                    "format": "int32",
-                    "description": "The length of the term the reservation was bought with, in days: 1 or 30. Automatic renewal adds one term of this length. Manual renewals add 24-hour periods. Not set for reservations bought with `periods`.",
-                    "nullable": true
-                  }
-                },
-                "required": [
-                  "id",
-                  "org_id",
-                  "project_id",
-                  "region_id",
-                  "status",
-                  "origin",
-                  "auto_renew",
-                  "slots_used",
-                  "period_n",
-                  "period_seconds",
-                  "renewal_pending",
-                  "created_at",
-                  "resources_used"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "cursor": {
-                    "type": "string",
-                    "description": "Opaque token that resumes immediately after this reservation."
-                  }
-                },
-                "required": [
-                  "cursor"
-                ]
-              }
-            ]
-          }
-        }
-      },
-      "required": [
-        "reservations"
-      ]
-    },
     "f13ba42ba906bfeb": {
       "type": "object",
       "description": "A page of matching secrets.",
@@ -13418,6 +13202,284 @@
         "region_ids",
         "created_at",
         "updated_at"
+      ]
+    },
+    "fc3de5c52c820e15": {
+      "type": "object",
+      "description": "A Mac reservation.",
+      "properties": {
+        "activated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the reservation became active.",
+          "nullable": true
+        },
+        "auto_renew": {
+          "type": "boolean",
+          "description": "The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. If the Mac fails and no replacement is free by `period_end`, the reservation waits for one for up to 7 more days. While it waits, it takes no new sandboxes and no renewal is charged. The wait ends early if the renewal would be refused, for example because the balance is too low. Once a replacement takes it, it renews by the same rule. Turn `auto_renew` off to end the wait. A reservation with `origin` `auto` ends at `period_end` instead."
+        },
+        "auto_renew_when_empty": {
+          "type": "boolean",
+          "description": "Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false."
+        },
+        "capacity": {
+          "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
+              "properties": {
+                "cores": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "CPU cores."
+                },
+                "disk_mib": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Sandbox disk in MiB."
+                },
+                "memory_mib": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Memory in MiB."
+                }
+              },
+              "required": [
+                "cores",
+                "memory_mib",
+                "disk_mib"
+              ]
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the reservation was created."
+        },
+        "end_reason": {
+          "description": "Why the reservation ended, or `null` while it is live.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "expired",
+                "released",
+                "charge_failed",
+                "not_accepted",
+                "reissued",
+                "operator"
+              ],
+              "open_enum": true
+            }
+          ]
+        },
+        "ended_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the reservation ended.",
+          "nullable": true
+        },
+        "id": {
+          "type": "string",
+          "description": "The reservation ID."
+        },
+        "model": {
+          "type": "string",
+          "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
+          "nullable": true
+        },
+        "org_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The organization ID."
+        },
+        "origin": {
+          "type": "string",
+          "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
+          "enum": [
+            "explicit",
+            "auto"
+          ],
+          "open_enum": true
+        },
+        "pending_mac_started_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
+          "nullable": true
+        },
+        "period_end": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts. Moves later when a replacement Mac takes an auto-renewing reservation shortly before this time or after it, so the renewal has time to complete.",
+          "nullable": true
+        },
+        "period_n": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods."
+        },
+        "period_seconds": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once."
+        },
+        "period_started_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the first paid period started. Renewals do not change it.",
+          "nullable": true
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The project the reservation belongs to: the one whose key bought it, or\nthe one it was last moved to (`POST /orgs/{org_id}/reservations/move`). The reservation serves\nevery project of the organization, unless the organization ties\nreservations to their project; then it serves only this one. This\nproject's monthly budget gates its renewals, manual and automatic,\nwhich answer `PROJECT_BUDGET_EXCEEDED` while the project is held.\nOnly this project can renew the reservation or change its auto-renew\nsettings. If the project was deleted, other projects of the organization\ncan turn those settings off, end the reservation, or move it to a project\nthat exists.\nCharges made before a move to another project stay with the project that\npaid them."
+        },
+        "region_id": {
+          "type": "string",
+          "description": "The reservation region."
+        },
+        "reissued_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Set when the reservation moved to another Mac after a Mac failure.",
+          "nullable": true
+        },
+        "renewal_error": {
+          "type": "string",
+          "description": "Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.",
+          "nullable": true
+        },
+        "renewal_pending": {
+          "type": "boolean",
+          "description": "A renewal charge is still waiting for billing's answer."
+        },
+        "resources_used": {
+          "type": "object",
+          "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
+          "properties": {
+            "cores": {
+              "type": "integer",
+              "format": "int32",
+              "description": "CPU cores."
+            },
+            "disk_mib": {
+              "type": "integer",
+              "format": "int32",
+              "description": "Sandbox disk in MiB."
+            },
+            "memory_mib": {
+              "type": "integer",
+              "format": "int32",
+              "description": "Memory in MiB."
+            }
+          },
+          "required": [
+            "cores",
+            "memory_mib",
+            "disk_mib"
+          ]
+        },
+        "slots_used": {
+          "type": "integer",
+          "format": "int64",
+          "description": "macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`)."
+        },
+        "software": {
+          "description": "The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "The software on a reservation's Mac, as the Mac last reported it.",
+              "properties": {
+                "build_sha": {
+                  "type": "string",
+                  "description": "The build identifier of the Mac's software. Null when the Mac did not report one.",
+                  "nullable": true
+                },
+                "built_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When the Mac's software was built. Null when unknown.",
+                  "nullable": true
+                },
+                "features": {
+                  "type": "array",
+                  "description": "The create options this Mac supports. A create that names this reservation and uses one that is not listed is refused. A listed option does not mean that the Mac can take another sandbox now.",
+                  "items": {
+                    "type": "string",
+                    "description": "A create option that needs support from the Mac.\n\n- `network_policy`: limit the sandbox's outbound network access with `network_policy`.\n- `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`.\n- `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`.\n- `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`.\n- `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them.\n- `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`.\n- `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`.\n- `ca_certificates`: trust your own certificate authorities with `ca_certificates`.\n- `desktop_resolution`: choose the desktop size with `desktop.resolution`.",
+                    "enum": [
+                      "network_policy",
+                      "outbound_proxy",
+                      "outbound_proxy_credentials",
+                      "outbound_proxy_identity",
+                      "passthrough_domains",
+                      "identity_tokens",
+                      "identity_fetch",
+                      "ca_certificates",
+                      "desktop_resolution"
+                    ],
+                    "open_enum": true
+                  }
+                },
+                "version": {
+                  "type": "string",
+                  "description": "The Daytona release the Mac's software belongs to. Builds between two releases report the same version; `build_sha` tells them apart. Null when the Mac did not report one.",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "features"
+              ]
+            }
+          ]
+        },
+        "status": {
+          "type": "string",
+          "description": "The reservation status.",
+          "enum": [
+            "pending_charge",
+            "pending_mac",
+            "active",
+            "ending",
+            "released",
+            "failed"
+          ],
+          "open_enum": true
+        },
+        "term_days": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The length of the term the reservation was bought with, in days: 1 or 30. Automatic renewal adds one term of this length. Manual renewals add 24-hour periods. Not set for reservations bought with `periods`.",
+          "nullable": true
+        }
+      },
+      "required": [
+        "id",
+        "org_id",
+        "project_id",
+        "region_id",
+        "status",
+        "origin",
+        "auto_renew",
+        "slots_used",
+        "period_n",
+        "period_seconds",
+        "renewal_pending",
+        "created_at",
+        "resources_used"
       ]
     },
     "fc6dfb5042f2043f": {

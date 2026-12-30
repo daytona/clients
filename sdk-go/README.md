@@ -122,12 +122,23 @@ Desktop creates are available only where the deployment enables them;
 elsewhere the create returns `ErrFeatureNotEnabled` (403
 `FEATURE_NOT_ENABLED`). `SandboxInfo.Desktop` is the desktop the sandbox was
 created with (for a restored or forked sandbox, the one captured from its
-source), not live state: `ComputerUse().Displays().Info` reports the live
-display size. It is read from every response that carries it: `Get`,
+source). On macOS `SandboxInfo.Desktop` is always `nil`, even if you set
+`Desktop.Resolution` at creation. Use `sandbox.ComputerUse().Displays().Info(ctx)`
+for the live display size.
+
+`SandboxInfo.Desktop` is read from every response that carries it: `Get`,
 `Refresh`, and `List` / `Search` items. It is nil for a sandbox without a
 desktop, and on a `Create` or `Fork` handle until it is read (`Refresh`), since
 those responses have no such field. A wait's batched read omits it and keeps
 the value the handle has.
+
+For macOS, set `CreateMacOSOptions.Desktop` to
+`&daytona.MacOSDesktopConfig{Resolution: &daytona.DesktopResolution{Width: 1920, Height: 1080}}`.
+Choose 1280×800 (default), 1600×900 or 1920×1080. The size applies to
+screenshots, recordings and mouse coordinates too.
+To request any size, even 1280×800, check that the reservation's `Software`
+is not nil and `Software.Features` contains `MacReservationFeatureDesktopResolution`.
+Otherwise leave `Desktop` nil to use the default, or choose another reservation.
 
 ## Nested virtualization
 
@@ -771,7 +782,7 @@ info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
 `client.CreateGPU(ctx, image, opts)` (`POST /sandboxes/gpu`) creates a sandbox
 with GPUs passed through, from a registered image name or `img_` ID.
 `CreateGPUOptions.GPUType` lists the types in order of preference
-(`GPUTypeGB10`, `GPUTypeH100`, `GPUTypeRTXPro6000`, or any other name as a
+(`GPUTypeGB10`, `GPUTypeH100`, `GPUTypeRTXPro6000`, `GPUTypeT4`, or any other name as a
 `GPUType`, sent unchanged); nil uses the platform's default type. `GPUCount` is the number of
 GPUs (zero sends the default 1). The API checks types and counts and returns
 `ErrBadRequest` naming the valid values. The other options work as on

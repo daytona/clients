@@ -1619,6 +1619,7 @@ def _mac_reservation_feature(value: MacReservationFeatureWire) -> MacReservation
         "identity_tokens",
         "identity_fetch",
         "ca_certificates",
+        "desktop_resolution",
     }:
         return raw
     return "unknown"

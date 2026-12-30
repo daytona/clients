@@ -27,10 +27,16 @@ class ComputerUseResolution:
 
 
 class DesktopResolutionConfig(TypedDict):
-    """Display dimensions; supported pairs are 1024x768, 1280x720 and 1920x1080."""
+    """Display dimensions in pixels. Supported sizes depend on the sandbox class."""
 
     width: int
     height: int
+
+
+class MacosDesktopConfig(TypedDict, total=False):
+    """macOS desktop size in pixels: 1280x800 (default), 1600x900 or 1920x1080."""
+
+    resolution: Optional[Union[DesktopResolutionConfig, DesktopResolution, ComputerUseResolution]]
 
 
 class DesktopConfig(TypedDict, total=False):
@@ -58,8 +64,8 @@ class DesktopConfig(TypedDict, total=False):
     for an unsupported environment or resolution, and when the sandbox's
     limits are below the desktop's floor: ``Resources.cpu_max`` /
     ``memory_max_mib`` (or their defaults) of at least 1 core and 2048 MiB for XFCE,
-    2 cores and 8192 MiB for GNOME. Snapshot, macOS and fork creates take no
-    desktop.
+    2 cores and 8192 MiB for GNOME. Snapshot and fork creates take no
+    desktop. For macOS use :class:`MacosDesktopConfig`.
 
     These are create-time settings. Computer use has its own vocabulary for
     the running desktop: :class:`ComputerUseResolution` and

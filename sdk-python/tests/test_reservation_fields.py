@@ -56,6 +56,7 @@ WIRE: Final = {
             "identity_tokens",
             "identity_fetch",
             "ca_certificates",
+            "desktop_resolution",
         ],
     },
 }

@@ -18,11 +18,12 @@ func TestSandboxCreateMacos_sizesReservationAndPersistence(t *testing.T) {
 	created := `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"33333333-3333-3333-3333-333333333333","name":"macbox","status":"pending","wait_cap_seconds":3,"reservation_id":null,"access_token":"mac-create-secret"}`
 	stdout, stderr, err := runCLI(t, []string{
 		"sandbox", "create-macos", "--image", "base-macos", "--reservation", "region-a:res-1", "--cores", "10", "--memory", "16384", "--disk", "163840", "--persistent", "--secret", "API_KEY", "--no-wait",
+		"--desktop-resolution", "1920x1080",
 	}, []expectedRequest{{
 		method:   http.MethodPost,
 		path:     "/sandboxes/macos",
 		status:   202,
-		bodyJSON: `{"image":"base-macos","reservation":"region-a:res-1","cores":10,"memory_mib":16384,"disk_mib":163840,"persistent":true,"secrets":["API_KEY"]}`,
+		bodyJSON: `{"image":"base-macos","reservation":"region-a:res-1","cores":10,"memory_mib":16384,"disk_mib":163840,"persistent":true,"secrets":["API_KEY"],"desktop":{"resolution":{"width":1920,"height":1080}}}`,
 		response: created,
 	}, {method: http.MethodGet, path: "/sandboxes/33333333-3333-3333-3333-333333333333", status: 200, response: sandboxDetailFixture("33333333-3333-3333-3333-333333333333", "macos", "pending")}})
 	require.NoError(t, err)
@@ -40,6 +41,20 @@ func TestSandboxCreateMacos_sizesReservationAndPersistence(t *testing.T) {
 		response: created,
 	}, {method: http.MethodGet, path: "/sandboxes/33333333-3333-3333-3333-333333333333", status: 200, response: sandboxDetailFixture("33333333-3333-3333-3333-333333333333", "macos", "pending")}})
 	require.NoError(t, err)
+}
+
+func TestSandboxCreateMacos_checksDesktopBeforePurchase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "create.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"image":"base-macos","desktop":{"resolution":{"width":1600}}}`), 0o600))
+	for _, args := range [][]string{
+		{"--image", "base-macos", "--desktop-resolution", "1280x720"},
+		{"--image", "base-macos", "--desktop-resolution", "1600x900px"},
+		{"--file", path},
+	} {
+		_, _, err := runCLI(t, append([]string{"sandbox", "create-macos", "--no-wait"}, args...), nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+		require.ErrorContains(t, err, "--desktop-resolution (desktop.resolution) must be one of: 1280x800, 1600x900, 1920x1080")
+	}
 }
 
 func TestSandboxCreateMacos_modelNeedsReservationNew(t *testing.T) {
@@ -145,6 +160,7 @@ func TestSandboxCreateMacos_helpIsPublicAndComplete(t *testing.T) {
 	text := squashSpaces(help)
 	for _, line := range []string{
 		"--cores N CPU cores, minimum 4; a Mac core is one CPU of the Mac (default: the Mac model's default size)",
+		"--desktop-resolution WIDTHxHEIGHT desktop size in pixels: 1280x800, 1600x900, 1920x1080; requires the reservation feature desktop_resolution (see daytona reservation get ID); omit for 1280x800",
 		"--disk MIB whole sandbox disk in MiB, macOS included, minimum 81920 (default: the Mac model's default size, or the image's disk size for a captured image)",
 		"--memory MIB memory in MiB, minimum 4096 (default: the Mac model's default size)",
 		"--reservation ID|new",

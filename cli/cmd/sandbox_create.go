@@ -56,6 +56,7 @@ type sandboxCreateFlags struct {
 	reservation    string
 	autoRenew      bool
 	macModel       string
+	macResolution  string
 	caCertFiles    []string
 	gpuTypes       []string
 	gpuCount       int32

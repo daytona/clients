@@ -88,7 +88,7 @@ from ._gen.api import SandboxListItem
 from ._otel import load_opentelemetry_support
 from ._pages import iter_pages
 from ._transport import DEFAULT_REQUEST_TIMEOUT_SECONDS, AsyncTransport
-from .desktop import DesktopConfig
+from .desktop import DesktopConfig, MacosDesktopConfig
 from .errors import (
     AuthenticationError,
     ClientClosedError,
@@ -168,6 +168,7 @@ CreateConfigValue = (
     | Sequence[Union[str, SandboxSecretAttachment]]
     | NetworkPolicyInput
     | DesktopConfig
+    | MacosDesktopConfig
     | None
 )
 CreateConfig = dict[str, CreateConfigValue]
@@ -646,6 +647,7 @@ class AsyncDaytona:
         /,
         *,
         resources: Optional[MacosResources] = None,
+        desktop: MacosDesktopConfig | None = None,
         name: Optional[str] = None,
         env: Optional[Mapping[str, str]] = None,
         labels: Optional[Mapping[str, str]] = None,
@@ -665,6 +667,13 @@ class AsyncDaytona:
         ca_certificates: Optional[Sequence[str]] = None,
     ) -> AsyncSandbox:
         """Create a macOS sandbox on a reserved Mac from a macOS image name.
+
+        ``desktop`` (:class:`MacosDesktopConfig`) sets the desktop size in pixels:
+        1280x800 (default), 1600x900 or 1920x1080. For example, pass
+        ``desktop={"resolution": {"width": 1920, "height": 1080}}``.
+        The size persists across stop/start and pause/resume.
+        An explicit size requires ``desktop_resolution`` in the reservation's
+        ``software.features``. Omit ``desktop`` to use 1280x800 on any Mac.
 
         ``resources`` sizes the sandbox (:class:`MacosResources`: physical CPU
         cores, at least 4; ``memory_mib`` at least 4096; ``disk_mib`` at least 81920,
@@ -796,6 +805,7 @@ class AsyncDaytona:
             auto_renew=auto_renew,
             model=model,
             ca_certificates=_ca_certificates(ca_certificates),
+            desktop=desktop,
             target=region if region is not None else self._target,
             wait_seconds=wait_seconds,
             create_timeout_seconds=create_timeout_seconds,
@@ -2486,10 +2496,10 @@ def _create_body(config: CreateConfig) -> CreateBody:
         spot = config.get("spot")
         if isinstance(spot, bool):
             body["spot"] = spot
-    if route == "linux" and source_kind == "image":
-        desktop = desktop_config_body(config.get("desktop"))
+        desktop = desktop_config_body(config.get("desktop"), macos=route == "macos")
         if desktop is not None:
             body["desktop"] = desktop
+    if route == "linux" and source_kind == "image":
         kvm = config.get("kvm")
         if isinstance(kvm, bool):
             body["kvm"] = kvm

@@ -62,6 +62,12 @@ func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacO
 	if err = prepareMacOSResources(&prepared.body, options.Resources); err != nil {
 		return nil, err
 	}
+	if options.Desktop != nil {
+		prepared.body.Desktop = &desktopWire{}
+		if err = prepared.body.Desktop.setResolution(options.Desktop.Resolution, 1); err != nil {
+			return nil, err
+		}
+	}
 	prepared.path, prepared.class = "/sandboxes/macos", SandboxClassMacOS
 	prepared.body.Image = createTrim(image)
 	prepared.body.Persistent = clonePointer(options.Persistent)
