@@ -3,7 +3,7 @@ run-name: Prepare Release 2.x ${{ inputs.version }}
 
 # Opens the release PR for a version: folds every changelog.d/ fragment into
 # CHANGELOG.md under the new version heading (and deletes the fragments).
-# Merge the PR, then run "Release 2.x" (sdk_publish.yaml) from the merge commit
+# Merge the PR, then run "Release 2.x / Publish 0.x" (sdk_publish.yaml) from the merge commit
 # with the same version.
 #
 #   gh workflow run prepare-release.yaml --ref main -f version=v2.1.0
@@ -64,7 +64,7 @@ jobs:
             echo "2. folds every \`changelog.d/\` fragment into \`CHANGELOG.md\` under a new \`## [${version}]\` heading and deletes the fragments;"
             echo "3. pushes branch \`prepare-release-v${version}\` and opens PR \`chore: prepare release v${version}\` into \`${base}\` as daytonaBot."
             echo
-            echo "Nothing is published; after merging, run Release 2.x (sdk_publish.yaml) from the merge commit with \`v${version}\`."
+            echo "Nothing is published; after merging, run Release 2.x / Publish 0.x (sdk_publish.yaml) from the merge commit with \`v${version}\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The run's one approval: the only job on `release-approval`, which has the
@@ -172,6 +172,6 @@ jobs:
           git push origin "$branch"
           gh pr create \
             --title "chore: prepare release v${VERSION}" \
-            --body "Folds the changelog fragments into CHANGELOG.md for v${VERSION}. After merging, run Release 2.x (sdk_publish.yaml) from the merge commit with version v${VERSION}." \
+            --body "Folds the changelog fragments into CHANGELOG.md for v${VERSION}. After merging, run Release 2.x / Publish 0.x (sdk_publish.yaml) from the merge commit with version v${VERSION}." \
             --base "$BASE_BRANCH" \
             --head "$branch"
