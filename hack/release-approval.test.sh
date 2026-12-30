@@ -15,6 +15,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 expected='prepare-release.yaml:prepare release.yaml:release sdk_publish.yaml:publish'
+expected_if="github.repository == 'daytona/clients'"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 found=''
@@ -57,10 +58,10 @@ for path in "$root"/.github/workflows/*.y*ml; do
   while IFS= read -r job; do
     row=$(printf '%s\n' "$rows" | awk -F'\t' -v j="$job" '$1 == j')
     [ "$(cut -f3 <<<"$row")" = approve ] || fail "$file/$job: needs must be exactly approve (got '$(cut -f3 <<<"$row")')"
+    # Exact match, so the implicit success() of approve stays: any status
+    # function, negation or || would let the job run without the approval.
     cond=$(cut -f4 <<<"$row")
-    case "$cond" in
-      *always\(\)*|*cancelled\(\)*|*failure\(\)*|*'||'*) fail "$file/$job: if must keep the implicit success() of approve: $cond" ;;
-    esac
+    [ "$cond" = "$expected_if" ] || fail "$file/$job: if must be exactly $expected_if (got '$cond')"
     [ "$(cut -f5 <<<"$row")" = '' ] || fail "$file/$job: must not continue on error"
     found="$found $file:$job"
   done <<<"$release_jobs"
