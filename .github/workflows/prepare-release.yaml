@@ -37,7 +37,7 @@ jobs:
           requested="**@${TRIGGERING_ACTOR}**"
           [ "$TRIGGERING_ACTOR" = "$ACTOR" ] || requested="${requested} (re-run of @${ACTOR}'s dispatch)"
           {
-            echo "## Prepare Release plan — \`${VERSION}\`"
+            echo "## Prepare Release 0.x plan — \`${VERSION}\`"
             echo
             echo "Requested by ${requested} from \`${GITHUB_REF_NAME}\` @ [\`${GITHUB_SHA:0:12}\`](${SERVER}/${REPO}/commit/${GITHUB_SHA})."
             echo

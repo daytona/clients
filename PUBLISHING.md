@@ -56,7 +56,7 @@ Each package has a trusted publisher configured for organization `daytona`, repo
 - `@daytona/sdk`, `@daytona/api-client`, `@daytona/toolbox-api-client`, `@daytona/analytics-api-client`
 - legacy mirrors `@daytonaio/sdk`, `@daytonaio/api-client`, `@daytonaio/toolbox-api-client`
 
-`@daytona/sdk` (and PyPI `daytona`) also has a second trusted publisher, workflow `release-2x.yaml`, which the 2.x line on `main` publishes with. Keep both.
+`@daytona/sdk` (and PyPI `daytona`) also needs a second trusted publisher, workflow `release-2x.yaml`, which the 2.x line on `main` publishes with since the 2.x workflow was renamed. Keep both: removing the `sdk_publish.yaml` one breaks 0.x publishing.
 
 OIDC does not cover `npm deprecate`, so the deprecation of each new `@daytonaio/sdk` version uses the granular `NPM_DEPRECATE_TOKEN` secret (read/write on `@daytonaio/sdk` only). Because of that token, `@daytonaio/sdk` must keep "allow tokens that bypass 2FA" in its publishing access settings; every other package can disallow tokens.
 
