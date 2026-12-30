@@ -125,8 +125,11 @@ func TestRegionListShowsAndFiltersByClass(t *testing.T) {
 	require.JSONEq(t, `["linux","macos"]`, string(got.Items[1]["classes"]))
 	require.JSONEq(t, `"region-d"`, string(got.Items[2]["id"]))
 
+	withWindows := strings.Replace(body, `"classes":[]}]`, `"classes":[]},{"id":"region-e","name":"Region-E","available":true,"parent_region_ids":["earth"],"classes":["windows"]}]`, 1)
+	require.NotEqual(t, body, withWindows)
+	listWithWindows := expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: withWindows}
 	for _, args := range [][]string{{"--class", "gpu,windows"}, {"--class", "gpu", "--class", "windows"}, {"--class", " GPU , Windows "}} {
-		stdout, _, err = runCLI(t, append([]string{"region", "list"}, args...), []expectedRequest{list})
+		stdout, _, err = runCLI(t, append([]string{"region", "list"}, args...), []expectedRequest{listWithWindows})
 		require.NoError(t, err, args)
 		got.Items = nil
 		require.NoError(t, json.Unmarshal([]byte(stdout), &got))
@@ -136,7 +139,7 @@ func TestRegionListShowsAndFiltersByClass(t *testing.T) {
 			require.NoError(t, json.Unmarshal(item["id"], &id))
 			ids = append(ids, id)
 		}
-		require.Equal(t, []string{"earth", "region-c", "region-d"}, ids, args)
+		require.Equal(t, []string{"earth", "region-c", "region-d", "region-e"}, ids, args)
 	}
 
 	for _, class := range []string{"", "  ", "gpu,", "gpu,,linux"} {
