@@ -1,0 +1,105 @@
+scripts/release-notes.sh
+  s_284909d1190045::t_d495f9759a9222 1-61
+scripts/release-notes_test.sh
+  s_284909d1190045::t_f94a106aec7bca 1-65
+.github/workflows/changelog.yaml
+  s_613689bf95e01f::t_e640c58cb4c5a3 23-25,30-33
+.github/workflows/mcp_image.yaml
+  s_bc7bd62e813535::t_f1da8d2eeaf096 11,53,58,73,85,109
+.github/workflows/prepare-release.yaml
+  s_bc7bd62e813535::t_19b0760f34d56d 1-2,4-10,15,22-23,26-27,29-30
+.github/workflows/release-2x.yaml
+  s_4c097fe1234220::t_8fb5b4e801922e 1-2391
+.github/workflows/sdk-ci.yaml
+  s_bc7bd62e813535::t_3fe1857468b73f 19,31,64,164
+.github/workflows/sdk_publish.yaml
+  s_bc7bd62e813535::t_65a4bf9409f02e 1-11,16,23-24,27-28,30-31
+.github/workflows/tooling.yaml
+  s_bc7bd62e813535::t_7937461fd74979 23
+.github/workflows/upgrade-tool-ci.yaml
+  s_bc7bd62e813535::t_c0c33c11b0ef63 16,27
+AGENTS.md
+  s_bc7bd62e813535::t_730f747032c08a 617,619
+CHANGELOG.md
+  s_613689bf95e01f::t_0ee02ed99e85a0 11-15
+changelog.d/README.md
+  s_613689bf95e01f::t_93739a6b8fb662 6-11
+cli/README.md
+  s_613689bf95e01f::t_b3938b32289337 67,70-72
+cli/hack/homebrew/README.md
+  s_bc7bd62e813535::t_3b36b50d33cfa6 14
+docs/RELEASING.md
+  s_bc7bd62e813535::t_4d7214578f3415 12-13,39-40,42-48,51-52,69,162,166-172,228-230,243-250,253,256,563-564,573,603,611,636
+docs/adr/0002-versioning-and-release-lines.md
+  s_613689bf95e01f::t_527b46c783d49d 38,63,67-68,71-78,81-85,122-124
+scripts/changelog/assemble.py
+  s_4c097fe1234220::t_8827c077395989 5,9-11,27,215
+scripts/check_dist_artifacts.py
+  s_bc7bd62e813535::t_0095ac8bbba4c1 12
+scripts/mcp-publish_test.sh
+  s_bc7bd62e813535::t_b304f9a86042a5 19,38
+scripts/release-channel.sh
+  s_bc7bd62e813535::t_b78ae3f4ba7605 5
+scripts/release-channel_test.sh
+  s_bc7bd62e813535::t_4dbe23487920c9 5
+scripts/sdk-go-publish_test.sh
+  s_bc7bd62e813535::t_6c073a1d60d8ad 21
+scripts/sdk-version.sh
+  s_bc7bd62e813535::t_a6c753127d2e31 7
+scripts/sdk-version_test.sh
+  s_bc7bd62e813535::t_6d78a9568fdd5d 6,169,176-181
+scripts/v0-publish-mode.sh
+  s_bc7bd62e813535::t_ef756a84f4b1ef 20
+upgrade/scripts/publish-channels.test.mjs
+  s_b4129e53a1f201::t_747b09690b9398 6,20,278-279,281-283,305-306,451,465,950,954,959,969-970
+upgrade/scripts/publish-gates.test.mjs
+  s_bc7bd62e813535::t_02eb842aa0a66d 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "93057fb5772d7405db466a6cad831a6dec09cc68",
+  "prompts": {},
+  "sessions": {
+    "s_284909d1190045": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_df1d2965effek2Y1XvsxJpoWjq",
+        "model": "claude-opus-5-5-fast"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_4c097fe1234220": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d390f8d75ffevdoI0plOOha8G7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_613689bf95e01f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d38c9c2b4ffe8fEdBstaMl8Q6L",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_b4129e53a1f201": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d38f811efffeAI3uLV7a678ygA",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_bc7bd62e813535": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d38c9c2b4ffcrV2yzR7uG3ABd6",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
