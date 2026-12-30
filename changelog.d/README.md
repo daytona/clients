@@ -7,8 +7,11 @@ concurrent PRs never conflict on the changelog. Fragments stay here after a
 release: a 2.x release's notes are the fragments added since the previous
 release (for a stable version, since the previous stable one), rendered by
 `scripts/release-notes.sh` in the publish gate and used as the body of the
-CLI's GitHub Release. Do not delete or rename a released fragment: it would
-show up again, or be lost, in the next release's notes. The rules:
+CLI's GitHub Release (a run that does not publish the CLI creates no GitHub
+Release; its notes are only in its run summary). Do not delete, rename or
+edit a released fragment: the notes compare file names, so a renamed one
+shows up again, a deleted one is lost and an edit is never shown. Correct a
+released entry with a new fragment. The rules:
 
 - **Name:** `<id>.<type>.md`, where `<type>` is one of `breaking`, `added`,
   `changed`, `deprecated`, `removed`, `fixed`, `security`, and `<id>` is the PR

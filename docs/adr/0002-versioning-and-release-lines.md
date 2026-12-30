@@ -60,7 +60,7 @@ the stable row: they
 publish from `release/v0` to the `daytona@0` formula and, once a stable 2.x
 release exists, under the npm line tag `v0-latest`.
 
-**Two release lines, one workflow file each.**
+**Two release lines, separate workflow files.**
 
 | Line | Branch | Workflows |
 |---|---|---|
@@ -74,13 +74,14 @@ package has one trusted publisher per line: `release-2x.yaml` for 2.x and
 exist on `main` as stubs that only refuse, because GitHub dispatches a
 workflow only when its file is on the default branch; the dispatch ref's copy
 is what runs. Until 2026-12-30 both lines used the same file names and one
-publisher per package; the 2.x file was renamed so the Actions list shows one
-entry per line. Details are in [`../RELEASING.md`](../RELEASING.md).
+publisher per package; the 2.x file was renamed so the Actions list shows the
+2.x workflow apart from the three 0.x ones. Details are in [`../RELEASING.md`](../RELEASING.md).
 
 Unreleased changes live as one fragment per user-visible change under
 [`changelog.d/`](../../changelog.d/). Fragments stay on `main`: a 2.x
-release's notes are the fragments added since the previous release, rendered
-by the publish gate into the GitHub Release.
+release's notes are the fragments added since the previous release (for a
+stable version, since the previous stable one, so the pre-releases between
+are included), rendered by the publish gate into the CLI's GitHub Release.
 [`../../CHANGELOG.md`](../../CHANGELOG.md) has no release sections.
 
 ## Alternatives

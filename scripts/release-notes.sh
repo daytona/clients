@@ -44,7 +44,7 @@ if [ -n "$candidates" ]; then
   prev=$(git describe --tags --abbrev=0 --match 'v2.*' "${exclude[@]}" HEAD)
 fi
 
-listing() { git ls-tree --name-only "$1" -- changelog.d/ | grep -v '^changelog.d/README.md$' | sort; }
+listing() { git ls-tree --name-only "$1" -- changelog.d/ | { grep -v '^changelog.d/README.md$' || true; } | sort; }
 if [ -n "$prev" ]; then
   added=$(comm -13 <(listing "$prev") <(listing HEAD))
 else

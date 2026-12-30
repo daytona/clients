@@ -8,7 +8,8 @@ and the SDKs follow [Semantic Versioning](https://semver.org/) — see
 [VERSIONING.md](docs/VERSIONING.md). Both SDKs share a version line and are released
 together.
 
-This file has no release sections. Each 2.x release's changes are in its
+This file has no release sections. Each 2.x release that publishes the CLI
+lists its changes in its
 [GitHub Release](https://github.com/daytona/clients/releases) notes, rendered
 from the fragments under [`changelog.d/`](changelog.d/) added since the
 previous release; for releases up to 2.23.0, read the fragments themselves

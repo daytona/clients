@@ -8,6 +8,8 @@
 # Usage: bash scripts/release-notes_test.sh
 
 set -euo pipefail
+# The script names this repository in its links; a fork's CI sets another.
+unset GITHUB_REPOSITORY
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -22,8 +24,14 @@ mkdir changelog.d
 echo 'Fragment rules.' >changelog.d/README.md
 add() { printf '%s\n' "$2" >"changelog.d/$1"; git add -A; git commit -qm "$1"; }
 
-add 1.fixed.md '**Before any release** — first.'
 notes() { bash "$root/scripts/release-notes.sh" "$1" "$root/scripts/changelog/assemble.py"; }
+git add -A; git commit -qm readme
+
+# Given only the README: no entries.
+out=$(notes 2.0.0)
+grep -qx 'No changelog entries.' <<<"$out" || fail "no fragments: $out"
+
+add 1.fixed.md '**Before any release** — first.'
 
 # Given no 2.x tag yet: every fragment, no compare link.
 out=$(notes 2.0.0)

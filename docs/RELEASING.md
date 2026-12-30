@@ -43,8 +43,9 @@ The 0.x workflows also exist on `main`, as stubs that only refuse: GitHub
 dispatches a workflow only when its file is on the default branch, and the
 dispatch ref's copy is the one that runs, so `--ref release/v0` runs the real
 0.x workflow. The Actions sidebar shows each file once, under its name on
-`main`. The two lines publish the same packages, so each package has two
-trusted publishers: `release-2x.yaml` for 2.x and `sdk_publish.yaml` for 0.x
+`main`. The two lines share the packages `daytona` (PyPI) and `@daytona/sdk`
+(npm), so those have two trusted publishers: `release-2x.yaml` for 2.x and
+`sdk_publish.yaml` for 0.x
 (see [Automated release](#automated-release-recommended)).
 
 ```bash
@@ -247,7 +248,8 @@ fragments in [`changelog.d/`](../changelog.d/), which stay on `main`. The
 gate renders the fragments added since the previous release (for a stable
 version, since the previous stable one; `scripts/release-notes.sh`), shows
 them under the publish plan, and the CLI's GitHub Release carries them as
-its notes. `CHANGELOG.md` has no release sections; the changes of releases
+its notes (a run with `publish_cli=false` creates no GitHub Release, so its
+notes are only in the run summary). `CHANGELOG.md` has no release sections; the changes of releases
 up to 2.23.0 are the fragments in `changelog.d/`.
 
 **Publish** from the commit to release:
