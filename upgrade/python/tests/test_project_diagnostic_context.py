@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 
+import libcst
 import pytest
 
 from daytona_upgrade.cli import main
@@ -24,6 +25,10 @@ def test_reports_one_line_when_python_source_is_broken(
     path = tmp_path / name
     source = "from daytona import Daytona\nunfinished = (\n"
     path.write_text(source)
+    # libcst 1.10 reports an unclosed bracket at end of file, earlier releases at the bracket's line.
+    with pytest.raises(libcst.ParserSyntaxError) as parse_error:
+        libcst.parse_module(source)
+    parser_line = parse_error.value.raw_line
     # When the CLI preflights the project.
     status = main([str(tmp_path), "--force", "--json"])
     # Then one concise diagnostic identifies the file and parser location.
@@ -35,10 +40,10 @@ def test_reports_one_line_when_python_source_is_broken(
     item = report["items"][0]
     assert item["kind"] == "unsupported-file"
     assert item["file"] == name
-    assert item["line"] == 2
+    assert item["line"] == parser_line
     assert item["message"].startswith("Could not be parsed: ")
     assert name not in item["message"]
-    assert " (line 2)" not in item["message"]
+    assert f" (line {parser_line})" not in item["message"]
     assert "\n" not in item["message"]
     assert "unfinished" not in item["message"]
     assert path.read_text() == source
