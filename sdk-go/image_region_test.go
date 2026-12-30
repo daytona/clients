@@ -110,6 +110,8 @@ func imageSubmission(
 	})
 	require.NoError(t, call(newTestClient(t, fake.Server)))
 	for _, request := range fake.requests() {
+		// An image's region travels in the body only, never as create's header.
+		require.NotContains(t, request.Header, "X-Daytona-Region")
 		switch request.Path {
 		case "/build-contexts":
 			require.NoError(t, json.Unmarshal(request.Body, &declaration))
@@ -191,22 +193,35 @@ func TestImages_whenTheBuilderRegionIsNamed(t *testing.T) {
 				require.Empty(t, fake.requests())
 			})
 		}
-		t.Run(callName+"/default region", func(t *testing.T) {
-			// When both options select the default region in different words.
-			declaration, submission, deprecated := imageSubmission(t, func(client *Client) error {
-				return call(client, BuildImageOptions{Region: "local", BuilderSandbox: BuilderSandbox{Region: "  "}})
+		for optionName, option := range map[string]struct {
+			options    BuildImageOptions
+			deprecated string
+		}{
+			"none":                  {BuildImageOptions{}, "none"},
+			"blank builder":         {BuildImageOptions{BuilderSandbox: BuilderSandbox{Region: "   "}}, "none"},
+			"local builder":         {BuildImageOptions{BuilderSandbox: BuilderSandbox{Region: " local "}}, "none"},
+			"upper-case builder":    {BuildImageOptions{BuilderSandbox: BuilderSandbox{Region: " LOCAL "}}, "none"},
+			"blank deprecated":      {BuildImageOptions{Region: "   "}, "image-region"},
+			"local deprecated":      {BuildImageOptions{Region: " local "}, "image-region"},
+			"upper-case deprecated": {BuildImageOptions{Region: " LOCAL "}, "image-region"},
+			"both, different words": {BuildImageOptions{Region: "local", BuilderSandbox: BuilderSandbox{Region: "  "}}, "image-region"},
+		} {
+			t.Run(callName+"/default region/"+optionName, func(t *testing.T) {
+				// When the options select the default region.
+				declaration, submission, deprecated := imageSubmission(t,
+					func(client *Client) error { return call(client, option.options) })
+				// Then no region is requested; an uploaded build names the upload's own.
+				require.Equal(t, option.deprecated, deprecated)
+				require.NotContains(t, submission, "region_id")
+				if declaration == nil {
+					require.NotContains(t, submission, "builder_sandbox")
+					return
+				}
+				require.NotContains(t, declaration, "region_id")
+				require.NotContains(t, declaration, "builder_sandbox")
+				require.Equal(t, map[string]any{"region_id": "default-region"}, submission["builder_sandbox"])
 			})
-			// Then no region is requested; an uploaded build names the upload's own.
-			require.Equal(t, "image-region", deprecated)
-			require.NotContains(t, submission, "region_id")
-			if declaration == nil {
-				require.NotContains(t, submission, "builder_sandbox")
-				return
-			}
-			require.NotContains(t, declaration, "region_id")
-			require.NotContains(t, declaration, "builder_sandbox")
-			require.Equal(t, map[string]any{"region_id": "default-region"}, submission["builder_sandbox"])
-		})
+		}
 	}
 }
 

@@ -30,7 +30,7 @@ function decoded<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-interface Sent { readonly path?: string; readonly body: Record<string, unknown>; readonly deprecated: unknown }
+interface Sent { readonly path?: string; readonly body: Record<string, unknown>; readonly deprecated: unknown; readonly selector: unknown }
 
 /** An API that reuses every build context and records what it is sent. */
 function buildApi(): { readonly http: AxiosInstance; readonly images: ImagesService; readonly sent: Sent[] } {
@@ -39,7 +39,7 @@ function buildApi(): { readonly http: AxiosInstance; readonly images: ImagesServ
     let data: unknown = decoded(imageWire({ id: 'img', ...ABSENT }))
     if (config.method === 'post') {
       const body = JSON.parse(String(config.data)) as Record<string, unknown>
-      sent.push({ path: config.url, body, deprecated: config.headers.get('X-Daytona-Deprecated') ?? undefined })
+      sent.push({ path: config.url, body, deprecated: config.headers.get('X-Daytona-Deprecated') ?? undefined, selector: config.headers.get('x-daytona-region') ?? undefined })
       data = config.url === '/build-contexts'
         ? { region_id: (body.builder_sandbox as { region_id: string } | undefined)?.region_id ?? 'default-region', id: 'ctx', state: 'ready', parts: [] }
         : { id: 'img', status: 'pending' }
@@ -94,11 +94,13 @@ describe('image and snapshot regions', () => {
 describe.each(Object.entries(CALLS))('the builder region of %s', (_name, call) => {
   function expectRegion(sent: readonly Sent[], region: string | undefined, deprecated: string): void {
     expect(sent[sent.length - 1]?.path).toBe('/images')
-    for (const { path, body, deprecated: declared } of sent) {
+    for (const { path, body, deprecated: declared, selector } of sent) {
       // An uploaded build names the region its context was uploaded in.
       const expected = region ?? (path === '/images' && 'context_upload_id' in body ? 'default-region' : undefined)
       expect(body.builder_sandbox).toEqual(expected === undefined ? undefined : { region_id: expected })
       expect(body).not.toHaveProperty('region_id')
+      // An image's region travels in the body only, never as create's header.
+      expect(selector).toBeUndefined()
       // Only the submission says whether the deprecated option was used.
       expect(declared).toBe(path === '/images' ? deprecated : undefined)
     }
@@ -142,13 +144,13 @@ describe.each(Object.entries(CALLS))('the builder region of %s', (_name, call) =
     expect(emit).not.toHaveBeenCalled()
   })
 
-  it.each<BuildImageOptions>([{}, { builderSandbox: {} }, { builderSandbox: { region: ' LOCAL ' } }, { builderSandbox: null as never }])('is not sent for %j', async (options) => {
+  it.each<BuildImageOptions>([{}, { builderSandbox: {} }, ...['', '   ', ' local ', ' LOCAL '].map((region) => ({ builderSandbox: { region } })), { builderSandbox: null as never }])('is not sent for %j', async (options) => {
     const { images, sent } = buildApi()
     await call(images, options)
     expectRegion(sent, undefined, 'none')
   })
 
-  it.each(['', ' local '])('is not sent for the deprecated default %j, whose use is still declared', async (region) => {
+  it.each(['', '   ', ' local ', ' LOCAL '])('is not sent for the deprecated default %j, whose use is still declared', async (region) => {
     const { images, sent } = buildApi()
     await call(images, { region })
     expectRegion(sent, undefined, 'image-region')

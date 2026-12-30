@@ -70,8 +70,10 @@ class Api:
         self.regions = regions or {}
         self.sent: list[tuple[str, dict[str, Any]]] = []
         self.declared: list[str | None] = []
+        self.selectors: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.selectors += request.headers.get_list("x-daytona-region")
         if request.method == "POST":
             body = json.loads(request.content)
             self.sent.append((request.url.path, body))
@@ -188,6 +190,8 @@ def assert_regions(api: Api, region: str | None, declared: str) -> None:
         expected = "default-region" if region is None and uploaded else region
         assert body.get("builder_sandbox") == (None if expected is None else {"region_id": expected})
         assert "region_id" not in body
+    # An image's region travels in the body only, never as create's header.
+    assert api.selectors == []
     # Only the submission says whether the deprecated option was used.
     assert api.declared == [None] * (len(api.sent) - 1) + [declared]
 
@@ -238,7 +242,9 @@ async def test_regions_that_disagree_are_refused_before_any_request(
 
 
 @calls
-@pytest.mark.parametrize("builder", [None, {}, {"region": None}, {"region": " LOCAL "}])
+@pytest.mark.parametrize(
+    "builder", [None, {}, *({"region": region} for region in (None, "", "   ", " local ", " LOCAL "))]
+)
 async def test_the_default_region_is_not_sent(call: Call, builder: BuilderSandboxOptions | None) -> None:
     api = Api()
     await call(AsyncImagesService(api.transport()), builder_sandbox=builder)
@@ -246,7 +252,7 @@ async def test_the_default_region_is_not_sent(call: Call, builder: BuilderSandbo
 
 
 @calls
-@pytest.mark.parametrize("region", ["", " local "])
+@pytest.mark.parametrize("region", ["", "   ", " local ", " LOCAL "])
 async def test_a_deprecated_default_region_is_not_sent_but_declared(call: Call, region: str) -> None:
     api = Api()
     with pytest.warns(FutureWarning):
