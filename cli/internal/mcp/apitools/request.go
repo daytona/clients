@@ -37,6 +37,8 @@ type apiRequest struct {
 	// region is sent as x-daytona-region: the region of the reservation the
 	// call names, when the router cannot find it (routeReservation).
 	region string
+	// routeNote is set when routeReservation could not name the region.
+	routeNote string
 	// retryKey is the key of a sandbox create or fork as the caller would
 	// send it back: the body's idempotency_key, else the generated header
 	// key. bodyKey says which.
