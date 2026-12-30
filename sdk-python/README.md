@@ -1107,8 +1107,11 @@ Desktop creates are available only where the deployment enables them;
 elsewhere the create raises `FeatureNotEnabledError` (403
 `FEATURE_NOT_ENABLED`). `sandbox.desktop` is the desktop the sandbox was
 created with (for a restored or forked sandbox, the one captured from its
-source), not live state: `sandbox.computer_use.display.info()` reports the
-live display size. It is read from every response that carries it: `get()`,
+source). On macOS `sandbox.desktop` is always `None`, even if you set
+`desktop.resolution` at creation. Use `sandbox.computer_use.display.info()`
+for the live display size.
+
+`sandbox.desktop` is read from every response that carries it: `get()`,
 `refresh_data()` and `list()` / `search()` items. It is `None` for a sandbox
 without a desktop, and on a `create*()` or `fork()` handle until it is read
 (`refresh_data()`), since those responses have no such field. A wait's
@@ -1381,6 +1384,9 @@ one with `d.v2.create_macos(image, ...)` (`POST /sandboxes/macos`);
 Set `desktop={"resolution": {"width": 1920, "height": 1080}}` on `create_macos`
 to choose the desktop size in pixels: 1280×800 (default), 1600×900 or 1920×1080.
 The size applies to screenshots, recordings and mouse coordinates too.
+To request any size, even 1280×800, check that the reservation's `software`
+is not `None` and `software.features` includes `desktop_resolution`.
+Otherwise omit `desktop` to use the default, or choose another reservation.
 
 `image` is a macOS image name
 such as `base-macos`. `resources=MacosResources(cpu=, memory_mib=, disk_mib=)` sizes

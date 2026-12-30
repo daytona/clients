@@ -46,8 +46,12 @@ type SandboxInfo struct {
 	KVM *bool
 	// Desktop is the desktop the sandbox was created with, or for a forked
 	// or snapshot-restored sandbox the one captured from its source (see
-	// DesktopSettings), read from every response that carries it: Get,
-	// Refresh, and List and Search items. Nil for a sandbox without a desktop,
+	// DesktopSettings). On macOS it is always nil, even if you set
+	// Desktop.Resolution at creation. Use sandbox.ComputerUse().Displays().Info(ctx)
+	// for the live display size.
+	//
+	// Read from every response that carries it: Get, Refresh, and List
+	// and Search items. Nil for a sandbox without a desktop,
 	// and on a Create or Fork handle until a read (Refresh), since those
 	// responses have no such field. A wait's batched read, whose items omit
 	// it, keeps the value the handle has. A List or Search item also keeps

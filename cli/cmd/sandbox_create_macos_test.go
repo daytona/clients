@@ -160,7 +160,7 @@ func TestSandboxCreateMacos_helpIsPublicAndComplete(t *testing.T) {
 	text := squashSpaces(help)
 	for _, line := range []string{
 		"--cores N CPU cores, minimum 4; a Mac core is one CPU of the Mac (default: the Mac model's default size)",
-		"--desktop-resolution WIDTHxHEIGHT desktop size in pixels: 1280x800, 1600x900, 1920x1080 (default: 1280x800)",
+		"--desktop-resolution WIDTHxHEIGHT desktop size in pixels: 1280x800, 1600x900, 1920x1080; requires the reservation feature desktop_resolution (see daytona reservation get ID); omit for 1280x800",
 		"--disk MIB whole sandbox disk in MiB, macOS included, minimum 81920 (default: the Mac model's default size, or the image's disk size for a captured image)",
 		"--memory MIB memory in MiB, minimum 4096 (default: the Mac model's default size)",
 		"--reservation ID|new",

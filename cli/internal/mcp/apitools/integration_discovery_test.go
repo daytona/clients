@@ -120,6 +120,7 @@ func TestRuntimeRefusesExcludedOperationsBeforeDependencies(t *testing.T) {
 		{"create_reservation", "daytona reservation create"},
 		{"create_reservations_bulk", "daytona reservation create"},
 		{"create_reservation_renewal", "daytona reservation create"},
+		{"stop_reservations", "dashboard"},
 		{"mint_sandbox_access_token", ""},
 		{"create_sandbox_preview_url", ""},
 		{"create_sandbox_signed_preview_url", ""},

@@ -227,7 +227,7 @@ func macosCreateFlags(f *pflag.FlagSet, flags *sandboxCreateFlags) {
 	f.BoolVar(&flags.autoRenew, "auto-renew", false, autoRenewUsage+"; only with --reservation new")
 	f.StringArrayVar(&flags.caCertFiles, caCertificateFlag, nil, "PEM file of a CA certificate the sandbox's processes and egress proxy trust for TLS (repeatable, at most 4; apps that use the macOS system trust store do not trust it)")
 	f.StringVar(&flags.macModel, "model", "", "Mac model to buy, from mac-model list; only with --reservation new (default: the cheapest available model that fits)")
-	f.StringVar(&flags.macResolution, "desktop-resolution", "", "desktop size in pixels: "+strings.Join(macosDesktopResolutions, ", ")+" (default: 1280x800)")
+	f.StringVar(&flags.macResolution, "desktop-resolution", "", "desktop size in pixels: "+strings.Join(macosDesktopResolutions, ", ")+"; requires the reservation feature desktop_resolution (see daytona reservation get ID); omit for 1280x800")
 	flagPlaceholder(f, "desktop-resolution", "WIDTHxHEIGHT")
 	flagPlaceholder(f, "cores", "N")
 	flagPlaceholder(f, "memory", "MIB")

@@ -839,6 +839,12 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
   /** Desktop size in pixels. Persists across stop/start and pause/resume. */
   readonly desktop?: MacosDesktopConfig
   /**
+   * Desktop size in pixels. Persists across stop/start and pause/resume.
+   * An explicit size requires `desktop_resolution` in the reservation's
+   * `software.features`. Omit `desktop` to use 1280x800 on any Mac.
+   */
+  readonly desktop?: MacosDesktopConfig
+  /**
    * Keep the sandbox's disk and machine across stop and start, and its memory
    * across pause and resume. A start can run on any Mac of the organization;
    * after a start on a different Mac, iCloud asks the user to sign in again.
