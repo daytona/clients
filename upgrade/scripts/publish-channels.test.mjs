@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -878,6 +878,132 @@ test('attest-cli: only the attesting job can write attestations, and it attests 
   assert.match(job('summary'), /needs: \[[^\]]*\battest-cli\b/);
 });
 
+// Every job of every workflow file, with the keys that decide when it may use
+// credentials. Job names may be any GitHub job id; `environment:` may be a
+// scalar (quoted or not) or a mapping with `name:`; `if:` may be folded.
+// Explicit keys, merge keys, anchors/aliases, and double-quoted keys with escapes.
+const OPAQUE_YAML = /^\s*(- +)?\?(\s|$)|^\s*(- +)?<<\s*:|[:\-,[{]\s+[&*][A-Za-z0-9_-]+|^\s*(- +)?"[^"]*\\[^"]*"\s*:(\s|$)/;
+const JOB_HEADER = /^ {2}(['"]?)([A-Za-z_][A-Za-z0-9_-]*)\1:\s*(#.*)?$/;
+
+function workflowJobs(text) {
+  // Fail closed: `jobs:` at column 0 and job ids at two spaces, or the file is refused.
+  const parts = text.split(/\njobs:[ \t]*(?:#[^\n]*)?\n/);
+  assert.equal(parts.length, 2, 'one top-level `jobs:` key');
+  const body = parts[1];
+  const jobs = {};
+  for (const block of body.split(/\n(?= {2}\S)/)) {
+    if (/^ {2}#/.test(block) || block.trim() === '') continue;
+    const header = block.split('\n')[0];
+    const name = header.match(JOB_HEADER)?.[2];
+    assert.ok(name, `unrecognised top-level job line: ${header}`);
+
+    const lines = block.split('\n');
+    const key = (k) => {
+      const at = lines.findIndex((line) => line.startsWith(`    ${k}:`));
+      if (at === -1) return undefined;
+      const rest = lines[at].slice(`    ${k}:`.length).trim();
+      const more = [];
+      for (const line of lines.slice(at + 1)) {
+        if (!line.startsWith('     ') || line.trim().startsWith('#')) break;
+        more.push(line.trim());
+      }
+      return { rest, more };
+    };
+    const unquote = (v) => v.replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2').trim();
+    const env = key('environment');
+    const envName = env && (env.rest ? unquote(env.rest) : unquote((env.more.find((l) => l.startsWith('name:')) ?? 'name:').slice(5)));
+    const needsKey = key('needs');
+    const needs = needsKey ? (needsKey.rest || needsKey.more.join(' ')).replace(/(^|\s)-\s/g, ' ').replace(/[[\]]/g, ' ').split(/[\s,]+/).filter(Boolean) : [];
+    const ifKey = key('if');
+    const cond = ifKey ? (/^[>|]/.test(ifKey.rest) ? ifKey.more.join(' ') : ifKey.rest).replace(/\s+/g, ' ').trim() : undefined;
+    jobs[name] = { env: envName, needs, if: cond, uses: key('uses')?.rest, block };
+  }
+  assert.ok(Object.keys(jobs).length > 0, 'no jobs recognised');
+  return jobs;
+}
+
+// Every `environment` key of a workflow, at any indentation and in any form:
+// [line, the literal environment name or undefined when it is not a plain
+// literal (an expression, a flow mapping, a nested key)].
+function environmentKeys(text) {
+  const lines = text.split('\n');
+  const keys = [];
+  lines.forEach((line, at) => {
+    if (!/^\s*['"]?environment['"]?\s*:/.test(line) || /^\s*#/.test(line)) return;
+    const literal = (value) => (/^(['"]?)([a-z][a-z0-9-]*)\1$/.exec(value.replace(/\s+#.*$/, '').trim()) ?? [])[2];
+    const rest = line.replace(/^[^:]*:/, '').trim();
+    const nested = /^ {6}name:\s*(.*)$/.exec(lines[at + 1] ?? '');
+    const name = !line.startsWith('    environment:') ? undefined : rest ? literal(rest) : nested && literal(nested[1]);
+    keys.push([line, name]);
+  });
+  return keys;
+}
+
+test('release environment: every job holding the credentials runs behind the one approval', () => {
+  // Given: every workflow file of this line.
+  const dir = join(repoRoot, '.github/workflows');
+  const files = readdirSync(dir).filter((file) => /\.ya?ml$/.test(file));
+  const caller = "startsWith(github.workflow_ref, format('{0}/.github/workflows/sdk_publish.yaml@', github.repository))";
+  // The only jobs that may use `release` (or call a workflow that does), with
+  // exactly these conditions: each runs only after a successful `approve` of its run.
+  const expected = {
+    'sdk_publish.yaml/publish': {
+      needs: ['gate', 'approve', 'registry-check', 'build-python', 'build-npm', 'build-cli', 'build-upgrade', 'build-go', 'build-mcp'],
+      if: "!cancelled() && needs.gate.result == 'success' && needs.approve.result == 'success' && needs.registry-check.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')",
+    },
+    // The MCP image follows the approved publish: only a published CLI release triggers it.
+    'sdk_publish.yaml/mcp-image': {
+      needs: ['gate', 'publish'],
+      if: "!cancelled() && needs.gate.outputs.mcp != '' && needs.publish.outputs.cli == 'success'",
+    },
+    'mcp_image.yaml/image': {
+      needs: ['approve'],
+      if: `!cancelled() && (needs.approve.result == 'success' || (needs.approve.result == 'skipped' && ${caller}))`,
+    },
+    'prepare-release.yaml/prepare': { needs: ['approve'], if: "github.repository == 'daytona/clients'" },
+  };
+  const approvals = {
+    'sdk_publish.yaml': { needs: ['gate'], if: undefined },
+    // Skipped only when this repository's sdk_publish.yaml is the calling workflow.
+    'mcp_image.yaml': { needs: [], if: `\${{ !${caller} }}` },
+    'prepare-release.yaml': { needs: ['plan'], if: "github.repository == 'daytona/clients'" },
+  };
+  const found = {};
+  for (const file of files) {
+    const text = readFileSync(join(dir, file), 'utf8');
+    // Fail closed: explicit keys (`? key`), merge keys, anchors/aliases and escaped
+    // quoted keys can give a job an environment this line-based reader does not see.
+    const opaque = text.split('\n').find((line) => !/^\s*#/.test(line) && OPAQUE_YAML.test(line));
+    assert.equal(opaque, undefined, `${file}: no explicit keys, merge keys, anchors, aliases or escaped keys`);
+    const jobs = workflowJobs(text);
+    // Fail closed: each environment key is a plain job-level literal, and the jobs below account for all of them.
+    const keys = environmentKeys(text);
+    for (const [line, name] of keys) assert.ok(name, `${file}: environment must be a plain job-level name: ${line.trim()}`);
+    const named = Object.values(jobs).filter((job) => job.env).length;
+    assert.equal(named, keys.length, `${file}: every environment key belongs to a recognised job`);
+    for (const job of Object.values(jobs)) {
+      assert.ok(['release', 'release-approval', 'github-pages', undefined].includes(job.env), `${file}: unexpected environment ${job.env}`);
+    }
+    const credentialJobs = Object.entries(jobs).filter(([, job]) => job.env === 'release' || /mcp_image\.ya?ml/.test(job.uses ?? ''));
+    for (const [name, job] of credentialJobs) {
+      found[`${file}/${name}`] = { needs: job.needs, if: job.if };
+      assert.doesNotMatch(job.block, /continue-on-error/, `${file}/${name}`);
+    }
+    const approve = Object.entries(jobs).filter(([, job]) => job.env === 'release-approval');
+    if (credentialJobs.length === 0) {
+      assert.deepEqual(approve, [], `${file}: a release-approval job without a credential job`);
+      continue;
+    }
+    // Then: one approval job, named approve, holding no permissions.
+    assert.deepEqual(approve.map(([name]) => name), ['approve'], file);
+    assert.deepEqual({ needs: jobs.approve.needs, if: jobs.approve.if }, approvals[file], file);
+    assert.match(jobs.approve.block, /\n {4}permissions: \{\}\n/, file);
+    // A failed or rejected approve must stay a failure for the jobs that need it.
+    assert.doesNotMatch(jobs.approve.block, /continue-on-error/, file);
+  }
+  assert.deepEqual(found, expected);
+});
+
 // ── concurrency: every stable version shares one group ───────────────────────
 
 // Evaluates the workflow's concurrency.group expression for a version input.
@@ -927,7 +1053,7 @@ for (const [title, latestPin, expected, attest = 'success', homebrew = 'success'
     // When
     const result = run(root, step('Write run summary'), {
       GITHUB_STEP_SUMMARY: summary, VERSION: '2.0.0', VERSION_INPUT: 'v2.0.0', CHANNEL: 'stable', HOMEBREW_FORMULA: 'daytona',
-      GATE_RESULT: 'success', REGISTRY_RESULT: 'success', PUBLISH_RESULT: latestPin === 'failure' || homebrew !== 'success' ? 'failure' : 'success', TAG_RESULT: 'success',
+      GATE_RESULT: 'success', APPROVE_RESULT: 'success', REGISTRY_RESULT: 'success', PUBLISH_RESULT: latestPin === 'failure' || homebrew !== 'success' ? 'failure' : 'success', TAG_RESULT: 'success',
       CLI_VERSION: '2.0.0', CLI_BUILD: 'success', CLI_PUBLISH: 'success', HOMEBREW_PUBLISH: homebrew, LATEST_PIN: latestPin, CLI_ATTEST: attest,
       PYPI_VERSION: '', NPM_VERSION: '', UPGRADE_NPM: '', UPGRADE_PYPI: '', PUBLISH_UPGRADE: 'false', FORCE: 'false',
       PY_BUILD: 'skipped', NPM_BUILD: 'skipped', UPGRADE_BUILD: 'skipped', SOURCE_REF: 'main', SOURCE_SHA: 'a'.repeat(40),
@@ -938,6 +1064,27 @@ for (const [title, latestPin, expected, attest = 'success', homebrew = 'success'
     assert.ok(row.includes(expected), row);
   });
 }
+
+test('summary: a rejected approval leaves every built target unpublished and fails the run', (context) => {
+  // Given: the builds passed but the approval was rejected, so publish was skipped.
+  const root = fixture(context);
+  const summary = join(root, 'summary.md');
+  // When
+  const result = run(root, step('Write run summary'), {
+    GITHUB_STEP_SUMMARY: summary, VERSION: '2.0.0', VERSION_INPUT: 'v2.0.0', CHANNEL: 'stable', HOMEBREW_FORMULA: 'daytona',
+    GATE_RESULT: 'success', APPROVE_RESULT: 'failure', REGISTRY_RESULT: 'success', PUBLISH_RESULT: 'skipped', TAG_RESULT: 'skipped',
+    CLI_VERSION: '2.0.0', CLI_BUILD: 'success', CLI_PUBLISH: '', HOMEBREW_PUBLISH: '', LATEST_PIN: '', CLI_ATTEST: 'skipped',
+    PYPI_VERSION: '2.0.0', PY_PUBLISH: '', NPM_PUBLISH: '', NPM_VERSION: '', UPGRADE_NPM: '', UPGRADE_PYPI: '', PUBLISH_UPGRADE: 'false', FORCE: 'false',
+    PY_BUILD: 'success', NPM_BUILD: 'skipped', UPGRADE_BUILD: 'skipped', SOURCE_REF: 'main', SOURCE_SHA: 'a'.repeat(40),
+    WORKFLOW_REF: 'main', WORKFLOW_SHA: 'b'.repeat(40), ACTOR: 'someone', REPO: 'daytona/clients', SERVER: 'https://github.com' });
+  // Then
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const lines = readFileSync(summary, 'utf8').split('\n');
+  for (const label of ['| CLI `daytona` |', '| Python `daytona` |']) {
+    const row = lines.find((line) => line.startsWith(label));
+    assert.ok(row.includes('not published — approval failure'), row);
+  }
+});
 
 // ── prepare-release: only the versions the publish workflow takes ──────────
 

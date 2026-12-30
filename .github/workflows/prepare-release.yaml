@@ -2,7 +2,7 @@ name: Prepare Release
 
 # Opens the release PR for a version: folds every changelog.d/ fragment into
 # CHANGELOG.md under the new version heading (and deletes the fragments).
-# Merge the PR, then run "SDK Publish" (sdk_publish.yaml) from the merge commit
+# Merge the PR, then run "Release 2.x" (sdk_publish.yaml) from the merge commit
 # with the same version.
 #
 #   gh workflow run prepare-release.yaml --ref main -f version=v2.1.0
@@ -24,8 +24,8 @@ on:
 permissions: {}
 
 jobs:
-  # Off the environment, so its summary is on the run page while `prepare`
-  # waits for approval.
+  # Off the environments, so its summary is on the run page while `approve`
+  # waits.
   plan:
     name: Show the plan
     if: github.repository == 'daytona/clients'
@@ -57,21 +57,36 @@ jobs:
             echo "|---|---|"
             echo "| \`version\` | \`v${version}\` |"
             echo
-            echo "After approval of the \`release\` environment, \`prepare\`:"
+            echo "After approval (\`release-approval\`), \`prepare\`:"
             echo
             echo "1. validates \`v${version}\` for this line (no 0.x, stable only from \`main\` and above the highest stable 2.x tag, tag not taken). This plan does not check these rules; a refused version fails at this step, before anything is pushed;"
             echo "2. folds every \`changelog.d/\` fragment into \`CHANGELOG.md\` under a new \`## [${version}]\` heading and deletes the fragments;"
             echo "3. pushes branch \`prepare-release-v${version}\` and opens PR \`chore: prepare release v${version}\` into \`${base}\` as daytonaBot."
             echo
-            echo "Nothing is published; after merging, run SDK Publish from the merge commit with \`v${version}\`."
+            echo "Nothing is published; after merging, run Release 2.x (sdk_publish.yaml) from the merge commit with \`v${version}\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  prepare:
+  # The run's one approval: the only job on `release-approval`, which has the
+  # required reviewers and holds nothing.
+  approve:
+    name: Approve
     needs: plan
     if: github.repository == 'daytona/clients'
     runs-on: ubuntu-latest
-    # GITHUBBOT_TOKEN lives only in the `release` environment; the run waits
-    # for required-reviewer approval before secrets resolve.
+    environment: release-approval
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: echo "Approved preparing ${VERSION_INPUT}"
+
+  prepare:
+    needs: approve
+    if: github.repository == 'daytona/clients'
+    runs-on: ubuntu-latest
+    # GITHUBBOT_TOKEN lives only in the `release` environment, which has no
+    # reviewers: this job runs only after `approve`.
     environment: release
     permissions:
       contents: write
@@ -156,6 +171,6 @@ jobs:
           git push origin "$branch"
           gh pr create \
             --title "chore: prepare release v${VERSION}" \
-            --body "Folds the changelog fragments into CHANGELOG.md for v${VERSION}. After merging, run SDK Publish from the merge commit with version v${VERSION}." \
+            --body "Folds the changelog fragments into CHANGELOG.md for v${VERSION}. After merging, run Release 2.x (sdk_publish.yaml) from the merge commit with version v${VERSION}." \
             --base "$BASE_BRANCH" \
             --head "$branch"
