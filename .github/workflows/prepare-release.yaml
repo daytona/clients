@@ -1,4 +1,4 @@
-name: Prepare Release (2.x, 0.x)
+name: Prepare Release 0.x
 run-name: Prepare Release 0.x ${{ inputs.version }}
 
 on:

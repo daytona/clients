@@ -1,4 +1,4 @@
-name: Release 2.x / Publish 0.x
+name: Publish 0.x
 run-name: Publish 0.x ${{ inputs.version }}
 
 on:
