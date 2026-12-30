@@ -1,4 +1,5 @@
-name: SDK and CLI Publish
+name: Publish 0.x
+run-name: Publish 0.x ${{ inputs.version }}
 
 on:
   workflow_dispatch:
@@ -90,7 +91,7 @@ jobs:
           requested="**@${TRIGGERING_ACTOR}**"
           [ "$TRIGGERING_ACTOR" = "$ACTOR" ] || requested="${requested} (re-run of @${ACTOR}'s dispatch)"
           {
-            echo "## SDK and CLI Publish plan — \`${VERSION}\`"
+            echo "## Publish 0.x plan — \`${VERSION}\`"
             echo
             echo "Requested by ${requested} from \`${GITHUB_REF_NAME}\` @ [\`${GITHUB_SHA:0:12}\`](${SERVER}/${REPO}/commit/${GITHUB_SHA}); the SDK legs build and publish this commit."
             echo
