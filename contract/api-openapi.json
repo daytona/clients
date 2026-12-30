@@ -10608,7 +10608,7 @@
             "type": "string"
           },
           "requested_region_id": {
-            "description": "The region the sandbox was requested in: the `region_id` its create\nnamed or, when the create named none, the default it resolved to (the\nproject's, then the organization's, then `earth`). A restore that names\nno region requests its snapshot's region or, when that region cannot be\nnamed in a request, the region the snapshot's source sandbox was\nrequested in (`earth` when that is not known). A fork names no region and\nreports the region its usage is priced at. When this is a broader\nregion such as `earth`, `region_id` names the narrower region inside it\nthat the sandbox runs in. Equal to `region_id` for a sandbox created\nbefore Daytona recorded the request. Absent from a search result\nindexed before the field existed.",
+            "description": "The region the sandbox was requested in: the `region_id` its create\nnamed or, when the create named none, the default it resolved to (the\nproject's, then the organization's, then `earth`). A restore that names\nno region reports the region its usage is priced at. A fork names no region and\nreports the region its usage is priced at. When this is a broader\nregion such as `earth`, `region_id` names the narrower region inside it\nthat the sandbox runs in. Equal to `region_id` for a sandbox created\nbefore Daytona recorded the request. Absent from a search result\nindexed before the field existed.",
             "example": "earth",
             "type": "string"
           },
