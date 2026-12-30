@@ -18,7 +18,7 @@ name: Release 2.x
 #
 # ── Two refs, on purpose ─────────────────────────────────────────────────────
 # `--ref` (the DISPATCH ref) selects which copy of THIS FILE and of scripts/
-# runs. The `release` environment admits only `main` and `release/*`, so the
+# runs. The `release` environment admits only `main` and `release/v0`, so the
 # publishing logic always comes from a protected branch: nobody can publish
 # through a modified copy of this workflow on their own branch.
 # `source_ref` (an input, default: the dispatch ref) selects which commit is
@@ -95,7 +95,7 @@ name: Release 2.x
 # jobs on `release`, which holds the publishing credentials and has no
 # reviewers; both run only after `approve`, the only job on
 # `release-approval`. The `release` environment's branch policy (`main`,
-# `release/*`) still decides whether this run's credentials can be used at
+# `release/v0`) still decides whether this run's credentials can be used at
 # all. gate, approve and the build jobs are kept OFF `release` so no
 # environment secret is ever visible to code under test. Inside the job the targets run in order — PyPI, npm, the
 # migration tool (PyPI, then npm, each once its SDK is visible), Go tag/proxy,
@@ -151,15 +151,16 @@ name: Release 2.x
 #        update to daytonaio/homebrew-cli (a token that spans both orgs). The
 #        GitHub Release itself is created with this run's own token.
 # Repo  Settings → Environments → `release-approval` → required reviewers on;
-#        deployment branches: `main` and `release/*` only. It holds nothing:
-#        its one job, `approve`, is the run's single approval.
+#        deployment branches: exactly `main` and `release/v0`. It holds
+#        nothing: its one job, `approve`, is the run's single approval.
 #        Settings → Environments → `release` → no required reviewers;
-#        deployment branches: `main` and `release/*` only (the two-refs model
-#        depends on it). It holds the credentials, so every job on it must
-#        run only after an `approve` job (publish here; mcp_image.yaml's push).
-#        The environment's branch list does not say who may create a branch:
-#        a repository ruleset must let only admins create `release/*`, or a
-#        workflow on such a branch could use the credentials unapproved.
+#        deployment branches: exactly `main` and `release/v0` (the two-refs
+#        model depends on it). It holds the credentials, so every job on it
+#        must run only after an `approve` job (publish here; mcp_image.yaml's
+#        push; upgrade/scripts/publish-channels.test.mjs pins them). Admit a
+#        new branch only by a deliberate settings change, and only one whose
+#        workflows have these approve jobs: a branch cut from older history
+#        has none and would use the credentials unapproved.
 
 on:
   workflow_dispatch:
@@ -706,7 +707,7 @@ jobs:
 
   # ── Approval: the run's one human step ───────────────────────────────────────
   # The ONLY job on the `release-approval` environment (required reviewers,
-  # deployment branches `main` and `release/*`), asked right after the gate so
+  # deployment branches `main` and `release/v0`), asked right after the gate so
   # the approver reads the Publish plan and is not asked again. It holds and
   # runs nothing. The builds run while it waits; `publish`, on `release` (the
   # credentials, no reviewers), runs only after it succeeded.

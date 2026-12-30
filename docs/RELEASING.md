@@ -50,7 +50,7 @@ gh workflow run release.yaml     --ref release/v0 -f version=v0.228.0
 
 **Two refs, on purpose.** The dispatch ref (`--ref`) selects which copy of
 the workflow and its helper scripts runs; the `release` environment admits
-only `main` and `release/*`, so publishing logic always comes from a
+only `main` and `release/v0`, so publishing logic always comes from a
 protected branch and nobody can publish through a modified copy of the
 workflow on their own branch (the gate also refuses any other dispatch ref up
 front, so such a run fails before it builds anything). The `source_ref` input
@@ -164,15 +164,18 @@ One-time setup (see the header of
   Renaming either breaks publishing (OIDC 403) until both registries are
   updated.
 - **Repo:** Settings → Environments → `release-approval` → required
-  reviewers on, deployment branches `main` and `release/*` only; it holds
+  reviewers on, deployment branches exactly `main` and `release/v0`; it holds
   nothing and gates the one approval of each run. Settings → Environments →
-  `release` → no required reviewers, deployment branches `main` and
-  `release/*` only, environment secret `GITHUBBOT_TOKEN` (the Homebrew formula
+  `release` → no required reviewers, deployment branches exactly `main` and
+  `release/v0`, environment secret `GITHUBBOT_TOKEN` (the Homebrew formula
   dispatch). Every job on `release` runs only after an `approve` job on
-  `release-approval`. The environment's branch list does not say who may
-  create a branch, so a repository ruleset must let only admins create
-  `release/*` branches: a workflow on such a branch could otherwise use the
-  credentials unapproved.
+  `release-approval` (`upgrade/scripts/publish-channels.test.mjs` pins them).
+  Admit a new release branch to both environments only by a deliberate
+  settings change, and only one whose workflows have the approve jobs: a
+  branch cut from older history has none and would use the credentials
+  unapproved. For the same reason, a run started from a workflow commit
+  before the approve jobs must not be re-run once `release` has no
+  reviewers.
 - **Go:** No registry account, secret or additional approval. The vanity site
   is a deployment dependency from [PR #688](https://github.com/daytona/clients/pull/688)
   (`scripts/go-vanity-site.sh` and `.github/workflows/go-vanity-pages.yaml`).

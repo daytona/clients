@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -878,39 +878,84 @@ test('attest-cli: only the attesting job can write attestations, and it attests 
   assert.match(job('summary'), /needs: \[[^\]]*\battest-cli\b/);
 });
 
+// Every job of every workflow file, with the keys that decide when it may use
+// credentials. Job names may be any GitHub job id; `environment:` may be a
+// scalar (quoted or not) or a mapping with `name:`; `if:` may be folded.
+function workflowJobs(text) {
+  const body = text.split(/\njobs:\n/)[1] ?? '';
+  const jobs = {};
+  for (const block of body.split(/\n(?= {2}[A-Za-z_][A-Za-z0-9_-]*:\s*\n)/)) {
+    const name = block.match(/^ {2}([A-Za-z_][A-Za-z0-9_-]*):\s*\n/)?.[1];
+    if (!name) continue;
+    const lines = block.split('\n');
+    const key = (k) => {
+      const at = lines.findIndex((line) => line.startsWith(`    ${k}:`));
+      if (at === -1) return undefined;
+      const rest = lines[at].slice(`    ${k}:`.length).trim();
+      const more = [];
+      for (const line of lines.slice(at + 1)) {
+        if (!line.startsWith('     ') || line.trim().startsWith('#')) break;
+        more.push(line.trim());
+      }
+      return { rest, more };
+    };
+    const unquote = (v) => v.replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2').trim();
+    const env = key('environment');
+    const envName = env && (env.rest ? unquote(env.rest) : unquote((env.more.find((l) => l.startsWith('name:')) ?? 'name:').slice(5)));
+    const needsKey = key('needs');
+    const needs = needsKey ? (needsKey.rest || needsKey.more.join(' ')).replace(/(^|\s)-\s/g, ' ').replace(/[[\]]/g, ' ').split(/[\s,]+/).filter(Boolean) : [];
+    const ifKey = key('if');
+    const cond = ifKey ? (/^[>|]/.test(ifKey.rest) ? ifKey.more.join(' ') : ifKey.rest).replace(/\s+/g, ' ').trim() : undefined;
+    jobs[name] = { env: envName, needs, if: cond, uses: key('uses')?.rest, block };
+  }
+  return jobs;
+}
+
 test('release environment: every job holding the credentials runs behind the one approval', () => {
-  // Given: the three workflows that use the `release` environment on this line.
-  const read = (file) => readFileSync(join(repoRoot, '.github/workflows', file), 'utf8');
-  const jobs = (text) => Object.fromEntries(text.split('\njobs:\n')[1].split(/\n(?= {2}[a-z][a-z-]*:\n)/)
-    .map((block) => [block.match(/^ {2}([a-z][a-z-]*):\n/)?.[1], block]).filter(([name]) => name));
-  const onEnv = (all, env) => Object.keys(all).filter((name) => new RegExp(`\n {4}environment: ${env}\n`).test(all[name])).sort();
-  // Then: one approval job per workflow on `release-approval`, holding no permissions,
-  // and every `release` job needs it and requires its success.
-  const publish = jobs(workflow);
-  assert.deepEqual(onEnv(publish, 'release-approval'), ['approve']);
-  assert.deepEqual(onEnv(publish, 'release'), ['publish']);
-  assert.match(publish.approve, /\n {4}needs: gate\n/);
-  assert.match(publish.approve, /\n {4}permissions: \{\}\n/);
-  assert.match(publish.publish, /needs: \[gate, approve,/);
-  assert.match(publish.publish, /needs\.approve\.result == 'success'/);
-  assert.match(publish['mcp-image'], /needs: \[gate, publish\]/);
-
-  const image = read('mcp_image.yaml');
-  const imageJobs = jobs(image);
-  assert.deepEqual(onEnv(imageJobs, 'release-approval'), ['approve']);
-  assert.deepEqual(onEnv(imageJobs, 'release'), ['image']);
-  // Only this repository's sdk_publish.yaml, as the calling workflow, skips the approval;
-  // no input can (an input is set by any caller, or by a dispatch).
+  // Given: every workflow file of this line.
+  const dir = join(repoRoot, '.github/workflows');
+  const files = readdirSync(dir).filter((file) => /\.ya?ml$/.test(file));
   const caller = "startsWith(github.workflow_ref, format('{0}/.github/workflows/sdk_publish.yaml@', github.repository))";
-  assert.ok(imageJobs.approve.includes(`if: \${{ !${caller} }}`), imageJobs.approve);
-  assert.match(imageJobs.image, /\n {4}needs: approve\n/);
-  assert.ok(imageJobs.image.includes(`|| (needs.approve.result == 'skipped' && ${caller}))`), imageJobs.image);
-  assert.doesNotMatch(image, /\binputs\.(?!version\b)/);
-
-  const prepareJobs = jobs(read('prepare-release.yaml'));
-  assert.deepEqual(onEnv(prepareJobs, 'release-approval'), ['approve']);
-  assert.deepEqual(onEnv(prepareJobs, 'release'), ['prepare']);
-  assert.match(prepareJobs.prepare, /\n {4}needs: approve\n/);
+  // The only jobs that may use `release` (or call a workflow that does), with
+  // exactly these conditions: each runs only after a successful `approve` of its run.
+  const expected = {
+    'sdk_publish.yaml/publish': {
+      needs: ['gate', 'approve', 'registry-check', 'build-python', 'build-npm', 'build-cli', 'build-upgrade', 'build-go', 'build-mcp'],
+      if: "!cancelled() && needs.gate.result == 'success' && needs.approve.result == 'success' && needs.registry-check.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')",
+    },
+    // The MCP image follows the approved publish: only a published CLI release triggers it.
+    'sdk_publish.yaml/mcp-image': {
+      needs: ['gate', 'publish'],
+      if: "!cancelled() && needs.gate.outputs.mcp != '' && needs.publish.outputs.cli == 'success'",
+    },
+    'mcp_image.yaml/image': {
+      needs: ['approve'],
+      if: `!cancelled() && (needs.approve.result == 'success' || (needs.approve.result == 'skipped' && ${caller}))`,
+    },
+    'prepare-release.yaml/prepare': { needs: ['approve'], if: "github.repository == 'daytona/clients'" },
+  };
+  const approvals = {
+    'sdk_publish.yaml': { needs: ['gate'], if: undefined },
+    // Skipped only when this repository's sdk_publish.yaml is the calling workflow.
+    'mcp_image.yaml': { needs: [], if: `\${{ !${caller} }}` },
+    'prepare-release.yaml': { needs: ['plan'], if: "github.repository == 'daytona/clients'" },
+  };
+  const found = {};
+  for (const file of files) {
+    const jobs = workflowJobs(readFileSync(join(dir, file), 'utf8'));
+    const credentialJobs = Object.entries(jobs).filter(([, job]) => job.env === 'release' || /mcp_image\.ya?ml/.test(job.uses ?? ''));
+    for (const [name, job] of credentialJobs) found[`${file}/${name}`] = { needs: job.needs, if: job.if };
+    const approve = Object.entries(jobs).filter(([, job]) => job.env === 'release-approval');
+    if (credentialJobs.length === 0) {
+      assert.deepEqual(approve, [], `${file}: a release-approval job without a credential job`);
+      continue;
+    }
+    // Then: one approval job, named approve, holding no permissions.
+    assert.deepEqual(approve.map(([name]) => name), ['approve'], file);
+    assert.deepEqual({ needs: jobs.approve.needs, if: jobs.approve.if }, approvals[file], file);
+    assert.match(jobs.approve.block, /\n {4}permissions: \{\}\n/, file);
+  }
+  assert.deepEqual(found, expected);
 });
 
 // ── concurrency: every stable version shares one group ───────────────────────
