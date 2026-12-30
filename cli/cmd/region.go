@@ -106,6 +106,7 @@ func newRegionCommand() *cobra.Command {
 	}
 	list.Flags().StringSliceVar(&classes, "class", nil, "only regions that can run one of these sandbox classes, client-side (linux, windows, gpu, macos; repeatable or comma-separated)")
 	flagPlaceholder(list.Flags(), "class", "CLASS")
+	list.Flags().Lookup("class").DefValue = ""
 	cmd.AddCommand(list)
 	return cmd
 }
