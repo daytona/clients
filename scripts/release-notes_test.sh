@@ -62,4 +62,20 @@ out=$(notes 2.2.1)
 grep -qx '## Changes since v2.2.0' <<<"$out" || fail "empty: heading: $out"
 grep -qx 'No changelog entries.' <<<"$out" || fail "empty: body: $out"
 
+# Notes over the size limit become a pointer to the fragments.
+add 22.added.md "**Long** — $(head -c 3000 /dev/zero | tr '\0' 'x')"
+out=$(MAX_NOTES_BYTES=1000 notes 2.2.1)
+grep -qF 'The 1 changelog entries of this release are too long for these notes' <<<"$out" || fail "cap: pointer: $out"
+grep -qF '](https://github.com/daytona/clients/tree/v2.2.1/changelog.d) since v2.2.0.' <<<"$out" || fail "cap: link: $out"
+! grep -q 'xxxx' <<<"$out" || fail "cap: body kept: $out"
+grep -qx 'Full diff: https://github.com/daytona/clients/compare/v2.2.0...v2.2.1' <<<"$out" || fail "cap: compare link: $out"
+
+# A git that cannot describe HEAD although 2.x tags exist fails the run
+# instead of listing every fragment.
+mkdir -p "$work/bin"
+real_git=$(command -v git)
+printf '#!/usr/bin/env bash\n[ "$1" = describe ] && exit 128\nexec %q "$@"\n' "$real_git" >"$work/bin/git"
+chmod +x "$work/bin/git"
+if PATH="$work/bin:$PATH" notes 2.2.1 >/dev/null 2>&1; then fail "describe failure: no error"; fi
+
 echo "ok: release-notes.sh"

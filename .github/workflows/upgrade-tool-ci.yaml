@@ -14,6 +14,12 @@ on:
       - 'sdk-typescript/**'
       - '.github/workflows/upgrade-tool-ci.yaml'
       - '.github/workflows/release-2x.yaml'
+      # The approval guard in upgrade/scripts reads every workflow file that
+      # can hold the release environment, the main stubs included.
+      - '.github/workflows/sdk_publish.yaml'
+      - '.github/workflows/prepare-release.yaml'
+      - '.github/workflows/release.yaml'
+      - '.github/workflows/mcp_image.yaml'
       - 'scripts/test-upgrade.sh'
   pull_request:
     paths:
@@ -25,6 +31,12 @@ on:
       - 'sdk-typescript/**'
       - '.github/workflows/upgrade-tool-ci.yaml'
       - '.github/workflows/release-2x.yaml'
+      # The approval guard in upgrade/scripts reads every workflow file that
+      # can hold the release environment, the main stubs included.
+      - '.github/workflows/sdk_publish.yaml'
+      - '.github/workflows/prepare-release.yaml'
+      - '.github/workflows/release.yaml'
+      - '.github/workflows/mcp_image.yaml'
       - 'scripts/test-upgrade.sh'
 
 permissions:

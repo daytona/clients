@@ -164,7 +164,9 @@ One-time setup (see the header of
 - **Registries:** PyPI trusted publishers for `daytona` and `daytona-upgrade`
   and npm trusted publishers for `@daytona/sdk` and `@daytona/upgrade`, all
   bound to repository `daytona/clients`, workflow file **`release-2x.yaml`**
-  and environment **`release`**. Keep the `sdk_publish.yaml` publishers next
+  and environment **`release`**; on npm also tick the allowed action
+  **`npm publish`** (a new npm publisher allows only `npm stage publish` by
+  default). Keep the `sdk_publish.yaml` publishers next
   to them: the 0.x line publishes `daytona` and `@daytona/sdk` with that file.
   Renaming the file or the environment breaks publishing (OIDC 403) until
   both registries are updated. A new npm trusted publisher expires unless it
@@ -245,7 +247,8 @@ fragments in [`changelog.d/`](../changelog.d/), which stay on `main`. The
 gate renders the fragments added since the previous release (for a stable
 version, since the previous stable one; `scripts/release-notes.sh`), shows
 them under the publish plan, and the CLI's GitHub Release carries them as
-its notes. `CHANGELOG.md` keeps the history up to the 2.x move.
+its notes. `CHANGELOG.md` has no release sections; the changes of releases
+up to 2.23.0 are the fragments in `changelog.d/`.
 
 **Publish** from the commit to release:
 

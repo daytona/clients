@@ -81,8 +81,7 @@ Unreleased changes live as one fragment per user-visible change under
 [`changelog.d/`](../../changelog.d/). Fragments stay on `main`: a 2.x
 release's notes are the fragments added since the previous release, rendered
 by the publish gate into the GitHub Release.
-[`../../CHANGELOG.md`](../../CHANGELOG.md) keeps the history up to the 2.x
-move.
+[`../../CHANGELOG.md`](../../CHANGELOG.md) has no release sections.
 
 ## Alternatives
 

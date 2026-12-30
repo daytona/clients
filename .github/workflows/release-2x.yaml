@@ -136,8 +136,10 @@ run-name: Release 2.x ${{ inputs.version }}
 # renaming either breaks publishing (OIDC 403) until the registries match.
 # PyPI  (https://pypi.org/manage/account/publishing/): project `daytona`,
 #        owner daytona, repository clients, workflow release-2x.yaml, environment release
-# npm   (package @daytona/sdk → Settings → Trusted publishers):
-#        repository daytona/clients, workflow release-2x.yaml, environment release
+# npm   (package @daytona/sdk → Settings → Trusted publishing):
+#        repository daytona/clients, workflow release-2x.yaml, environment release,
+#        allowed action `npm publish` (a new publisher allows only `npm stage
+#        publish` by default, and expires unless it publishes within 2 days)
 #        (requires npm CLI >= 11.5.1 in the job, installed below)
 # Tool  the same two registrations for PyPI project `daytona-upgrade` and npm
 #        package `@daytona/upgrade` (workflow release-2x.yaml, environment release)
