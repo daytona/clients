@@ -1,0 +1,25 @@
+.github/workflows/prepare-release.yaml
+  s_3c420ea4304e92::t_53cbbabff539fb 1-2
+.github/workflows/release.yaml
+  s_3c420ea4304e92::t_00bf70d68966f2 1-2
+.github/workflows/sdk_publish.yaml
+  s_3c420ea4304e92::t_2a9ffae2f41081 1-2,13
+docs/RELEASING.md
+  s_3c420ea4304e92::t_90f5ba8c4866ad 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eb57b35839abd317720218ba545c5885eab95c30",
+  "prompts": {},
+  "sessions": {
+    "s_3c420ea4304e92": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d38f3cbf0ffe5gzBqb3Gkuv1Bq",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
