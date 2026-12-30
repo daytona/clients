@@ -10,7 +10,8 @@ How to publish the Python, TypeScript and Go SDKs and the `daytona` CLI.
 
 > **The only path: on-demand release via CI.** Run
 > [`.github/workflows/sdk_publish.yaml`](../.github/workflows/sdk_publish.yaml)
-> (Actions → *Release 2.x* → *Run workflow*, or `gh workflow run`). It
+> (Actions → *Release 2.x / Publish 0.x* → *Run workflow* from `main`, or
+> `gh workflow run`; its runs are titled `Release 2.x vX.Y.Z`). It
 > publishes using **OIDC Trusted Publishing** — no tokens, no 2FA/OTP — and
 > **commits nothing**: the version is stamped into the manifest inside the
 > runner only. Go needs no registry credential: it publishes a source tag.

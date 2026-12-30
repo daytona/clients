@@ -1,4 +1,5 @@
-name: Prepare Release
+name: Prepare Release (2.x, 0.x)
+run-name: Prepare Release 2.x ${{ inputs.version }}
 
 # Opens the release PR for a version: folds every changelog.d/ fragment into
 # CHANGELOG.md under the new version heading (and deletes the fragments).

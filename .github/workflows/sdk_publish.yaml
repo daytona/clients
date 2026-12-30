@@ -1,4 +1,5 @@
-name: Release 2.x
+name: Release 2.x / Publish 0.x
+run-name: Release 2.x ${{ inputs.version }}
 
 # The 2.x release. Publishes the Python SDK (`daytona`, PyPI), the TypeScript SDK
 # (`@daytona/sdk`, npm), the `daytona` CLI (a GitHub Release of this
@@ -9,7 +10,7 @@ name: Release 2.x
 # PyPI and npm use OIDC Trusted Publishing — no long-lived registry tokens.
 #
 # ── How to publish ───────────────────────────────────────────────────────────
-# Actions → "Release 2.x" → Run workflow (branch: main), or from a terminal:
+# Actions → "Release 2.x / Publish 0.x" → Run workflow (branch: main), or from a terminal:
 #
 #   gh workflow run sdk_publish.yaml --ref main -f version=v2.0.0-alpha.3 \
 #     [-f source_ref=feat/my-branch] \
