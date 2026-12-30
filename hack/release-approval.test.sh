@@ -21,6 +21,10 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 found=''
 for path in "$root"/.github/workflows/*.y*ml; do
   file=$(basename "$path")
+  # Explicit keys (`? key`), merge keys and anchors/aliases can give a job an
+  # environment this line-based reader does not see: refuse them.
+  opaque=$(grep -nE '^[[:space:]]*(- +)?[?]([[:space:]]|$)|^[[:space:]]*(- +)?<<[[:space:]]*:|[:,[{-][[:space:]]+[&*][A-Za-z0-9_-]+' "$path" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
+  [ -z "$opaque" ] || fail "$file: no explicit keys, merge keys, anchors or aliases: $opaque"
   # job<TAB>environment<TAB>needs<TAB>if (folded if lines joined), plus one
   # BAD line per environment key that is not a plain job-level name.
   rows=$(awk '
