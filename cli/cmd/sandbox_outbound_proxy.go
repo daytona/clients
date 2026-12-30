@@ -26,7 +26,7 @@ func addOutboundProxyFlags(f *pflag.FlagSet, proxyURL, secret *string, prefix st
 }
 
 func addTransparentTCPFlag(f *pflag.FlagSet) *bool {
-	return f.Bool(transparentTCPFlag, false, "send all TCP through --outbound-proxy and block other traffic, including UDP (macOS only; requires a supported reserved Mac, no volumes or allow lists; implies --block-all)")
+	return f.Bool(transparentTCPFlag, false, "send all TCP through --outbound-proxy and block other traffic, including UDP (macOS only; no volumes or allow lists; implies --block-all). Use an existing reservation: daytona reservation get ID -o table must list outbound_proxy_transparent_tcp under software_features")
 }
 
 func outboundProxySettings(cmd *cobra.Command, proxyURL, secret string) (*gen.OutboundProxySettings, error) {

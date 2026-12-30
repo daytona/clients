@@ -572,6 +572,7 @@ API_CODE_EXTRAS: Dict[str, Tuple[str, ...]] = {
     DELETE_LOCK_TIMEOUT: ("retry_after_seconds",),
     RATE_LIMITED: ("retry_after_seconds",),
     SANDBOX_TRANSITION_IN_PROGRESS: ("retry_after_seconds",),
+    SERVICE_UNAVAILABLE: ("retry_after_seconds",),
 }
 
 DAEMON_CODE_EXTRAS: Dict[str, Tuple[str, ...]] = {

@@ -20,7 +20,7 @@ from typing_extensions import Self
 
 class MacReservationFeature(str, Enum):
     """
-    A create option that needs support from the Mac.  - `network_policy`: limit the sandbox's outbound network access with `network_policy`. - `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`. - `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`. - `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`. - `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them. - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`. - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`. - `ca_certificates`: trust your own certificate authorities with `ca_certificates`. - `desktop_resolution`: choose the desktop size with `desktop.resolution`.
+    A create option that needs support from the Mac.  - `network_policy`: limit the sandbox's outbound network access with `network_policy`. - `outbound_proxy`: send the sandbox's outbound traffic through your proxy with `network_policy.outbound_proxy`. - `outbound_proxy_credentials`: sign in to that proxy with the secret named in `outbound_proxy.credentials_secret`. - `outbound_proxy_identity`: send the sandbox's identity token to that proxy with `outbound_proxy.identity`. - `outbound_proxy_transparent_tcp`: send outbound TCP connections through that proxy with `outbound_proxy.transparent_tcp`. You cannot combine it with allow lists or passthrough domains. - `passthrough_domains`: relay TLS connections to the domains in `network_policy.passthrough_domains` without decrypting them. - `identity_tokens`: add identity tokens to the sandbox's requests with `identity_tokens`. - `identity_fetch`: let the sandbox fetch its own identity tokens with `identity.fetch`. - `ca_certificates`: trust your own certificate authorities with `ca_certificates`. - `desktop_resolution`: choose the desktop size with `desktop.resolution`.
     """
 
     """
@@ -30,6 +30,7 @@ class MacReservationFeature(str, Enum):
     OUTBOUND_PROXY = 'outbound_proxy'
     OUTBOUND_PROXY_CREDENTIALS = 'outbound_proxy_credentials'
     OUTBOUND_PROXY_IDENTITY = 'outbound_proxy_identity'
+    OUTBOUND_PROXY_TRANSPARENT_TCP = 'outbound_proxy_transparent_tcp'
     PASSTHROUGH_DOMAINS = 'passthrough_domains'
     IDENTITY_TOKENS = 'identity_tokens'
     IDENTITY_FETCH = 'identity_fetch'
