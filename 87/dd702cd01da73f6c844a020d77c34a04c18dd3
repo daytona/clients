@@ -1,0 +1,32 @@
+cli/hack/mcpgen/classification.json
+  h_5fc330b445be98 51
+sdk-python/tests/test_queue_timeout.py
+  h_5fc330b445be98 707-711
+cli/cmd/completion_test.go
+  h_5fc330b445be98 186,192-195
+cli/gen/mcp/apiindex/index.json
+  h_5fc330b445be98 6833
+sdk-python/tests/test_model_serialization.py
+  h_5fc330b445be98 140
+sdk-typescript/tests/unit.test.ts
+  h_5fc330b445be98 8751-8758,8760
+sdk-typescript/src/v2/sandboxMetadata.ts
+  h_5fc330b445be98 37-42
+sdk-python/tests/test_malformed_responses.py
+  h_5fc330b445be98 183
+sdk-typescript/src/v2/clientSearch.ts
+  h_5fc330b445be98 10-11,75,78
+sdk-typescript/tests/argument-checks.test.ts
+  h_5fc330b445be98 154-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "87dd702cd01da73f6c844a020d77c34a04c18dd3",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
