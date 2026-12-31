@@ -137,7 +137,7 @@ _MODELS: dict[str, object] = {
     ),
     "OrganizationLimits": expect_organization_limits(
         {
-            "sandboxes": {"concurrent": _USAGE, "total": _USAGE},
+            "sandboxes": {"concurrent": _USAGE, "total": _USAGE, "windows_concurrent": _USAGE},
             "gpus": {"concurrent": _USAGE},
             "sandbox_timeout": {"max_seconds": 3600, "ceiling_seconds": 86400},
             "image_builds": {"concurrent": _USAGE},
