@@ -628,6 +628,26 @@ describe.each(['http', 'fetch'] as const)('the buffered body cap (%s adapter)', 
       }
     })
 
+    it.each(['gzip', 'deflate', 'br'] as const)('downloads a %s response with decoded progress', async (encoding) => {
+      for (const payload of [Buffer.from('small payload'), Buffer.from('daytona '.repeat(1000))]) {
+        const wire = encoders[encoding](payload)
+        expect(wire.byteLength).not.toBe(payload.byteLength)
+        route = encoded(wire, encoding)
+        const destination = join(dir, 'compressed.bin')
+        await writeFile(destination, 'previous')
+        const progress: Array<[number, number | undefined]> = []
+        const { client, sandbox } = sandboxFor()
+        try {
+          await sandbox.fs.downloadFile('/a', destination, { onProgress: (n, total) => progress.push([n, total]) })
+          expect(await readFile(destination)).toEqual(payload)
+          expect(progress.at(-1)).toEqual([payload.byteLength, undefined])
+          expect(progress.every(([, total]) => total === undefined)).toBe(true)
+        } finally {
+          await client.close()
+        }
+      }
+    })
+
     it('reads a compressed body under the cap', async () => {
       const payload = Buffer.from('daytona '.repeat(50_000))
       route = encoded(gzipSync(payload), 'gzip')

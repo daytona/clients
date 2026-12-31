@@ -99,8 +99,8 @@ class FileSystemService:
         before any request; any other link is replaced by the downloaded
         file, which takes the permissions of the link's target when that is a
         file. ``on_progress(bytes,
-        total)`` reports progress (``total`` from ``Content-Length`` when the
-        sandbox sends it); ``cancel`` is any object with ``is_set()`` and
+        total)`` reports decoded file bytes (``total`` from ``Content-Length``
+        when known and not compressed); ``cancel`` is any object with ``is_set()`` and
         raises ``TransferCancelledError``: a ``threading.Event`` stops a
         stalled transfer as soon as it is set, from any thread (on CPython
         3.10 to 3.15; elsewhere, and for subclasses, within 50 ms). Any other

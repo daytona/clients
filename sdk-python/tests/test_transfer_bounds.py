@@ -729,6 +729,48 @@ def _encoded(payload: bytes, encoding: str, status: int = 200, seen: list[str] |
     return handle
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
+@pytest.mark.parametrize("payload", [b"small payload", b"daytona " * 1000])
+async def test_download_file_decodes_compressed_response(
+    tmp_path: Path, encoding: str, payload: bytes
+) -> None:
+    wire = gzip.compress(payload) if encoding == "gzip" else zlib.compress(payload)
+    assert len(wire) != len(payload)
+    destination = tmp_path / "out.bin"
+    destination.write_bytes(b"previous")
+    progress: list[tuple[int, int | None]] = []
+    with _server({"/files/download": _encoded(wire, encoding)}) as base:
+        root = _client(base)
+        try:
+            sandbox = lazy_sandbox(root.v2, "sbx", toolbox_url=base, access_token="t")
+            await sandbox.fs.download_file(
+                "/a", destination, on_progress=lambda n, total: progress.append((n, total))
+            )
+            assert destination.read_bytes() == payload
+            assert progress[-1] == (len(payload), None)
+            assert all(total is None for _, total in progress)
+        finally:
+            await root.close()
+
+
+@pytest.mark.anyio
+async def test_download_file_preserves_destination_on_incomplete_gzip(tmp_path: Path) -> None:
+    destination = tmp_path / "out.bin"
+    destination.write_bytes(b"previous")
+    wire = gzip.compress(b"new content" * 1000)[:-4]
+    with _server({"/files/download": _encoded(wire, "gzip")}) as base:
+        root = _client(base)
+        try:
+            sandbox = lazy_sandbox(root.v2, "sbx", toolbox_url=base, access_token="t")
+            with pytest.raises(ConnectionError):
+                await sandbox.fs.download_file("/a", destination)
+            assert destination.read_bytes() == b"previous"
+            assert list(tmp_path.iterdir()) == [destination]
+        finally:
+            await root.close()
+
+
 @contextlib.contextmanager
 def _decoded_pieces() -> Iterator[list[int]]:
     """The size of every decoded piece the capped reader keeps or refuses."""
