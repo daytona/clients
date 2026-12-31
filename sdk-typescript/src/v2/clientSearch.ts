@@ -7,8 +7,8 @@ import { createDaytonaError } from './errors/DaytonaError.js'
 import type { SandboxDto, SandboxState, SearchSandboxesOptions, SearchTimestamp } from './types.js'
 import { assertLabels, badRequest } from './options.js'
 import { optionalQueryText, pageParams, queryText } from './pageParams.js'
-import { SandboxClass, SandboxSearchSort, SortOrder } from './gen/api-enums.js'
-import { assertSandboxResponse } from './sandboxMetadata.js'
+import { SandboxSearchSort, SortOrder } from './gen/api-enums.js'
+import { assertSandboxResponse, SANDBOX_CLASSES } from './sandboxMetadata.js'
 import { isRfc3339 } from './rfc3339.js'
 
 export const SEARCH_PATH = '/sandboxes/search'
@@ -72,10 +72,10 @@ export function regionFilter(region: string): string {
   return commaList('region', region)
 }
 
-// The contract's classes only: SDK inputs are closed.
+// The classes this SDK names only: SDK inputs are closed.
 function searchClasses(values: string | readonly string[]): string {
   const joined = commaList('sandboxClass', values)
-  if (joined.split(',').some((item) => !(SandboxClass as readonly string[]).includes(item))) {
+  if (joined.split(',').some((item) => !(SANDBOX_CLASSES as readonly string[]).includes(item))) {
     throw createDaytonaError('sandboxClass entries must be "linux", "macos" or "gpu"', 400, 'BAD_REQUEST', 'SDK')
   }
   return joined

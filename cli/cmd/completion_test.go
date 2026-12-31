@@ -183,15 +183,16 @@ func TestCompletionValuesFollowTheContractEnums(t *testing.T) {
 		t.Fatalf("no completion for %s --%s", path, flag)
 		return nil
 	}
+	classes := slices.DeleteFunc(slices.Clone(api["SandboxClass"]), func(class string) bool { return class == "windows" })
 	for _, tc := range []struct {
 		path, flag string
 		want       []string
 	}{
 		{"daytona sandbox search", "status", api["SandboxStatus"]},
-		{"daytona sandbox search", "class", api["SandboxClass"]},
-		// The region classes vocabulary is the contract's SandboxClass plus
-		// windows, which Region.classes documents.
-		{"daytona region list", "class", append(slices.Clone(api["SandboxClass"]), "windows")},
+		// The CLI has no Windows commands yet, so search does not offer the class,
+		// whether or not the contract names it. Region.classes documents it.
+		{"daytona sandbox search", "class", classes},
+		{"daytona region list", "class", append(slices.Clone(classes), "windows")},
 		{"daytona registry set", "kind", api["RegistryKind"]},
 		{"daytona volume create", "type", api["VolumeType"]},
 		{"daytona sandbox process list", "kind", toolbox["Kind"]},

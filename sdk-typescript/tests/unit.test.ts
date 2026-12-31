@@ -8748,12 +8748,16 @@ describe('toolbox service request shaping', () => {
     await expect(client.getProjectBudget()).resolves.toEqual({})
   })
 
+  const sandboxLimitsWire = {
+    concurrent: { limit: 100, usage: 3 },
+    total: { limit: 400, usage: 11 },
+    queued: { limit: null, usage: 0 },
+    // Not exposed by the SDK: an unread field it tolerates.
+    windows_concurrent: { limit: 5, usage: 1 },
+  }
+
   const organizationLimitsWire: ApiComponents['schemas']['OrganizationLimits'] = {
-    sandboxes: {
-      concurrent: { limit: 100, usage: 3 },
-      total: { limit: 400, usage: 11 },
-      queued: { limit: null, usage: 0 },
-    },
+    sandboxes: sandboxLimitsWire,
     // Not exposed by the SDK: an unread field it tolerates.
     gpus: { concurrent: { limit: 2, usage: 0 } },
     sandbox_resources: { max_cores: 4, max_memory_mib: 8192 },

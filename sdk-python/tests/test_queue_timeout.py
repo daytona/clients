@@ -704,7 +704,11 @@ async def test_a_create_wait_that_sees_the_queue_timeout_raises_it() -> None:
 
 _USAGE = {"limit": 10, "usage": 2}
 _LIMITS: dict[str, object] = {
-    "sandboxes": {"concurrent": _USAGE, "total": {"limit": None, "usage": 4}},
+    "sandboxes": {
+        "concurrent": _USAGE,
+        "total": {"limit": None, "usage": 4},
+        "windows_concurrent": _USAGE,
+    },
     "gpus": {"concurrent": _USAGE},
     "sandbox_timeout": {"max_seconds": 3600, "ceiling_seconds": 86400},
     "image_builds": {"concurrent": _USAGE},

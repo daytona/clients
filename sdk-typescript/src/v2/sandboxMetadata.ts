@@ -6,7 +6,6 @@
 import { artifactRefOf } from './Image.js'
 import { checkDesktopResponse, parseDesktop } from './desktop.js'
 import { regionOf } from './events.js'
-import { SandboxClass as SANDBOX_CLASSES } from './gen/api-enums.js'
 import { parseSandboxLifecycle, sandboxState } from './http.js'
 import { mibToGib, observedMib } from './resources.js'
 import { badRequest } from './options.js'
@@ -34,6 +33,12 @@ export type SandboxMetadata = {
 export function isSandboxInfo(value: SandboxDto | SandboxInfo): value is SandboxInfo {
   return 'sandboxId' in value
 }
+
+/**
+ * The classes this SDK names, as in Python and Go: a read of any other is
+ * `'unknown'`, and search refuses it.
+ */
+export const SANDBOX_CLASSES: readonly SandboxClass[] = ['linux', 'macos', 'gpu']
 
 function sandboxClass(value: string | undefined): SandboxClass | 'unknown' | undefined {
   if (value === undefined) return undefined
