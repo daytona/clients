@@ -29,6 +29,7 @@ from daytona.v2._gen.api.models.lifecycle_policy import LifecyclePolicy
 from daytona.v2._gen.api.models.port_assignment import PortAssignment
 from daytona.v2._gen.api.models.sandbox_class import SandboxClass
 from daytona.v2._gen.api.models.sandbox_last_error import SandboxLastError
+from daytona.v2._gen.api.models.sandbox_stop_delay_reason import SandboxStopDelayReason
 from daytona.v2._gen.api.models.snapshot_reference import SnapshotReference
 from typing import Optional, Set
 from typing_extensions import Self
@@ -88,6 +89,7 @@ class SandboxListItem(BaseModel):
     start_timeout_at: Optional[datetime] = Field(default=None, description="Deadline of the pending start, resume or restart; absent when none is pending.")
     started_at: Optional[datetime] = Field(default=None, description="When the sandbox most recently started.")
     status: StrictStr = Field(description="Current lifecycle status.")
+    stop_delay_reason: Optional[SandboxStopDelayReason] = None
     stopped_at: Optional[datetime] = Field(default=None, description="When the sandbox most recently stopped.")
     toolbox_proxy_url: Optional[StrictStr] = Field(default=None, description="Base URL for sandbox tools.")
     updated_at: Optional[datetime] = Field(default=None, description="When the sandbox was last updated.")
@@ -95,7 +97,7 @@ class SandboxListItem(BaseModel):
     version: Optional[StrictInt] = Field(default=None, description="Counter that increases with every change to this sandbox. Compare it with the `version` of a start, resume or restart response to ignore older reads. `0` on a read whose `status` may predate its version: read again.")
     cursor: StrictStr = Field(description="Opaque token that resumes immediately after this sandbox.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["ca_certificate_fingerprints", "class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "last_error", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "requested_region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "start_pending", "start_timeout_at", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "version", "cursor"]
+    __properties: ClassVar[List[str]] = ["ca_certificate_fingerprints", "class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "last_error", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "requested_region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "start_pending", "start_timeout_at", "started_at", "status", "stop_delay_reason", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "version", "cursor"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -367,6 +369,7 @@ class SandboxListItem(BaseModel):
             **({"start_timeout_at": obj["start_timeout_at"]} if "start_timeout_at" in obj else {}),
             **({"started_at": obj["started_at"]} if "started_at" in obj else {}),
             "status": obj.get("status"),
+            **({"stop_delay_reason": obj["stop_delay_reason"]} if "stop_delay_reason" in obj else {}),
             **({"stopped_at": obj["stopped_at"]} if "stopped_at" in obj else {}),
             **({"toolbox_proxy_url": obj["toolbox_proxy_url"]} if "toolbox_proxy_url" in obj else {}),
             **({"updated_at": obj["updated_at"]} if "updated_at" in obj else {}),

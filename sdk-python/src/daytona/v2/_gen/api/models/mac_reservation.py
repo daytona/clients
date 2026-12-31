@@ -62,7 +62,7 @@ class MacReservation(BaseModel):
     renewal_error: Optional[StrictStr] = Field(default=None, description="Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.")
     renewal_pending: StrictBool = Field(description="A renewal charge is still waiting for billing's answer.")
     resources_used: MacResources
-    slots_used: StrictInt = Field(description="macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).")
+    slots_used: StrictInt = Field(description="Sandbox slots in use on this Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`). A paused sandbox counts, unless the organization frees paused compute: then it counts until the Mac confirms it released the slot.")
     software: Optional[MacReservationSoftware] = Field(default=None, description="The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.")
     status: MacReservationStatus
     term_days: Optional[StrictInt] = Field(default=None, description="The length of the term the reservation was bought with, in days: 1 or 30. Automatic renewal adds one term of this length. Manual renewals add 24-hour periods. Not set for reservations bought with `periods`.")

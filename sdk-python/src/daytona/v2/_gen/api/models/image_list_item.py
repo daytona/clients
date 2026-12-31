@@ -63,7 +63,7 @@ class ImageListItem(BaseModel):
     name: Optional[StrictStr] = Field(default=None, description="The image name, or null for an anonymous image.")
     origin: StrictStr = Field(description="How the image was created.")
     platform: StrictBool = Field(description="Whether the platform publishes this image for every project. A project's own image with the same name takes precedence for that project, and platform images cannot be renamed, converted, or deleted.")
-    queue_wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds the current build attempt waited for a builder; null when `build_started_at` is.")
+    queue_wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds the current build attempt waited for a builder; null when `build_started_at` is null.")
     region_id: Optional[StrictStr] = Field(default=None, description="The home region.")
     region_ids: Optional[List[StrictStr]] = Field(default=None, description="Every region where the image is available.")
     retention: ImageRetention
