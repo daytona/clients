@@ -70,7 +70,7 @@ func TestContextUpload_whenAcknowledgementIDIsLossy(t *testing.T) {
 			})
 			client := newTestClient(t, fake.Server)
 			// When uploading a context.
-			_, err := client.Images().uploadContext(t.Context(), archive, "")
+			_, err := client.Images().uploadContext(t.Context(), archive, nil)
 			// Then neither reuse nor completion can consume the corrupted identity.
 			require.ErrorIs(t, err, ErrBadRequest)
 			require.Len(t, fake.requests(), 1)

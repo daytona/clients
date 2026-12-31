@@ -67,7 +67,7 @@ func TestImagesBuildFromContextReaderUploadsExactRange(t *testing.T) {
 	require.EqualValues(t, len(content), declaration.Bytes)
 	require.Equal(t, hex.EncodeToString(digest[:]), declaration.SHA256)
 	require.Equal(t, "./Dockerfile", declaration.Dockerfile)
-	require.JSONEq(t, `{"context_upload_id":"ctx","region_id":"resolved-region"}`, string(fake.requests()[2].Body))
+	require.JSONEq(t, `{"context_upload_id":"ctx","builder_sandbox":{"region_id":"resolved-region"}}`, string(fake.requests()[2].Body))
 	files, err := os.ReadDir(temporary)
 	require.NoError(t, err)
 	require.Empty(t, files, "the build owns cleanup of its temporary snapshot")

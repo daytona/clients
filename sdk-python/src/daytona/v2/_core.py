@@ -317,10 +317,15 @@ def builder_region(region: object, builder_sandbox: object) -> Optional[str]:
 
 
 def set_builder_region(body: JsonObject, region: Optional[str]) -> None:
-    """Write the builder's region to an image request or its build context
-    declaration; ``None`` is omitted."""
+    """Write the builder's region to an image request; ``None`` is omitted."""
     if region is not None:
-        body["region_id"] = region
+        body["builder_sandbox"] = {"region_id": region}
+
+
+def image_request_headers(region: object) -> Dict[str, str]:
+    """The headers of ``POST /images``: they say whether the caller used the
+    deprecated ``region``, so the API can count its use."""
+    return {"X-Daytona-Deprecated": "none" if region is None else "image-region"}
 
 
 def image_options_body(

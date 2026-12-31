@@ -31,20 +31,20 @@ type searchProbe struct{ notServed bool }
 // answers 410 GONE there). served is false when the deployment does not serve
 // search (searchNotServed, remembered in probe when it is not nil): the caller
 // then reads its list route. Search results are eventually consistent.
-func getRawSearchPage[T any](ctx context.Context, probe *searchProbe, c *api.Client, searchPath string, query url.Values, field string) (list output.List[api.Raw[T]], served bool, err error) {
-	return searchPage[T](ctx, probe, c, searchPath, query, field, false)
+func getRawSearchPage[T any](ctx context.Context, probe *searchProbe, c *api.Client, searchPath string, query url.Values, headers http.Header, field string) (list output.List[api.Raw[T]], served bool, err error) {
+	return searchPage[T](ctx, probe, c, searchPath, query, headers, field, false)
 }
 
 // searchPage is getRawSearchPage. With itemFallback, a 200 that is not a page
 // also means search is not served: an API that predates the secret and volume
 // search routes answers GET /secrets/search and GET /volumes/search with the
 // resource named "search". Other kinds keep reporting such a body.
-func searchPage[T any](ctx context.Context, probe *searchProbe, c *api.Client, searchPath string, query url.Values, field string, itemFallback bool) (list output.List[api.Raw[T]], served bool, err error) {
+func searchPage[T any](ctx context.Context, probe *searchProbe, c *api.Client, searchPath string, query url.Values, headers http.Header, field string, itemFallback bool) (list output.List[api.Raw[T]], served bool, err error) {
 	if probe != nil && probe.notServed {
 		return output.List[api.Raw[T]]{}, false, nil
 	}
 	var body json.RawMessage
-	err = c.Do(ctx, http.MethodGet, searchPath, query, nil, &body)
+	err = c.DoWithHeaders(ctx, http.MethodGet, searchPath, query, headers, nil, &body)
 	if err != nil && searchNotServed(err) {
 		if probe != nil {
 			probe.notServed = true
@@ -73,7 +73,7 @@ func searchPage[T any](ctx context.Context, probe *searchProbe, c *api.Client, s
 
 func getRawSearchOrListPage[T any](ctx context.Context, probe *searchProbe, c *api.Client, searchPath, listPath string, query url.Values, field string) (output.List[api.Raw[T]], error) {
 	remembered := probe.notServed
-	if page, served, err := searchPage[T](ctx, probe, c, searchPath, query, field, true); served {
+	if page, served, err := searchPage[T](ctx, probe, c, searchPath, query, nil, field, true); served {
 		return page, err
 	}
 	page, listErr := getRawList[T](ctx, c, listPath, query, field)
@@ -81,7 +81,7 @@ func getRawSearchOrListPage[T any](ctx context.Context, probe *searchProbe, c *a
 		return page, listErr
 	}
 	probe.notServed = false
-	page, served, err := searchPage[T](ctx, probe, c, searchPath, query, field, true)
+	page, served, err := searchPage[T](ctx, probe, c, searchPath, query, nil, field, true)
 	if !served {
 		// Neither route serves the list: report the list route's 410, not an empty page.
 		return page, listErr

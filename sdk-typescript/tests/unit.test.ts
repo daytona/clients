@@ -3880,7 +3880,7 @@ describe('creation shape', () => {
     // must not reach the sandbox create body.
     const buildBody = post.mock.calls.find(([path]) => path === '/images')?.[1] as Record<string, unknown>
     const createBody = post.mock.calls.find(([path]) => path === '/sandboxes')?.[1] as Record<string, unknown>
-    expect(buildBody.region_id).toBe('region-a')
+    expect(buildBody.builder_sandbox).toEqual({ region_id: 'region-a' })
     expect(buildBody.idle_expiry_seconds).toBe(3600)
     expect(buildBody.cpu_arch).toBe('arm64')
     expect(buildBody).not.toHaveProperty('name')
@@ -8879,11 +8879,11 @@ describe('toolbox service request shaping', () => {
 
     await client.images.build(ImageBuilder.fromDockerfile('FROM scratch\n'), { name: 'built', builderSandbox: { region: 'us' } })
     expect(post.mock.calls[0]?.[0]).toBe('/images')
-    expect(post.mock.calls[0]?.[1]).toEqual({ name: 'built', region_id: 'us', dockerfile: 'FROM scratch\n' })
+    expect(post.mock.calls[0]?.[1]).toEqual({ name: 'built', builder_sandbox: { region_id: 'us' }, dockerfile: 'FROM scratch\n' })
 
     // A registry image needs no Dockerfile build.
     await client.images.build(ImageBuilder.fromRegistry('python:3.12'), { name: 'pulled', builderSandbox: { region: 'eu' } })
-    expect(post.mock.calls[1]).toEqual(['/images', { name: 'pulled', region_id: 'eu', source: { type: 'registry', ref: 'python:3.12' } }])
+    expect(post.mock.calls[1]).toEqual(['/images', { name: 'pulled', builder_sandbox: { region_id: 'eu' }, source: { type: 'registry', ref: 'python:3.12' } }, { headers: { 'X-Daytona-Deprecated': 'none' } }])
     // With steps on top it becomes a Dockerfile build again; a step that
     // renders to nothing (`env({})`) does not.
     expect(ImageBuilder.fromRegistry('python:3.12').runCommands('pip install x').toRequestSource()).toEqual({

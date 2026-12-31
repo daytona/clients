@@ -125,13 +125,12 @@ paths, remote paths and `build_from_context(context, /)`. The optional
   `Dockerfile` at the root (the rendered Dockerfile), then each local source
   under its archive path. The archive goes through the build-context upload
   (the same code as `build_from_context`), and `POST /images` names the
-  verified upload with `context_upload_id` and the upload's `region_id`. The
-   temporary file is removed when the call returns or fails. The entries are
-  collected before the temporary directory is created, so a temporary root
-  inside the source tree is never archived. On Python
-   cancellation the archive writer is signalled to stop and awaited before
-   its temporary directory is removed. The 1 GiB
-  context limit applies.
+  verified upload with `context_upload_id` and the upload's region
+  (`builder_sandbox.region_id`). The temporary file is removed when the call
+  returns or fails. The entries are collected before the temporary directory is
+  created, so a temporary root inside the source tree is never archived. On
+  Python cancellation the archive writer is signalled to stop and awaited
+  before its temporary directory is removed. The 1 GiB context limit applies.
 
 Archives are byte-identical across SDKs for the same tree and permission bits:
 entries in UTF-8 byte order, modification times zero, owner `0:0` with empty

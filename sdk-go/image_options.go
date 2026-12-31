@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	wire "go.daytona.com/sdk/v2/internal/gen/api"
 )
 
 // CPUArch is the CPU architecture of a sandbox or image.
@@ -100,23 +102,30 @@ type imageRegistrySource struct {
 type imageBuildRequest struct {
 	Name            string               `json:"name,omitempty"`
 	IdleExpiry      *int64               `json:"idle_expiry_seconds,omitempty"`
-	Region          string               `json:"region_id,omitempty"`
+	BuilderSandbox  *wire.BuilderSandbox `json:"builder_sandbox,omitempty"`
 	CPUArch         CPUArch              `json:"cpu_arch,omitempty"`
 	Source          *imageRegistrySource `json:"source,omitempty"`
 	Dockerfile      string               `json:"dockerfile,omitempty"`
 	ContextUploadID string               `json:"context_upload_id,omitempty"`
 	CreateTimeout   *int64               `json:"create_timeout_seconds,omitempty"`
+	// Deprecated says whether the caller used the deprecated Region; it is sent
+	// as the X-Daytona-Deprecated header only, so the API can count its use.
+	Deprecated string `json:"-"`
 }
 
 func imageOptions(options BuildImageOptions) (imageBuildRequest, error) {
-	result := imageBuildRequest{Name: options.Name, CPUArch: options.CPUArch}
+	result := imageBuildRequest{Name: options.Name, CPUArch: options.CPUArch, Deprecated: "none"}
+	if options.Region != "" {
+		result.Deprecated = "image-region"
+	}
 	if options.Name != "" && (createTrim(options.Name) == "" || !utf8.ValidString(options.Name)) {
 		return result, badRequest("Name must be a non-empty UTF-8 string")
 	}
-	var err error
-	if result.Region, err = builderRegion(options); err != nil {
+	region, err := builderRegion(options)
+	if err != nil {
 		return result, err
 	}
+	result.BuilderSandbox = builderSandbox(region)
 	switch options.CPUArch {
 	case "", CPUArchAMD64, CPUArchARM64:
 	default:
@@ -157,6 +166,14 @@ func builderRegion(options BuildImageOptions) (string, error) {
 		return "", badRequest("Region and BuilderSandbox.Region name different regions; set only BuilderSandbox")
 	}
 	return deprecated, nil
+}
+
+// builderSandbox is the wire form of a builder's region; nil for the default one.
+func builderSandbox(region string) *wire.BuilderSandbox {
+	if region == "" {
+		return nil
+	}
+	return &wire.BuilderSandbox{RegionId: &region}
 }
 
 func selectImageRegion(region, name string) (string, error) {

@@ -47,7 +47,7 @@ func TestImagesBuildFromContextUsesVerifiedUploadRegion(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ImageStatusPending, image.Status)
 	require.Len(t, fake.requests(), 3)
-	require.JSONEq(t, `{"context_upload_id":"`+uploadID+`","region_id":"verified-region"}`, string(fake.requests()[1].Body))
+	require.JSONEq(t, `{"context_upload_id":"`+uploadID+`","builder_sandbox":{"region_id":"verified-region"}}`, string(fake.requests()[1].Body))
 }
 
 func TestImagesContextRefusesOptionsBeforeReadingFiles(t *testing.T) {

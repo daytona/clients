@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import inspect
 import json
+import tempfile
 import warnings
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -68,14 +69,19 @@ class Api:
     def __init__(self, regions: dict[str, Any] | None = None) -> None:
         self.regions = regions or {}
         self.sent: list[tuple[str, dict[str, Any]]] = []
+        self.declared: list[str | None] = []
+        self.selectors: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.selectors += request.headers.get_list("x-daytona-region")
         if request.method == "POST":
             body = json.loads(request.content)
             self.sent.append((request.url.path, body))
+            self.declared.append(request.headers.get("X-Daytona-Deprecated"))
             if request.url.path == "/build-contexts":
-                body = {"region_id": "default-region", **body, "id": "ctx", "state": "ready", "parts": []}
-                return httpx.Response(200, json=body)
+                region = body.get("builder_sandbox", {}).get("region_id", "default-region")
+                upload = {"id": "ctx", "region_id": region, "state": "ready", "parts": []}
+                return httpx.Response(200, json=upload)
             return httpx.Response(202, json={"id": "img", "status": "pending"})
         image, snapshot = {**IMAGE, **self.regions}, {**SNAPSHOT, **self.regions}
         answers: dict[str, dict[str, Any]] = {
@@ -162,18 +168,32 @@ async def build_from_context(images: AsyncImagesService, **options: object) -> I
     return await images.build_from_context(CONTEXT, **options)  # type: ignore[arg-type]
 
 
-calls = pytest.mark.parametrize("call", [pull, build, build_with_files, build_from_context])
+async def build_from_directory(images: AsyncImagesService, **options: object) -> Image:
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "Dockerfile").write_text("FROM alpine\n")
+        return await images.build_from_context(directory, **options)  # type: ignore[arg-type]
+
+
+calls = pytest.mark.parametrize(
+    "call", [pull, build, build_with_files, build_from_context, build_from_directory]
+)
 
 
 USAGE = r'pass builder_sandbox=\{"region": "<region>"\}$'
 
 
-def assert_regions(api: Api, region: str) -> None:
+def assert_regions(api: Api, region: str | None, declared: str) -> None:
     assert [path for path, _ in api.sent][-1] == "/images"
-    for _, body in api.sent:
-        # Today's wire: one top-level field, on the declaration and the submission.
-        assert body["region_id"] == region
-        assert "builder_sandbox" not in body
+    for path, body in api.sent:
+        # An uploaded build names the region its context was uploaded in.
+        uploaded = path == "/images" and "context_upload_id" in body
+        expected = "default-region" if region is None and uploaded else region
+        assert body.get("builder_sandbox") == (None if expected is None else {"region_id": expected})
+        assert "region_id" not in body
+    # An image's region travels in the body only, never as create's header.
+    assert api.selectors == []
+    # Only the submission says whether the deprecated option was used.
+    assert api.declared == [None] * (len(api.sent) - 1) + [declared]
 
 
 @calls
@@ -182,7 +202,7 @@ async def test_the_builder_option_selects_the_region_without_a_warning(call: Cal
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         await call(AsyncImagesService(api.transport()), builder_sandbox={"region": "eu"})
-    assert_regions(api, "eu")
+    assert_regions(api, "eu", "none")
 
 
 @calls
@@ -194,7 +214,7 @@ async def test_the_deprecated_option_still_works_and_warns_once(call: Call, both
         await call(AsyncImagesService(api.transport()), region="eu", **options)  # type: ignore[arg-type]
     assert [str(warning.message) for warning in captured] == [IMAGE_REGION_DEPRECATION]
     assert captured[0].filename == __file__
-    assert_regions(api, "eu")
+    assert_regions(api, "eu", "image-region")
 
 
 @calls
@@ -222,16 +242,22 @@ async def test_regions_that_disagree_are_refused_before_any_request(
 
 
 @calls
-@pytest.mark.parametrize("builder", [None, {}, {"region": None}, {"region": " LOCAL "}])
+@pytest.mark.parametrize(
+    "builder", [None, {}, *({"region": region} for region in (None, "", "   ", " local ", " LOCAL "))]
+)
 async def test_the_default_region_is_not_sent(call: Call, builder: BuilderSandboxOptions | None) -> None:
     api = Api()
     await call(AsyncImagesService(api.transport()), builder_sandbox=builder)
-    if api.sent[0][0] == "/build-contexts":
-        # The build names the region its context was uploaded in.
-        assert "region_id" not in api.sent.pop(0)[1]
-        assert api.sent[0][1]["region_id"] == "default-region"
-    else:
-        assert "region_id" not in api.sent[0][1]
+    assert_regions(api, None, "none")
+
+
+@calls
+@pytest.mark.parametrize("region", ["", "   ", " local ", " LOCAL "])
+async def test_a_deprecated_default_region_is_not_sent_but_declared(call: Call, region: str) -> None:
+    api = Api()
+    with pytest.warns(FutureWarning):
+        await call(AsyncImagesService(api.transport()), region=region)
+    assert_regions(api, None, "image-region")
 
 
 @pytest.mark.parametrize("call", [build_with_files, build_from_context])
@@ -250,7 +276,7 @@ async def test_a_dict_changed_during_the_upload_keeps_its_first_region(
     monkeypatch.setattr(services, "prepared_context", change_then_prepare)
     api = Api()
     await call(AsyncImagesService(api.transport()), builder_sandbox=builder)
-    assert_regions(api, "eu")
+    assert_regions(api, "eu", "none")
 
 
 def test_the_deprecation_text_shows_a_value_that_works() -> None:
@@ -283,7 +309,8 @@ def test_a_synchronous_call_warns_at_the_callers_line() -> None:
     finally:
         bridge.close(transport.close)
     assert [(warning.filename, warning.lineno) for warning in captured] == [(str(Path(__file__)), line)]
-    assert [body["region_id"] for _, body in api.sent] == ["eu", "eu"]
+    assert [body["builder_sandbox"] for _, body in api.sent] == [{"region_id": "eu"}] * 2
+    assert api.declared == ["image-region", "none"]
 
 
 @pytest.mark.parametrize(
@@ -313,7 +340,10 @@ async def test_create_from_build_passes_its_region_to_the_builder_without_a_warn
             async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
                 await root.v2.create_from_build(builder, region="eu", wait_seconds=0)
     build, _, create = api.requests
-    assert json.loads(build.body)["region_id"] == "eu"
+    assert json.loads(build.body)["builder_sandbox"] == {"region_id": "eu"}
+    assert "region_id" not in json.loads(build.body)
+    # The caller named a sandbox region, not the deprecated image option.
+    assert build.headers["X-Daytona-Deprecated"] == "none"
     assert json.loads(create.body)["image"] == "img"
 
 

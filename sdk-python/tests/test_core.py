@@ -5350,7 +5350,7 @@ async def test_image_service_shapes_build_pull_list_and_tar_context():
     assert build_spec.json_body == {
         "name": "built",
         "dockerfile": "FROM scratch\n",
-        "region_id": "us",
+        "builder_sandbox": {"region_id": "us"},
     }
     assert build_spec.timeout is None
 
@@ -5358,7 +5358,7 @@ async def test_image_service_shapes_build_pull_list_and_tar_context():
     assert transport.specs[2].json_body == {
         "name": "pulled",
         "source": {"type": "registry", "ref": "python:3.12"},
-        "region_id": "eu",
+        "builder_sandbox": {"region_id": "eu"},
     }
     page = await service.list(cursor="c", limit=5)
     assert [item.id for item in page.items] == ["img"]
@@ -7829,7 +7829,7 @@ async def test_create_from_build_applies_target_to_both_the_image_build_and_the_
     # image is built where the sandbox will run, and the build-only knobs
     # never reach the create body.
     assert api.specs[0].path == "/images"
-    assert api.specs[0].json_body["region_id"] == "region-a"
+    assert api.specs[0].json_body["builder_sandbox"] == {"region_id": "region-a"}
     assert api.specs[0].json_body["idle_expiry_seconds"] == 3600
     assert api.specs[2].path == "/sandboxes"
     assert api.specs[2].json_body["region_id"] == "region-a"
@@ -14307,7 +14307,7 @@ async def test_image_build_and_pull_submissions_are_ordinary_requests_with_one_o
     assert api.specs[2].json_body == {
         "source": {"type": "registry", "ref": "python:3.12"},
         "idle_expiry_seconds": 60,
-        "region_id": "eu",
+        "builder_sandbox": {"region_id": "eu"},
         "cpu_arch": "amd64",
     }
     with pytest.raises(TypeError):

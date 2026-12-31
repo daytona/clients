@@ -51,11 +51,11 @@ from ._core import (
     TransportPayload,
     _comma_list,
     _expect_model_from_dict,
-    builder_region,
     checked_seconds,
     enum_str,
     idempotency_key_text,
     image_options_body,
+    image_request_headers,
     int32_field,
     json_object_from_mapping,
     optional_query_text,
@@ -266,29 +266,44 @@ class AsyncImagesService:
             builder_sandbox=builder_sandbox,
             cpu_arch=cpu_arch,
         )
-        # Read once: the caller may change the dict while the files are archived.
-        selected_region = builder_region(region, builder_sandbox)
         _add_create_timeout(body, create_timeout_seconds)
         _warn_image_region(region)
+        headers = image_request_headers(region)
         if resolved_builder._local_sources:
             # Validate the upload-only restriction before reading local files.
             _check_context_image_options(name, idle_expiry_seconds)
             async with prepared_context(resolved_builder, "Dockerfile") as context:
-                return await self.build_from_context(
-                    context,
-                    name=name,
-                    idle_expiry_seconds=idle_expiry_seconds,
-                    builder_sandbox={"region": selected_region},
-                    cpu_arch=cpu_arch,
-                    create_timeout_seconds=create_timeout_seconds,
-                )
+                return await self._build_archive(context, body, dockerfile="Dockerfile", headers=headers)
         source, rendered_dockerfile = resolved_builder._request_source()
         if source is not None:
             body["source"] = source
         if rendered_dockerfile is not None:
             body["dockerfile"] = rendered_dockerfile
         created = expect_create_image_resp(
-            await self._transport.send(RequestSpec("POST", "/images", json_body=body))
+            await self._transport.send(RequestSpec("POST", "/images", json_body=body, headers=headers))
+        )
+        return await self.get(created.id)
+
+    async def _build_archive(
+        self,
+        archive: BuildContext,
+        body: JsonObject,
+        *,
+        dockerfile: str,
+        headers: Dict[str, str],
+        timeout: Optional[float] = None,
+    ) -> Image:
+        """Upload a prepared archive and submit ``body`` as its build."""
+        upload_id, upload_region = await upload_build_context(
+            self._transport, archive, dockerfile=dockerfile, builder_sandbox=body.get("builder_sandbox")
+        )
+        body["context_upload_id"] = upload_id
+        # The build must name the region the upload was verified in.
+        set_builder_region(body, upload_region)
+        created = expect_create_image_resp(
+            await self._transport.send(
+                RequestSpec("POST", "/images", json_body=body, timeout=timeout, headers=headers)
+            )
         )
         return await self.get(created.id)
 
@@ -349,8 +364,6 @@ class AsyncImagesService:
             builder_sandbox=builder_sandbox,
             cpu_arch=cpu_arch,
         )
-        # Read once: the caller may change the dict while the context is archived.
-        selected_region = builder_region(region, builder_sandbox)
         _add_create_timeout(body, create_timeout_seconds)
         _warn_image_region(region)
         # The API refuses the pair only at the build.
@@ -365,26 +378,13 @@ class AsyncImagesService:
                 "SDK",
             )
         async with prepared_context(context, dockerfile) as archive:
-            upload_id, upload_region = await upload_build_context(
-                self._transport,
+            return await self._build_archive(
                 archive,
+                body,
                 dockerfile=dockerfile,
-                region=selected_region,
+                headers=image_request_headers(region),
+                timeout=request_timeout,
             )
-        # The build must name the region the upload was verified in.
-        body["context_upload_id"] = upload_id
-        set_builder_region(body, upload_region)
-        created = expect_create_image_resp(
-            await self._transport.send(
-                RequestSpec(
-                    "POST",
-                    "/images",
-                    json_body=body,
-                    timeout=request_timeout,
-                )
-            )
-        )
-        return await self.get(created.id)
 
     async def pull(
         self,
@@ -429,7 +429,7 @@ class AsyncImagesService:
         _warn_image_region(region)
         budget = None if timeout is None else wait_budget_seconds(timeout) or None
         return await ImagePull(self._transport, budget).run(
-            RequestSpec("POST", "/images", json_body=body), wait=wait
+            RequestSpec("POST", "/images", json_body=body, headers=image_request_headers(region)), wait=wait
         )
 
     async def get(

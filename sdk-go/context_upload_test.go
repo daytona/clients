@@ -62,7 +62,7 @@ func TestContextUpload_whenPartsAreVerified(t *testing.T) {
 	client := newTestClient(t, api.Server, WithHTTPClient(&http.Client{Transport: transport}))
 
 	// When the upload is declared in one region and resolved in another.
-	upload, err := (&Images{client: client}).uploadContext(t.Context(), archive, "requested-region")
+	upload, err := (&Images{client: client}).uploadContext(t.Context(), archive, builderSandbox("requested-region"))
 
 	// Then the digest, byte layout, authentication boundary and resolved region survive.
 	require.NoError(t, err)
@@ -81,7 +81,8 @@ func TestContextUpload_whenPartsAreVerified(t *testing.T) {
 	require.Equal(t, archive.Size, declaration.Bytes)
 	require.Equal(t, archive.Digest, declaration.Sha256)
 	require.Equal(t, archive.Dockerfile, *declaration.Dockerfile)
-	require.Equal(t, "requested-region", *declaration.RegionId)
+	require.Equal(t, "requested-region", *declaration.BuilderSandbox.RegionId)
+	require.Nil(t, declaration.RegionId)
 	require.NotEmpty(t, requests[0].Header.Get("Authorization"))
 	require.JSONEq(t, `{"region_id":"resolved-region"}`, string(requests[1].Body))
 	_, statErr := os.Stat(archive.Path)
@@ -103,7 +104,7 @@ func TestContextUpload_whenReadyAtSizeBoundaries(t *testing.T) {
 			client := newTestClient(t, api.Server)
 
 			// When any supported archive size is uploaded, including either side of 64 MiB.
-			upload, err := (&Images{client: client}).uploadContext(t.Context(), archive, "")
+			upload, err := (&Images{client: client}).uploadContext(t.Context(), archive, nil)
 
 			// Then direct upload is selected and ready reuse sends no storage PUT or completion.
 			require.NoError(t, err)
@@ -141,7 +142,7 @@ func TestContextUpload_whenInputIsInvalid(t *testing.T) {
 			client := newTestClient(t, api.Server)
 
 			// When upload is attempted.
-			_, err := (&Images{client: client}).uploadContext(t.Context(), archive, "")
+			_, err := (&Images{client: client}).uploadContext(t.Context(), archive, nil)
 
 			// Then invalid input is refused before any network request.
 			require.ErrorIs(t, err, ErrBadRequest)

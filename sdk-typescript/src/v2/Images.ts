@@ -32,7 +32,7 @@ import { retrySandboxTransition } from './sandboxTransitionRetry.js'
 import type { GetArtifactOptions } from './artifactOptions.js'
 import { INTERNAL, assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
-import { builderRegion, builderRegionBody, warnImageRegionDeprecated, withBuilderRegion } from './imageRegion.js'
+import { builderRegionBody, imageRequestHeaders, warnImageRegionDeprecated } from './imageRegion.js'
 import { iterPages } from './pages.js'
 
 export type { GetArtifactOptions } from './artifactOptions.js'
@@ -169,15 +169,35 @@ export class ImagesService {
     // Validate every image option before inspecting or reading any local file.
     const request = buildImageRequest(builder, options)
     warnImageRegionDeprecated(options.region)
+    const headers = imageRequestHeaders(options.region)
     if (localSourcesOf(builder).length !== 0) {
-      options = withBuilderRegion(options)
+      // Read before the archive is written: the caller may reuse the options.
+      const imageOptions = imageOptionsBody(options)
       if (request.name !== undefined && request.idle_expiry_seconds !== undefined) {
         throw badRequest('idleExpirySeconds applies only to an anonymous image; omit name or idleExpirySeconds')
       }
       const archive = await archiveBuilder(builder)
-      try { return await this.buildFromContext(archive.path, options) } finally { await archive.cleanup() }
+      try { return await this.buildArchive(archive.path, imageOptions, { dockerfile: 'Dockerfile', headers }) } finally { await archive.cleanup() }
     }
-    const { data } = await this.http.post<api.CreateImageResponse>('/images', request)
+    const { data } = await this.http.post<api.CreateImageResponse>('/images', request, { headers })
+    // Checked before the read: no request ever goes to /images/undefined.
+    return this.get(acknowledgedId(data, 'image create'))
+  }
+
+  /** Upload a prepared archive and submit its build. */
+  private async buildArchive(
+    archive: BuildContext,
+    imageOptions: ReturnType<typeof imageOptionsBody>,
+    { dockerfile, ...config }: { readonly dockerfile: string; readonly headers: ReturnType<typeof imageRequestHeaders>; readonly timeout?: number },
+  ): Promise<Image> {
+    const upload = await uploadBuildContext(this.http, archive, { dockerfile, region: imageOptions.builder_sandbox?.region_id })
+    const request: api.CreateImageRequest = {
+      ...imageOptions,
+      // The build must name the region the upload was verified in.
+      context_upload_id: upload.id,
+      ...builderRegionBody(upload.regionId),
+    }
+    const { data } = await this.http.post<api.CreateImageResponse>('/images', request, config)
     // Checked before the read: no request ever goes to /images/undefined.
     return this.get(acknowledgedId(data, 'image create'))
   }
@@ -203,7 +223,6 @@ export class ImagesService {
     // Checked before filesystem access or upload, as build() checks before its request.
     const imageOptions = imageOptionsBody(options)
     warnImageRegionDeprecated(options.region)
-    options = withBuilderRegion(options)
     // Checked before the upload: the API refuses the pair only at the build.
     if (imageOptions.name !== undefined && imageOptions.idle_expiry_seconds !== undefined) {
       throw badRequest('idleExpirySeconds applies only to an anonymous image; omit name or idleExpirySeconds')
@@ -217,21 +236,17 @@ export class ImagesService {
     }
     const dockerfile = options.dockerfile ?? 'Dockerfile'
     if (typeof dockerfile !== 'string' || isBlank(dockerfile)) throw badRequest('dockerfile must be a non-empty path')
+    const submission = {
+      dockerfile,
+      headers: imageRequestHeaders(options.region),
+      ...(timeoutSeconds === undefined ? {} : { timeout: axiosTimeoutMs(timeoutSeconds) }),
+    }
     const expanded = typeof context === 'string' && contextUploadRuntime.isNode() ? expandHome(context) : context
     if (typeof expanded === 'string' && await isContextDirectory(expanded)) {
       const archive = await archiveDirectory(expanded, dockerfile)
-      try { return await this.buildFromContext(archive.path, options) } finally { await archive.cleanup() }
+      try { return await this.buildArchive(archive.path, imageOptions, submission) } finally { await archive.cleanup() }
     }
-    const upload = await uploadBuildContext(this.http, expanded, { dockerfile, region: builderRegion(options) })
-    const request: api.CreateImageRequest = {
-      ...imageOptions,
-      // The build must name the region the upload was verified in.
-      context_upload_id: upload.id,
-      ...builderRegionBody(upload.regionId),
-    }
-    const { data } = await this.http.post<api.CreateImageResponse>('/images', request, timeoutSeconds === undefined ? undefined : { timeout: axiosTimeoutMs(timeoutSeconds) })
-    // Checked before the read: no request ever goes to /images/undefined.
-    return this.get(acknowledgedId(data, 'image create'))
+    return this.buildArchive(expanded, imageOptions, submission)
   }
 
   /**
@@ -344,7 +359,7 @@ export class ImagesService {
     try {
       const request = buildImageRequest(ImageBuilder.fromRegistry(ref), options)
       warnImageRegionDeprecated(options.region)
-      const { data: response } = await this.http.post<api.CreateImageResponse>('/images', request, requestOptions())
+      const { data: response } = await this.http.post<api.CreateImageResponse>('/images', request, { ...requestOptions(), headers: imageRequestHeaders(options.region) })
       const submittedId = acknowledgedId(response, 'image create')
       const path = `/images/${pathSegment(submittedId, 'image id')}`
       // The lookup after the submission (a read, never the submission itself).

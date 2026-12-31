@@ -206,7 +206,7 @@ func (p *directUploadPeer) postWith(t *testing.T, client *apiinternal.Client, co
 func (p *directUploadPeer) postWithContext(t *testing.T, ctx context.Context, client *apiinternal.Client, contextPath string) error {
 	t.Helper()
 	resp, err := postImageMultipart(ctx, client,
-		map[string]string{"name": "img", "cpu_arch": "arm64"}, "build/Dockerfile", contextPath)
+		imageBuildMeta{fields: map[string]string{"name": "img", "cpu_arch": "arm64"}}, "build/Dockerfile", contextPath)
 	// Close waits for handlers of requests the client gave up on, so the
 	// test reads the peer's state after they last wrote it.
 	p.api.Close()
@@ -244,7 +244,7 @@ func TestPostImageDirect_uploadsPartsThenBuildsFromTheUpload(t *testing.T) {
 	require.Equal(t, map[string][]byte{"1": []byte("0123"), "2": []byte("4567"), "3": []byte("89")}, p.parts)
 	require.True(t, p.completed)
 	require.Equal(t, map[string]any{
-		"context_upload_id": directUploadID, "region_id": "eu", "name": "img", "cpu_arch": "arm64",
+		"context_upload_id": directUploadID, "builder_sandbox": map[string]any{"region_id": "eu"}, "name": "img", "cpu_arch": "arm64",
 	}, p.build)
 }
 

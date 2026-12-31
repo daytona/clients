@@ -191,7 +191,7 @@ func (source regionalListSource) fetchSandboxPage(ctx context.Context, page list
 	if err != nil {
 		return output.List[gen.SandboxListItem]{}, err
 	}
-	searched, served, err := getRawSearchPage[gen.SandboxListItem](ctx, source.search, source.home, "/sandboxes/search", query, "sandboxes")
+	searched, served, err := getRawSearchPage[gen.SandboxListItem](ctx, source.search, source.home, "/sandboxes/search", query, nil, "sandboxes")
 	if served {
 		if err != nil {
 			return output.List[gen.SandboxListItem]{}, err

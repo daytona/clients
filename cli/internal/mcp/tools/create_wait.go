@@ -13,6 +13,7 @@ import (
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/regions"
 )
 
 func workContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -27,9 +28,13 @@ func (r *Runtime) importImage(ctx context.Context, c *api.Client, in createInput
 	if err := source.FromPublicImageSource0(gen.PublicImageSource0{Type: "registry", Ref: *in.Image}); err != nil {
 		return gen.Image{}, err
 	}
-	request := gen.CreateImageRequest{Source: source, RegionId: in.Region}
+	request := gen.CreateImageRequest{Source: source}
+	region := regions.Selected(value(in.Region))
+	request.BuilderSandbox = regions.BuilderSandbox(region)
+	// This tool has no deprecated region input.
+	headers := regions.DeprecatedHeader("none")
 	var operation gen.AsyncOperation
-	if err := c.Do(ctx, http.MethodPost, "/images", nil, request, &operation); err != nil {
+	if err := c.DoWithHeaders(ctx, http.MethodPost, "/images", nil, headers, request, &operation); err != nil {
 		return gen.Image{}, err
 	}
 	if operation.Id == "" {
@@ -37,7 +42,7 @@ func (r *Runtime) importImage(ctx context.Context, c *api.Client, in createInput
 	}
 	waitCtx, cancel := workContext(ctx)
 	defer cancel()
-	regional, err := r.regionClient(ctx, value(in.Region))
+	regional, err := r.regionClient(ctx, region)
 	if err != nil {
 		return gen.Image{}, err
 	}

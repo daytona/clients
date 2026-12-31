@@ -54,7 +54,7 @@ func TestContextUpload_whenDeclarationIsMalformed(t *testing.T) {
 			client := newTestClient(t, api.Server)
 
 			// When the archive is uploaded.
-			_, err := (&Images{client: client}).uploadContext(t.Context(), contextTestArchive(t, []byte("abc")), "")
+			_, err := (&Images{client: client}).uploadContext(t.Context(), contextTestArchive(t, []byte("abc")), nil)
 
 			// Then neither storage nor complete is reached.
 			require.ErrorIs(t, err, ErrBadRequest)
@@ -73,7 +73,7 @@ func TestContextUpload_whenReadyStillRequiresParts(t *testing.T) {
 	client := newTestClient(t, api.Server)
 
 	// When upload reuse is attempted.
-	_, err := (&Images{client: client}).uploadContext(t.Context(), contextTestArchive(t, []byte("abc")), "")
+	_, err := (&Images{client: client}).uploadContext(t.Context(), contextTestArchive(t, []byte("abc")), nil)
 
 	// Then ready reuse cannot mask malformed fields.
 	require.ErrorIs(t, err, ErrBadRequest)
@@ -97,7 +97,7 @@ func TestContextUpload_whenStorageURLIsMalformed(t *testing.T) {
 			client := newTestClient(t, api.Server)
 
 			// When the upload is attempted.
-			_, err := (&Images{client: client}).uploadContext(t.Context(), contextTestArchive(t, []byte("abc")), "")
+			_, err := (&Images{client: client}).uploadContext(t.Context(), contextTestArchive(t, []byte("abc")), nil)
 
 			// Then URL validation fails before storage and reveals no signed URL or parse cause.
 			require.ErrorIs(t, err, ErrBadRequest)
@@ -116,7 +116,7 @@ func TestContextUpload_whenResponseExceedsClientLimit(t *testing.T) {
 	client := newTestClient(t, api.Server, WithMaxResponseBytes(16))
 
 	// When the upload is attempted.
-	_, err := (&Images{client: client}).uploadContext(t.Context(), contextTestArchive(t, []byte("abc")), "")
+	_, err := (&Images{client: client}).uploadContext(t.Context(), contextTestArchive(t, []byte("abc")), nil)
 
 	// Then the shared transport enforces its cap.
 	require.ErrorIs(t, err, ErrPayloadTooLarge)

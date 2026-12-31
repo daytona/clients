@@ -44,10 +44,10 @@ it('uploads the current local file contents when images.build receives a local b
   expect(entries.some((entry) => entry.name.includes(directory))).toBe(false)
   expect(uploads[0].headers.authorization).toBeUndefined()
   expect(api.json('POST', '/build-contexts')).toEqual({
-    dockerfile: 'Dockerfile', bytes: tar.length, sha256: createHash('sha256').update(tar).digest('hex'), region_id: 'region-a',
+    dockerfile: 'Dockerfile', bytes: tar.length, sha256: createHash('sha256').update(tar).digest('hex'), builder_sandbox: { region_id: 'region-a' },
   })
   expect(api.json('POST', `/build-contexts/${CONTEXT_ID}/complete`)).toEqual({ region_id: 'region-c' })
-  expect(api.json('POST', '/images')).toEqual({ context_upload_id: CONTEXT_ID, region_id: 'region-c', name: 'local-image', cpu_arch: 'arm64' })
+  expect(api.json('POST', '/images')).toEqual({ context_upload_id: CONTEXT_ID, builder_sandbox: { region_id: 'region-c' }, name: 'local-image', cpu_arch: 'arm64' })
   expect(image.id).toBe('img-local')
 })
 
@@ -61,7 +61,7 @@ it('uploads local sources before creating a sandbox when createFromBuild receive
     // When the caller builds and creates without waiting for sandbox readiness.
     const sandbox = await client.v2.createFromBuild(builder, { region: 'region-c', waitSeconds: 0 })
     // Then create names the built image, after the verified context build.
-    expect(api.json('POST', '/images')).toEqual({ context_upload_id: CONTEXT_ID, region_id: 'region-c' })
+    expect(api.json('POST', '/images')).toEqual({ context_upload_id: CONTEXT_ID, builder_sandbox: { region_id: 'region-c' } })
     expect(api.json('POST', '/sandboxes')).toMatchObject({ image: 'img-local', region_id: 'region-c' })
     expect(api.seen.filter((request) => request.method === 'POST').map((request) => request.url)).toEqual([
       '/build-contexts', `/build-contexts/${CONTEXT_ID}/complete`, '/images', '/sandboxes',

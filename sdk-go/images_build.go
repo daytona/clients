@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"go.daytona.com/sdk/v2/internal/buildcontext"
 )
@@ -50,19 +51,20 @@ func (s *Images) build(
 			return nil, prepareErr
 		}
 		defer archive.Close() //nolint:errcheck // Best-effort local cleanup must not fail an accepted build.
-		upload, uploadErr := s.uploadContext(ctx, archive, request.Region)
+		upload, uploadErr := s.uploadContext(ctx, archive, request.BuilderSandbox)
 		if uploadErr != nil {
 			return nil, uploadErr
 		}
-		request.ContextUploadID, request.Region = upload.ID, upload.Region
-		return s.submit(ctx, apiRequest{Body: request}, lookup)
+		// The build must name the region the upload was verified in.
+		request.ContextUploadID, request.BuilderSandbox = upload.ID, builderSandbox(upload.Region)
+		return s.submit(ctx, request, 0, lookup)
 	}
 	if ref, registry := builder.registrySource(); registry {
 		request.Source = &imageRegistrySource{Type: "registry", Ref: ref}
 	} else {
 		request.Dockerfile = text
 	}
-	return s.submit(ctx, apiRequest{Body: request}, lookup)
+	return s.submit(ctx, request, 0, lookup)
 }
 
 // BuildFromContext archives a local directory or snapshots an existing tar file,
@@ -133,20 +135,24 @@ func (s *Images) buildFromContext(
 	defer archive.Close() //nolint:errcheck // Best-effort local cleanup must not fail an accepted build.
 	// Keep the caller's spelling on the wire; preparation already validated it.
 	archive.Dockerfile = dockerfile
-	upload, err := s.uploadContext(ctx, archive, request.Region)
+	upload, err := s.uploadContext(ctx, archive, request.BuilderSandbox)
 	if err != nil {
 		return nil, err
 	}
-	request.ContextUploadID, request.Region = upload.ID, upload.Region
-	return s.submit(ctx, apiRequest{Body: request, Timeout: options.Timeout}, nil)
+	// The build must name the region the upload was verified in.
+	request.ContextUploadID, request.BuilderSandbox = upload.ID, builderSandbox(upload.Region)
+	return s.submit(ctx, request, options.Timeout, nil)
 }
 
 func (s *Images) submit(
-	ctx context.Context, request apiRequest, lookup func(context.Context, string) (*Image, error),
+	ctx context.Context, request imageBuildRequest, timeout time.Duration,
+	lookup func(context.Context, string) (*Image, error),
 ) (*Image, error) {
 	var raw JSONValue
-	request.Method, request.Path, request.Result = http.MethodPost, "/images", &raw
-	if err := s.client.api().do(ctx, request); err != nil {
+	if err := s.client.api().do(ctx, apiRequest{
+		Method: http.MethodPost, Path: "/images", Body: request, Result: &raw, Timeout: timeout,
+		Headers: http.Header{"X-Daytona-Deprecated": {request.Deprecated}},
+	}); err != nil {
 		return nil, err
 	}
 	id, err := imageAcknowledgedID(raw)
