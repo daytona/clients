@@ -170,6 +170,7 @@ export const PROXY_ERROR_CODES = Object.freeze([
   'SANDBOX_NOT_RUNNING',
   'SANDBOX_WAKING',
   'SANDBOX_START_FAILED',
+  'RATE_LIMITED',
 ] as const)
 
 export const ROUTER_ERROR_CODES = Object.freeze([
@@ -418,7 +419,9 @@ export const DAEMON_CODE_EXTRAS: Readonly<Partial<Record<ErrorCode, readonly str
   CURSOR_EXPIRED: ['firstAvailableCursor'],
 })
 
-export const PROXY_CODE_EXTRAS: Readonly<Partial<Record<ErrorCode, readonly string[]>>> = frozenExtras({})
+export const PROXY_CODE_EXTRAS: Readonly<Partial<Record<ErrorCode, readonly string[]>>> = frozenExtras({
+  RATE_LIMITED: ['retry_after_seconds'],
+})
 
 export const ROUTER_CODE_EXTRAS: Readonly<Partial<Record<ErrorCode, readonly string[]>>> = frozenExtras({
   REGION_MISMATCH: ['stated', 'actual'],

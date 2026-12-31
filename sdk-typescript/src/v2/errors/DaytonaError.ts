@@ -879,6 +879,7 @@ export const PROXY_ERROR_CLASS: Record<ProxyErrorCode, typeof DaytonaError> = {
   SANDBOX_NOT_RUNNING: SandboxNotRunningError,
   SANDBOX_WAKING: SandboxWakingError,
   SANDBOX_START_FAILED: SandboxStartFailedError,
+  RATE_LIMITED: RateLimitError,
 }
 
 export const ROUTER_ERROR_CLASS: Record<RouterErrorCode, typeof DaytonaError> = {

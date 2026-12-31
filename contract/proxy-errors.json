@@ -15,6 +15,13 @@
       "code": "SANDBOX_START_FAILED",
       "status": 409,
       "extras": []
+    },
+    {
+      "code": "RATE_LIMITED",
+      "status": 429,
+      "extras": [
+        "retry_after_seconds"
+      ]
     }
   ],
   "generic": [
