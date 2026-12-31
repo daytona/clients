@@ -348,7 +348,12 @@ class Sandbox:
         or pass ``memory=False`` (``memory=True`` is refused with
         ``NOT_SUPPORTED_FOR_CLASS``); a fork of a running macOS sandbox boots
         with a fresh machine identity. A macOS fork answers ``DISK_NOT_READY``
-        while the source's disk is not ready yet; retry later.
+        while the source's disk is not ready yet; retry later. A Windows fork
+        always copies memory, so its source must be running or paused: a
+        stopped one raises :class:`ConflictError` (409). ``memory=False``, or
+        a fork the API does not support for the sandbox, raises
+        :class:`NotSupportedForClassError` (409). An organization without
+        Windows access gets :class:`FeatureNotEnabledError` (403).
 
         ``wait_seconds`` (default 60; ``0`` returns as soon as the API accepts
         the fork; a value above about 24.8 days, the timer maximum, waits with
@@ -356,8 +361,8 @@ class Sandbox:
         a running source waits for ``started``, even if a macOS fork is
         temporarily ``stopped`` while its source releases the disk. A fork of
         a paused or stopped macOS source waits for ``stopped``. Forks of a
-        persistent Linux source otherwise rest ``paused`` for a memory fork of a paused source, else
-        ``stopped`` (call ``start()``). A fork that waits reads its source just
+        persistent Linux or Windows source otherwise rest ``paused`` for a
+        memory fork of a paused source, else ``stopped`` (call ``start()``). A fork that waits reads its source just
         before the request; a source read while it moves (``queued``,
         ``creating`` or ``starting`` toward ``started``, ``pausing`` toward
         ``paused``, ``stopping`` toward ``stopped``) counts as the state it
@@ -1141,9 +1146,9 @@ class Sandbox:
         return self._impl.reservation_id
 
     @property
-    def sandbox_class(self) -> Optional[Literal["linux", "macos", "gpu", "unknown"]]:
-        """``"linux"``, ``"macos"``, ``"gpu"``, or ``"unknown"`` for a class this SDK does not know
-        (see :attr:`raw_sandbox_class`); ``None`` until the class is known.
+    def sandbox_class(self) -> Optional[Literal["linux", "macos", "windows", "gpu", "unknown"]]:
+        """``"linux"``, ``"macos"``, ``"windows"``, ``"gpu"``, or ``"unknown"`` for a class this SDK
+        does not know (see :attr:`raw_sandbox_class`); ``None`` until the class is known.
         """
         return self._impl.sandbox_class
 

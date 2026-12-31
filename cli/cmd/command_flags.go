@@ -131,7 +131,11 @@ var renamedFlags = map[string]map[string]string{
 	},
 	"daytona sandbox create-from-snapshot": {"on-timeout": "--on-lifecycle-timeout (and --lifecycle-timeout for the lifetime)", "wait": serverWaitRename},
 	"daytona sandbox create-macos":         {"on-timeout": "--on-lifecycle-timeout (and --lifecycle-timeout for the lifetime)", "wait": serverWaitRename},
-	"daytona sandbox create-gpu":           {"on-timeout": "--on-lifecycle-timeout (and --lifecycle-timeout for the lifetime)", "wait": serverWaitRename},
+	"daytona sandbox create-windows": {
+		"cores-max": "--cpu-max", "mem-max": "--memory-max",
+		"on-timeout": "--on-lifecycle-timeout (and --lifecycle-timeout for the lifetime)", "wait": serverWaitRename,
+	},
+	"daytona sandbox create-gpu": {"on-timeout": "--on-lifecycle-timeout (and --lifecycle-timeout for the lifetime)", "wait": serverWaitRename},
 	"daytona sandbox update": {
 		"on-timeout": "--on-lifecycle-timeout (and --lifecycle-timeout for the lifetime)",
 		"timeout":    "--lifecycle-timeout DURATION (e.g. 1h) for the sandbox's lifetime",
@@ -146,6 +150,7 @@ var lifecycleCommands = map[string]bool{
 	"daytona sandbox create":               true,
 	"daytona sandbox create-from-snapshot": true,
 	"daytona sandbox create-macos":         true,
+	"daytona sandbox create-windows":       true,
 	"daytona sandbox create-gpu":           true,
 }
 
@@ -234,6 +239,7 @@ var flagCombinationRules = map[string]func(*pflag.FlagSet) error{
 	"daytona sandbox create":               refuseServerWaitWithNoWait,
 	"daytona sandbox create-from-snapshot": refuseServerWaitWithNoWait,
 	"daytona sandbox create-macos":         refuseServerWaitWithNoWait,
+	"daytona sandbox create-windows":       refuseServerWaitWithNoWait,
 	"daytona sandbox create-gpu":           refuseServerWaitWithNoWait,
 	"daytona sandbox update": func(f *pflag.FlagSet) error {
 		if clear, _ := f.GetBool("clear-labels"); clear && f.Changed("label") {

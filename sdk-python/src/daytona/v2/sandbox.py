@@ -415,7 +415,9 @@ class AsyncSandbox:
         raw_state: Union[Optional[str], _Unset] = _UNSET,
         error: Union[Optional[str], _Unset] = _UNSET,
         labels: Union[Optional[Mapping[str, str]], _Unset] = _UNSET,
-        sandbox_class: Union[Optional[Literal["linux", "macos", "gpu", "unknown"]], _Unset] = _UNSET,
+        sandbox_class: Union[
+            Optional[Literal["linux", "macos", "windows", "gpu", "unknown"]], _Unset
+        ] = _UNSET,
         raw_sandbox_class: Union[Optional[str], _Unset] = _UNSET,
         persistent: Union[Optional[bool], _Unset] = _UNSET,
         lifecycle_policy: Union[Optional[SandboxLifecycle], _Unset] = _UNSET,
@@ -619,9 +621,9 @@ class AsyncSandbox:
         return self._info.disk_max_mib
 
     @property
-    def sandbox_class(self) -> Optional[Literal["linux", "macos", "gpu", "unknown"]]:
-        """``"linux"``, ``"macos"``, ``"gpu"``, or ``"unknown"`` for a class this SDK does not know
-        (see :attr:`raw_sandbox_class`); ``None`` until the class is known."""
+    def sandbox_class(self) -> Optional[Literal["linux", "macos", "windows", "gpu", "unknown"]]:
+        """``"linux"``, ``"macos"``, ``"windows"``, ``"gpu"``, or ``"unknown"`` for a class this SDK
+        does not know (see :attr:`raw_sandbox_class`); ``None`` until the class is known."""
         return self._info.sandbox_class
 
     @property
@@ -2485,7 +2487,12 @@ class AsyncSandbox:
         or pass ``memory=False`` (``memory=True`` is refused with
         ``NOT_SUPPORTED_FOR_CLASS``); a fork of a running macOS sandbox boots
         with a fresh machine identity. A macOS fork answers ``DISK_NOT_READY``
-        while the source's disk is not ready yet; retry later.
+        while the source's disk is not ready yet; retry later. A Windows fork
+        always copies memory, so its source must be running or paused: a
+        stopped one raises :class:`ConflictError` (409). ``memory=False``, or
+        a fork the API does not support for the sandbox, raises
+        :class:`NotSupportedForClassError` (409). An organization without
+        Windows access gets :class:`FeatureNotEnabledError` (403).
 
         ``wait_seconds`` (default 60; ``0`` returns as soon as the API accepts
         the fork; a value above about 24.8 days, the timer maximum, waits with
@@ -2493,8 +2500,8 @@ class AsyncSandbox:
         a running source waits for ``started``, even if a macOS fork is
         temporarily ``stopped`` while its source releases the disk. A fork of
         a paused or stopped macOS source waits for ``stopped``. Forks of a
-        persistent Linux source otherwise rest ``paused`` for a memory fork of a paused source, else
-        ``stopped`` (call ``start()``). A fork that waits reads its source just
+        persistent Linux or Windows source otherwise rest ``paused`` for a
+        memory fork of a paused source, else ``stopped`` (call ``start()``). A fork that waits reads its source just
         before the request; a source read while it moves (``queued``,
         ``creating`` or ``starting`` toward ``started``, ``pausing`` toward
         ``paused``, ``stopping`` toward ``stopped``) counts as the state it
@@ -3005,7 +3012,7 @@ class AsyncSandbox:
         if self.sandbox_class is None:
             await self.refresh_data()
         sandbox_class = self.sandbox_class
-        if sandbox_class == "linux" or sandbox_class == "macos":
+        if sandbox_class == "linux" or sandbox_class == "macos" or sandbox_class == "windows":
             return sandbox_class
         raise create_error(
             f"unsupported sandbox class {self.raw_sandbox_class}", 400, "UNSUPPORTED_OPERATION", "SDK"
@@ -3488,8 +3495,8 @@ def _snapshot_ref(value: object) -> Optional[SnapshotRef]:
     return SnapshotRef(id=ref.id, name=ref.name) if ref is not None else None
 
 
-def _reported_class(raw: str) -> Literal["linux", "macos", "gpu", "unknown"]:
-    if raw == "linux" or raw == "macos" or raw == "gpu":
+def _reported_class(raw: str) -> Literal["linux", "macos", "windows", "gpu", "unknown"]:
+    if raw == "linux" or raw == "macos" or raw == "windows" or raw == "gpu":
         return raw
     return "unknown"
 
@@ -3756,12 +3763,12 @@ def _fork_wait_targets(
     one still moving toward them from the state it moves to, so a read taken
     during that move (or one that lags it) names the state the fork follows.
     A fork of a running source lands resting and is then started; a memory fork
-    of a paused Linux source rests ``paused``; every other fork rests
-    ``stopped``. A source state that names none of them waits for the first
+    of a paused Linux or Windows source rests ``paused``; every other fork
+    rests ``stopped``. A source state that names none of them waits for the first
     resting state the fork reaches.
     """
     paused_rest: list[SandboxWaitState] = (
-        ["paused"] if sandbox_class == "linux" and memory is not False else ["stopped"]
+        ["paused"] if sandbox_class in ("linux", "windows") and memory is not False else ["stopped"]
     )
     match source_state:
         case "started" | "queued" | "creating" | "starting":

@@ -480,8 +480,8 @@ class AsyncDaytona:
         and an unexpected error that is not a :class:`DaytonaError`
         propagate. Call :meth:`AsyncSandbox.refresh_data` before reading metadata
         not yet reported. The same holds
-        for :meth:`create_from_snapshot`, :meth:`create_from_build` and
-        :meth:`create_macos`.
+        for :meth:`create_from_snapshot`, :meth:`create_from_build`,
+        :meth:`create_macos` and :meth:`create_windows`.
 
         ``network_policy`` sets the sandbox's egress policy from its first boot
         (``None`` sends an explicit "no policy"); change it later with
@@ -816,6 +816,87 @@ class AsyncDaytona:
             config,
             idempotency_key=idempotency_key,
             sandbox_class="macos",
+            image_ref=_source_image_ref(resolved_image),
+            snapshot_ref=None,
+        )
+
+    async def create_windows(
+        self,
+        image: str,
+        /,
+        *,
+        name: Optional[str] = None,
+        env: Optional[Mapping[str, str]] = None,
+        labels: Optional[Mapping[str, str]] = None,
+        resources: Optional[Resources] = None,
+        ports: Optional[Sequence[PortMapping]] = None,
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
+        spot: Optional[bool] = None,
+        persistent: Optional[bool] = None,
+        lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
+        network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
+        region: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+        wait_seconds: int = 60,
+        create_timeout_seconds: Optional[int] = None,
+    ) -> AsyncSandbox:
+        """Create a Windows sandbox from a Windows image name or ``img_…`` id.
+
+        ``resources`` sizes the sandbox as on :meth:`create`
+        (:class:`Resources`: cores and integer MiB). The sandbox boots with
+        ``cpu_max * 2`` vCPUs; ``cpu_max`` is at most 16 cores, which is also
+        the default.
+
+        ``persistent`` keeps the disk across stop and start. A lifecycle
+        policy's ``"stop"`` and ``"pause"`` actions need a persistent sandbox,
+        and the API accepts ``"pause"`` only where Windows pause is enabled
+        for the organization. ``wake_on_request`` is Linux only.
+
+        ``network_policy`` sets the sandbox's egress policy from its first
+        boot, as on :meth:`create`. The API refuses with ``400``
+        (:class:`BadRequestError`) an ``outbound_proxy`` and
+        ``passthrough_domains``. While domain rules are not available on
+        Windows sandboxes, it also refuses ``allow_domains``, and any policy
+        together with ``secrets``.
+
+        Windows sandboxes have no ``volumes``, ``user``, ``desktop``, ``kvm``,
+        ``cpu_arch`` or ``cpu_type``. An operation a Windows sandbox does not
+        support raises :class:`NotSupportedForClassError` (409). Every other
+        option, the wait, and the returned handle behave as on :meth:`create`.
+        Any code in the sandbox can read the values passed in ``env``, so pass
+        credentials for HTTPS APIs in ``secrets`` instead.
+        HTTP 503 and 429 other than ``LIMIT_EXCEEDED`` retry within
+        ``wait_seconds`` with the same key and body, as on :meth:`create`.
+
+        Creating Windows sandboxes requires Windows access enabled for the
+        organization; otherwise the API answers ``403``
+        ``FEATURE_NOT_ENABLED`` (raised as :class:`FeatureNotEnabledError`).
+        """
+        resolved_image = _require_image_source(image, "create_windows")
+        _validate_wait(wait_seconds)  # None is refused, not the default
+        config = _merge_create_params(
+            route="windows",
+            source_kind="image",
+            source=resolved_image,
+            name=name,
+            env=_create_env(env),
+            labels=_dict_or_none(labels, "labels"),
+            resources=resources,
+            ports=ports,
+            secrets=secrets,
+            spot=spot,
+            persistent=persistent,
+            lifecycle_policy=lifecycle_policy,
+            target=region if region is not None else self._target,
+            wait_seconds=wait_seconds,
+            create_timeout_seconds=create_timeout_seconds,
+        )
+        if network_policy is not _UNSET_NETWORK_POLICY:
+            config["network_policy"] = network_policy
+        return await self._create_with_wait(
+            config,
+            idempotency_key=idempotency_key,
+            sandbox_class="windows",
             image_ref=_source_image_ref(resolved_image),
             snapshot_ref=None,
         )
@@ -1264,7 +1345,7 @@ class AsyncDaytona:
         # The handle holds what the response carries, falling back to requested
         # persistence (always false for create_gpu), plus an `img_` /
         # `snap_` id the caller passed (a name is never an id), and the class
-        # the create route fixes (linux, or macos for create_macos; none for
+        # the create route fixes (linux, macos or windows; none for
         # create_gpu, whose class can depend on the GPU type); the rest
         # is unknown until a detail read. The response's `image` is canonical when present.
         booted = artifact_ref_from_wire(data.get("image"))
@@ -1300,7 +1381,7 @@ class AsyncDaytona:
             image=ImageRef(id=booted.id, name=booted.name) if booted is not None else image_ref,
             snapshot=snapshot_ref,
             region=region,
-            # The create route fixes the class (linux or macos); a GPU create
+            # The create route fixes the class (linux, macos or windows); a GPU create
             # passes None, leaving it unknown until a read reports it.
             sandbox_class=sandbox_class,
             raw_sandbox_class=sandbox_class,
@@ -2521,7 +2602,7 @@ def _create_body(config: CreateConfig) -> CreateBody:
     target = region_selector(config.get("target"))
     if target is not None:
         body["region_id"] = target
-    if resources is not None and route in ("linux", "gpu") and source_kind == "image":
+    if resources is not None and route in ("linux", "windows", "gpu") and source_kind == "image":
         if not isinstance(resources, Resources):
             raise create_error("resources must be Resources(...)", 400, "BAD_REQUEST", "SDK")
         for cores, wire, label in (
@@ -2574,7 +2655,7 @@ def _create_body(config: CreateConfig) -> CreateBody:
     if labels:
         body["labels"] = labels
     network_policy = config.get("network_policy")
-    if route in ("linux", "macos", "gpu") and source_kind == "image" and "network_policy" in config:
+    if source_kind == "image" and "network_policy" in config:
         body["network_policy"] = (
             None if network_policy is None else serialize_network_policy_input(network_policy)
         )
@@ -2672,15 +2753,17 @@ def _create_path(config: CreateConfig) -> str:
             return "/sandboxes/from-snapshot"
         case ("macos", "image"):
             return "/sandboxes/macos"
+        case ("windows", "image"):
+            return "/sandboxes/windows"
         case ("gpu", "image"):
             return "/sandboxes/gpu"
         case _ as unreachable:
             raise AssertionError(f"unexpected route: {unreachable}")
 
 
-def _create_route(config: CreateConfig) -> Literal["linux", "macos", "gpu"]:
+def _create_route(config: CreateConfig) -> Literal["linux", "macos", "windows", "gpu"]:
     route = config.get("route")
-    if route in ("linux", "macos", "gpu"):
+    if route in ("linux", "macos", "windows", "gpu"):
         return route
     raise AssertionError(f"unexpected route: {route}")
 
@@ -2733,6 +2816,8 @@ def _require_image_source(image: str | Image | ImageBuilder, method: str = "crea
         hint = (
             "macOS sandboxes boot registered macOS images and do not build one"
             if method == "create_macos"
+            else "Windows sandboxes boot registered Windows images and do not build one"
+            if method == "create_windows"
             else "GPU sandboxes boot registered images; register the build first"
             if method == "create_gpu"
             else "use create_from_build(...) for an ImageBuilder"

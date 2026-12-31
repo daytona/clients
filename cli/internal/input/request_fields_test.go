@@ -35,6 +35,7 @@ var decodedRequests = []any{
 	gen.CreateSandboxRequest{},
 	gen.CreateSandboxSnapshotRequest{},
 	gen.CreateVolumeRequest{},
+	gen.CreateWindowsSandboxRequest{},
 	gen.SetSandboxLabelsRequest{},
 	gen.UpdateSandboxLifecyclePolicyRequest{},
 }

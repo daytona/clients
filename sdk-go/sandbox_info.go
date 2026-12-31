@@ -255,6 +255,8 @@ const (
 	SandboxClassLinux SandboxClass = "linux"
 	// SandboxClassMacOS identifies macOS sandboxes.
 	SandboxClassMacOS SandboxClass = "macos"
+	// SandboxClassWindows identifies Windows sandboxes.
+	SandboxClassWindows SandboxClass = "windows"
 	// SandboxClassGPU identifies GPU sandboxes.
 	SandboxClassGPU SandboxClass = "gpu"
 )

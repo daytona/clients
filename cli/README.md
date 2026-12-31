@@ -352,7 +352,8 @@ requests on `SANDBOX_WAKING`, including process submissions.
 `sandbox fork --memory=false` copies only the disk (the source is not
 paused). A fork of a running source comes up running either way; a
 disk-only fork of a paused source, like any fork of a stopped source,
-rests stopped.
+rests stopped. A Windows fork always copies memory: the API refuses
+`--memory=false` and a stopped source (409, exit 6).
 `image capture` retries a Linux or Windows sandbox still starting, or a macOS
 sandbox still stopping. `snapshot create` retries a sandbox still starting.
 These submissions retry for up to 30 seconds before the POST is accepted.
@@ -750,6 +751,31 @@ reservation ends.
 intermediate `stopped` state. A fork of a paused or stopped source waits for
 `stopped`. `--timeout` bounds the wait; `--no-wait` returns once accepted.
 
+### Windows sandboxes
+
+`sandbox create-windows` (`POST /sandboxes/windows`) creates a Windows sandbox
+from a Windows image, as `create_windows()` / `createWindows()` /
+`CreateWindows` do in the SDKs:
+
+```bash
+daytona sandbox create-windows --image WINDOWS_IMAGE
+daytona sandbox create-windows --image WINDOWS_IMAGE --cpu 2 --memory 8192 --persistent
+```
+
+It takes the `sandbox create` flags except `--volume`, `--user`, `--kvm`,
+`--cpu-arch`, `--cpu-type`, `--wake-on-request`, `--passthrough-domain` and the
+`--outbound-proxy` flags, and `--image` is required.
+`--on-lifecycle-timeout` and `--on-idle-timeout` take `delete`, and `stop` or
+`pause` with `--persistent`; the API accepts `pause` only where the
+organization has Windows pause enabled. While domain rules are not
+available on Windows sandboxes, the API refuses `--allow-domain`, and any network
+policy flag together with `--secret`, with 400 (exit 2). An operation a Windows sandbox does not
+support answers 409 `NOT_SUPPORTED_FOR_CLASS` (exit 6). `sandbox cp` does not
+support Windows sandboxes yet; copy files with an SDK.
+
+Windows sandboxes must be enabled for the organization; otherwise the API
+answers 403 `FEATURE_NOT_ENABLED` (exit 4).
+
 ### GPU sandboxes
 
 `sandbox create-gpu <image>` (`POST /sandboxes/gpu`) creates a sandbox with
@@ -909,15 +935,15 @@ a project API key is refused (401).
 ### Secrets for code in a sandbox
 
 Environment variables hold their values in plain text inside the sandbox. A
-`--env` value on `sandbox create`, `create-macos` or `create-gpu` can be read
+`--env` value on `sandbox create`, `create-macos`, `create-windows` or `create-gpu` can be read
 by any code in the sandbox; one on `exec` or `session create` by that command
 or session and everything it starts. Anything that code logs or uploads can
 carry it too.
 
 For a credential the sandbox's code sends to an HTTPS API, use a project secret
 instead. `secret set` stores the value (write-only: it is never returned) with
-the hosts it may be sent to, and `--secret` on `sandbox create`, `create-macos`
-or `create-gpu` attaches it to a sandbox under an environment variable of the
+the hosts it may be sent to, and `--secret` on `sandbox create`, `create-macos`,
+`create-windows` or `create-gpu` attaches it to a sandbox under an environment variable of the
 same name; `create-from-snapshot` takes none, and a gb10 GPU sandbox takes
 neither `--env` nor `--secret` yet. Attaching needs the `read:secrets`
 permission. That variable holds a placeholder: Daytona puts the real value in
@@ -994,7 +1020,7 @@ The CLI itself sends no telemetry of its own.
 | `login`, `logout`, `whoami` | sign in (`--device`, `--browser`, `--token`), sign out, show the credential and the selected organization and project |
 | `profile` | `list`, `use`, `delete` (`login --profile NAME` creates one) |
 | `config` | `get`, `set`, `path` (the only setting is `confirm`) |
-| `sandbox` | `create`, `create-from-snapshot`, `create-macos`, `create-gpu`, `list`, `search`, `get`, `wait`, `start`, `stop`, `pause`, `resume`, `restart`, `fork`, `delete`, `update`, `logs`, `usage`, `exec`, `ssh`, `cp`, `access-token` |
+| `sandbox` | `create`, `create-from-snapshot`, `create-macos`, `create-windows`, `create-gpu`, `list`, `search`, `get`, `wait`, `start`, `stop`, `pause`, `resume`, `restart`, `fork`, `delete`, `update`, `logs`, `usage`, `exec`, `ssh`, `cp`, `access-token` |
 | `sandbox secrets` | `get`, `set` |
 | `sandbox network-policy` | `get`, `set`, `reset` |
 | `sandbox port` | `list`, `in-use`, `endpoints`, `expose`, `unexpose`, `preview-url` (and `preview-url expire`) |
@@ -1997,6 +2023,7 @@ too. The bodies use the API's request fields, except `builder_sandbox`, whose
 | `sandbox create` | `image`, `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `cpu_arch`, `cpu_type`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `persistent`, `spot`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-from-snapshot` | `snapshot` (the positional argument wins), `name`, `labels`, `ports`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-macos` | `image`, `name`, `cores`, `memory_mib`, `disk_mib`, `desktop`, `persistent`, `reservation`, `auto_renew`, `model`, `ca_certificates`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
+| `sandbox create-windows` | `image`, `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `persistent`, `spot`, `env`, `labels`, `ports`, `secrets`, `identity`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-gpu` | `image` (the positional argument wins), `gpu` (default 1, not `null`; `--gpu-count` wins), `gpu_type` (a type name or an array of names; `null` is the platform's default type), `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox update` | `{"labels": {...}, "lifecycle_policy": {...}}` only: `labels` replaces the label set except the label `name`, which is kept unless the new set names it (then it must equal the sandbox name; `--clear-labels` keeps it too), `lifecycle_policy` takes `timeout_seconds`, `on_timeout`, `idle_expiry_seconds` (`-1` clears), `on_idle_timeout`, `wake_on_request` (boolean). The CLI sends them as two requests (labels first) |
 | `snapshot create` | `name` |

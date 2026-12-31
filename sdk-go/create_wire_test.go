@@ -182,6 +182,9 @@ func TestCreateSecretAttachments(t *testing.T) {
 		{"macos", "/sandboxes/macos", func(c *Client, attachments []SandboxSecretAttachment) (*Sandbox, error) {
 			return c.CreateMacOS(t.Context(), "base", &CreateMacOSOptions{Wait: NoWait, SecretAttachments: attachments})
 		}},
+		{"windows", "/sandboxes/windows", func(c *Client, attachments []SandboxSecretAttachment) (*Sandbox, error) {
+			return c.CreateWindows(t.Context(), "base", &CreateWindowsOptions{Wait: NoWait, SecretAttachments: attachments})
+		}},
 	} {
 		t.Run(creator.name, func(t *testing.T) {
 			fake := newFakeServer(t, map[string]http.HandlerFunc{

@@ -265,7 +265,8 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
 - Linux stop, start, pause, resume and fork require persistence; the
   API checks support.
 - Lifecycle policies allow `delete` everywhere, `stop` on persistent non-GPU
-  sandboxes, and `pause` on persistent Linux. A policy deadline (`TimeoutAt`,
+  sandboxes, and `pause` on persistent Linux and Windows (on Windows, where
+  pause is enabled for the organization). A policy deadline (`TimeoutAt`,
   `IdleTimeoutAt`) is the earliest time its action runs, not an exact time.
 - Volumes are accepted on create, but sandboxes with attached volumes currently
   reject pause and fork with `ErrConflict`.
@@ -674,7 +675,7 @@ or uploads can carry it too.
 For a credential the sandbox's code sends to an HTTPS API, use a project
 secret instead. `client.Secrets().Set` stores the value (write-only: it is
 never returned) with the hosts it may be sent to, and `Secrets` on the options
-of `Create`, `CreateFromBuild`, `CreateMacOS` and `CreateGPU` attaches it to a
+of `Create`, `CreateFromBuild`, `CreateMacOS`, `CreateWindows` and `CreateGPU` attaches it to a
 sandbox; `CreateFromSnapshot` takes none, and a GB10 GPU sandbox takes neither
 `Env` nor `Secrets` yet. Attaching needs the `read:secrets` permission. Each
 secret is injected under an environment variable of its own name, or under one
@@ -778,6 +779,38 @@ info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
 	},
 }, &daytona.IfMatchOptions{IfMatch: current.ETag})
 ```
+
+## Windows sandboxes
+
+`client.CreateWindows(ctx, image, opts)` (`POST /sandboxes/windows`) creates a
+Windows sandbox from a Windows image name or `img_` ID. The options work as on
+`Create`; there is no `Volumes`, `User`, `Desktop`, `KVM`, `CPUArch` or
+`CPUType`.
+
+```go
+persistent := true
+sandbox, err := client.CreateWindows(ctx, "<windows-image>", &daytona.CreateWindowsOptions{
+	Resources:  &daytona.Resources{CPU: 2, MemoryMiB: 8192},
+	Persistent: &persistent,
+})
+if sandbox != nil {
+	// An accepted create returns the handle even when its wait fails.
+	defer sandbox.Delete(context.WithoutCancel(ctx), nil)
+}
+if err != nil {
+	return err
+}
+```
+
+`CPUMax` is at most 16 cores, which is also the default. With `Persistent` the
+disk survives `Stop` and `Start`. A lifecycle policy can stop a persistent
+Windows sandbox, and pause it where the organization has Windows pause enabled;
+`WakeOnRequest` is Linux only. The API refuses a network policy's
+`OutboundProxy` and `PassthroughDomains` with `ErrBadRequest`. While domain rules
+are not available on Windows sandboxes, it also refuses `AllowDomains`, and any
+network policy together with secrets. An operation a Windows sandbox does not support returns
+`ErrNotSupportedForClass`. Windows sandboxes must be enabled for the
+organization; otherwise the API returns `ErrFeatureNotEnabled`.
 
 ## GPU sandboxes
 
@@ -919,7 +952,7 @@ The API's retry delay is clamped to 1–5 seconds; other conflicts are returned
 immediately. Caller cancellation, deadlines and client closure interrupt retries.
 Fork's readiness wait keeps its separate budget.
 
-`Create`, `CreateFromSnapshot`, `CreateMacOS`, `CreateGPU`, the sandbox stage
+`Create`, `CreateFromSnapshot`, `CreateMacOS`, `CreateWindows`, `CreateGPU`, the sandbox stage
 of `CreateFromBuild`, and `Start` / `Resume` (handles and by ID) retry HTTP 503
 refusals with any code and HTTP 429 except `LIMIT_EXCEEDED`. Refused attempts
 and retry pauses reduce the readiness budget, 60 seconds by default;

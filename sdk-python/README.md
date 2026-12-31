@@ -626,9 +626,9 @@ one image's id and another image's name is ambiguous: `list_builds` and
   `pty`, `ports`, `volumes`, `docker`, `mcp` and `computer_use` namespaces.
   Sandbox handles borrow the client's shared transport; they do not need
   closing.
-- **Network policy** (Linux and macOS sandboxes; the API rejects unsupported
-  sandbox configurations) — create-time `network_policy` on
-  `create`, `create_from_build` and `create_macos` (a full-snapshot restore
+- **Network policy** (Linux, macOS and Windows sandboxes; the API rejects
+  unsupported sandbox configurations) — create-time `network_policy` on
+  `create`, `create_from_build`, `create_macos` and `create_windows` (a full-snapshot restore
   and `sandbox.fork()` inherit the source sandbox's policy), plus
   `sandbox.get_network_policy()`,
   `sandbox.update_network_policy(network_policy=..., if_match=...)`, and
@@ -898,7 +898,7 @@ it too.
 For a credential the sandbox's code sends to an HTTPS API, use a project secret
 instead. `d.v2.secrets.set()` stores the value (write-only: it is never
 returned) with the hosts it may be sent to, and the `secrets` option of
-`create()`, `create_from_build()`, `create_macos()` and `create_gpu()` attaches
+`create()`, `create_from_build()`, `create_macos()`, `create_windows()` and `create_gpu()` attaches
 it to a sandbox; a snapshot restore takes none, and a GB10 GPU sandbox takes
 neither `env` nor `secrets` yet. Attaching needs the `read:secrets` permission.
 Each secret is injected under an environment variable of its own name, or under
@@ -1328,7 +1328,8 @@ When neither a per-create policy nor a project lifecycle default overrides it,
 the platform lifetime timeout pauses persistent Linux sandboxes after 300 seconds;
 this is not an idle timeout. Sandboxes with volumes cannot pause or fork (409).
 Lifecycle policies support `delete`
-everywhere, `stop` for persistent non-GPU sandboxes, and `pause` for persistent Linux.
+everywhere, `stop` for persistent non-GPU sandboxes, and `pause` for persistent Linux and
+Windows (on Windows, where pause is enabled for the organization).
 A policy deadline (`timeout_at`, `idle_timeout_at`) is the earliest time its
 action runs, not an exact time: the platform acts shortly after it passes.
 
@@ -1562,6 +1563,40 @@ or stopped source. If the budget expires first, it returns the handle even
 though the fork has not reached that state; check `fork.state`. For a running
 source, `fork.wait()` keeps waiting for `started`; for a paused or stopped
 source, use `fork.wait(until="stopped")`.
+
+### Windows sandboxes
+
+`d.v2.create_windows(image, ...)` (`POST /sandboxes/windows`) creates a Windows
+sandbox from a Windows image name or `img_…` id. `resources`, `env`, `labels`,
+`ports`, `secrets`, `spot`, `persistent`, `lifecycle_policy`, `network_policy`,
+`region`, `name`, `idempotency_key`, `wait_seconds` and
+`create_timeout_seconds` work as on `create()`; there is no `volumes`, `user`,
+`desktop`, `kvm`, `cpu_arch` or `cpu_type`.
+
+```python
+from daytona import Daytona
+from daytona.v2 import Resources
+
+d = Daytona()
+sandbox = d.v2.create_windows(
+    "<windows-image>", resources=Resources(cpu=2, memory_mib=8192), persistent=True
+)
+print(sandbox.exec("hostname").stdout)
+sandbox.delete()
+```
+
+`cpu_max` is at most 16 cores, which is also the default. With
+`persistent=True` the disk survives `stop()` and `start()`. A lifecycle policy
+can stop a persistent Windows sandbox, and pause it where the organization has
+Windows pause enabled; `wake_on_request` is Linux only. The API refuses a
+network policy's `outbound_proxy` and `passthrough_domains` with
+`BadRequestError`. While domain rules are not available on Windows sandboxes, it
+also refuses `allow_domains`, and any network policy together with `secrets`. An
+operation a Windows sandbox
+does not support raises `NotSupportedForClassError` (409).
+
+Windows sandboxes must be enabled for the organization; otherwise the API
+answers `403` `FEATURE_NOT_ENABLED` (`FeatureNotEnabledError`).
 
 ### GPU sandboxes
 
@@ -2615,7 +2650,7 @@ as [How waits work](#how-waits-work) describes (without the stream, up to one
 lifecycle actions the sandbox supports: `stop()`, `pause()`, `resume()` and
 `fork()` need a persistent sandbox (`sandbox.persistent`), and on one that is
 not the API raises `ConflictError` (409). Create one with `persistent=True`
-(`create()`, `create_from_build()` or `create_macos()`).
+(`create()`, `create_from_build()`, `create_macos()` or `create_windows()`).
 
 `fork(wait_seconds=60)` has its own wait budget; fractions are allowed,
 `0` skips waiting, and a value above about 24.8 days waits with no deadline;

@@ -68,6 +68,7 @@ type sandboxCreateFlags struct {
 //	sandbox create                       POST /sandboxes                   CreateSandboxRequest
 //	sandbox create-from-snapshot         POST /sandboxes/from-snapshot     CreateSandboxFromSnapshotRequest
 //	sandbox create-macos                 POST /sandboxes/macos             CreateMacosSandboxRequest
+//	sandbox create-windows               POST /sandboxes/windows           CreateWindowsSandboxRequest
 //	sandbox create-gpu                   POST /sandboxes/gpu               CreateGpuSandboxRequest
 type createSurface struct {
 	use, short, long, path string
@@ -76,6 +77,8 @@ type createSurface struct {
 	// gpu: the GPU create; the positional argument is the image (no
 	// --image), with --gpu-type and --gpu-count.
 	gpu bool
+	// windows: the Windows create, sized with the Linux flags.
+	windows bool
 	// imageOptional: --image may be omitted; the server boots the platform
 	// default image (Linux only).
 	imageOptional bool
@@ -235,7 +238,7 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	if sf.gpu {
 		gpuCreateFlags(f, flags)
 	}
-	if !sf.macos && !sf.gpu {
+	if !sf.macos && !sf.windows && !sf.gpu {
 		f.BoolVar(&flags.wakeOnRequest, "wake-on-request", false, "start or resume on authenticated toolbox, SSH and private-preview requests (persistent Linux only; snapshots inherit persistence)")
 	}
 	f.StringVar(&flags.name, "name", "", "sandbox name")
@@ -248,6 +251,8 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	switch {
 	case sf.macos:
 		macosCreateLifecycleFlags(f, flags)
+	case sf.windows:
+		windowsCreateLifecycleFlags(f, flags)
 	case sf.gpu:
 		gpuCreateLifecycleFlags(f, flags)
 	default:
@@ -261,6 +266,8 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	addCreateTimeoutFlag(f, &flags.createTTL, "the sandbox")
 	if sf.macos {
 		macosCreateFlags(f, flags)
+	} else if sf.windows {
+		f.BoolVar(&flags.persistent, "persistent", false, "keep the disk across stop/start; required for stop, start and the stop and pause lifecycle actions")
 	} else if !sf.snapshot && !sf.gpu {
 		f.BoolVar(&flags.persistent, "persistent", false, "keep disk across stop/start and memory/processes across pause/resume; required for Linux stop/start, pause/resume and fork; volumes prevent pause and fork; platform lifecycle pauses after 300s unless a per-create policy or project lifecycle default overrides it")
 	}
@@ -306,9 +313,12 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	if sf.networkPolicy {
 		f.StringArrayVar(&flags.allowDomains, "allow-domain", nil, "network policy: allowed hostname or *.wildcard (repeatable; implies --block-all)")
 		f.StringArrayVar(&flags.allowCIDRs, "allow-cidr", nil, "network policy: allowed IPv4 address or CIDR, any port (repeatable; needs --block-all or --allow-domain)")
-		f.StringArrayVar(&flags.passthrough, passthroughDomainFlag, nil, passthroughDomainUsage("network policy: "))
 		f.BoolVar(&flags.blockAll, "block-all", false, "network policy: deny all egress not explicitly allowed")
-		addOutboundProxyFlags(f, &flags.proxyURL, &flags.proxySecret, "network policy: ")
+		// The API refuses passthrough domains and an outbound proxy on every Windows sandbox.
+		if !sf.windows {
+			f.StringArrayVar(&flags.passthrough, passthroughDomainFlag, nil, passthroughDomainUsage("network policy: "))
+			addOutboundProxyFlags(f, &flags.proxyURL, &flags.proxySecret, "network policy: ")
+		}
 	}
 	addRegionFlag(cmd, "region to create the sandbox in (default: the project's, then the organization's, then earth)")
 	addFileFlag(cmd, "")

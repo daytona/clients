@@ -16,8 +16,9 @@ type ForkOptions struct {
 	// Name is an optional non-blank name; empty uses the server's generated name.
 	Name string
 	// Memory selects whether to copy memory. Nil uses the platform default:
-	// Linux copies memory unless stopped; macOS copies disk only.
-	// Explicit true on macOS is refused by the API.
+	// Linux copies memory unless stopped; Windows always copies memory; macOS
+	// copies disk only.
+	// Explicit true on macOS and explicit false on Windows are refused by the API.
 	Memory *bool
 	// Wait defaults to 60 seconds. NoWait performs only the POST; WaitForever
 	// has no SDK deadline. Positive fractional durations are supported.
@@ -29,13 +30,18 @@ type ForkOptions struct {
 
 // Fork copies this sandbox and returns the fork's last observed handle. Fork
 // requires a persistent sandbox (CreateOptions.Persistent); others return
-// ErrConflict. A running source waits for Started; a paused Linux memory fork waits for Paused; all
+// ErrConflict. A running source waits for Started; a memory fork of a paused Linux
+// or Windows source waits for Paused; all
 // other forks wait for Stopped. Waiting forks refresh the source before POST.
 // A waiting fork reads its source just before the POST. A source read while
 // it moves (queued, creating or starting toward started, pausing toward
 // paused, stopping toward stopped) counts as the state it moves to, since the
 // API forks it from there; a source read as unknown, error, destroying or
 // destroyed waits for the first of Started, Paused and Stopped.
+// A Windows fork always copies memory, so its source must be running or paused:
+// a stopped one returns ErrConflict. Memory false, or a fork the API does not
+// support for the sandbox, returns ErrNotSupportedForClass, and a fork from an
+// organization without Windows access ErrFeatureNotEnabled.
 // NoWait skips every GET, including the source refresh. Accepted forks return
 // their handle with a nil error when the wait times out, fails a read, or ends
 // in a terminal state; check State() or Info(). If the server accepted the request,
@@ -106,7 +112,7 @@ func (s *Sandbox) Fork(ctx context.Context, opts *ForkOptions) (*Sandbox, error)
 // and one still moving toward them from the state it moves to, so a read taken
 // during that move (or one that lags it) names the state the fork follows. A
 // fork of a running source lands resting and is then started; a memory fork of
-// a paused Linux source rests paused; every other fork rests stopped. A source
+// a paused Linux or Windows source rests paused; every other fork rests stopped. A source
 // state that names none of them waits for the first resting state the fork
 // reaches.
 func forkWaitTargets(source SandboxInfo, memory *bool) []SandboxState {
@@ -114,7 +120,7 @@ func forkWaitTargets(source SandboxInfo, memory *bool) []SandboxState {
 	case SandboxStateStarted, SandboxStateQueued, SandboxStateCreating, SandboxStateStarting:
 		return []SandboxState{SandboxStateStarted}
 	case SandboxStatePaused, SandboxStatePausing:
-		if source.Class == SandboxClassLinux && (memory == nil || *memory) {
+		if (source.Class == SandboxClassLinux || source.Class == SandboxClassWindows) && (memory == nil || *memory) {
 			return []SandboxState{SandboxStatePaused}
 		}
 		return []SandboxState{SandboxStateStopped}
@@ -161,7 +167,7 @@ func (s *Sandbox) forkSource(ctx context.Context, budget time.Duration) (Sandbox
 	}
 	source = s.Info()
 	switch source.Class {
-	case SandboxClassLinux, SandboxClassMacOS:
+	case SandboxClassLinux, SandboxClassMacOS, SandboxClassWindows:
 		return source, nil
 	case SandboxClassGPU, SandboxClassUnknown:
 		return source, newSDKError(CodeUnsupportedOperation, 400, "unsupported sandbox class "+source.RawClass)

@@ -184,7 +184,7 @@ ProcessKeepLogs = Literal["until_cleanup", "on_exit_ttl", "none", "unknown"]
 ProcessStdinMode = Literal["closed", "open", "unknown"]
 ProcessReason = Literal["exited", "signaled", "timed_out", "lost", "failed", "unknown"]
 ProcessSignal = Literal["TERM", "KILL", "INT", "HUP", "QUIT", "USR1", "USR2"]
-SandboxClass = Literal["linux", "macos", "gpu"]
+SandboxClass = Literal["linux", "macos", "windows", "gpu"]
 
 
 class GpuType(str, Enum):
@@ -728,7 +728,7 @@ class _SandboxInfo:
     disk: Optional[float] = None
     #: Deprecated: GiB; use disk_max_mib.
     disk_max: Optional[float] = None
-    sandbox_class: Optional[Literal["linux", "macos", "gpu", "unknown"]] = None
+    sandbox_class: Optional[Literal["linux", "macos", "windows", "gpu", "unknown"]] = None
     raw_sandbox_class: Optional[str] = None
     mac_boot_mode: Optional[MacBootMode] = None
     persistent: Optional[bool] = None
@@ -832,7 +832,7 @@ class SandboxHandleJSON(TypedDict, total=False):
     memoryMaxMib: int
     diskMib: int
     diskMaxMib: int
-    sandboxClass: Literal["linux", "macos", "gpu", "unknown"]
+    sandboxClass: Literal["linux", "macos", "windows", "gpu", "unknown"]
     rawSandboxClass: str
     persistent: bool
     kvm: bool

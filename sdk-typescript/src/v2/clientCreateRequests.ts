@@ -4,11 +4,11 @@
  */
 
 import type * as api from './gen/api-types.js'
-import type { CreateGpuSandboxOptions, CreateMacosSandboxOptions, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, Resources } from './types.js'
+import type { CreateGpuSandboxOptions, CreateMacosSandboxOptions, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, CreateWindowsSandboxOptions, Resources } from './types.js'
 import { assertLifecycleClassSupport, lifecycleBody } from './http.js'
 import { assertKnownOptions, badRequest } from './options.js'
 import { hasLoneSurrogate, isBlank } from './pyText.js'
-import { assertCreateNestedOptions, createEnv, withoutNullOptions, CREATE_KEYS, SNAPSHOT_CREATE_KEYS, MACOS_CREATE_KEYS, GPU_CREATE_KEYS } from './clientOptionKeys.js'
+import { assertCreateNestedOptions, createEnv, withoutNullOptions, CREATE_KEYS, SNAPSHOT_CREATE_KEYS, MACOS_CREATE_KEYS, GPU_CREATE_KEYS, WINDOWS_CREATE_KEYS } from './clientOptionKeys.js'
 import { createRegion, rejectV0Target, createWaitSeconds, wireWaitSeconds, createTimeoutSeconds, imageSourceString, linuxCreateArguments, macosCores, resolveIdempotencyKey, snapshotSourceString } from './clientCreateOptions.js'
 import { deprecatedResourcesInput, resourceMib, warnResourcesDeprecated } from './resourceSizing.js'
 import { labelsWithName } from './clientCreateNames.js'
@@ -46,7 +46,7 @@ export interface PreparedSandboxCreate {
      * can depend on the type the API picked (a GB10 sandbox is expected to
      * report linux).
      */
-    readonly sandboxClass?: 'linux' | 'macos'
+    readonly sandboxClass?: 'linux' | 'macos' | 'windows'
     /** Unknown for a snapshot restore, which inherits it from the snapshot. */
     readonly persistent?: boolean
     /** The requested `kvm`; the create response has no such field. */
@@ -69,7 +69,7 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
   // checked is what is sent (`desktopBody` reads `null` as omitted).
   const desktop = checkedDesktop ?? desktopBody(options.desktop)
   assertCreateNestedOptions(options)
-  assertLinuxCores(options.resources)
+  assertCores(options.resources)
   const route = 'linux'
   const lifecyclePolicy = lifecycleBody(options.lifecyclePolicy, { creating: true }) as api.CreateSandboxRequest['lifecycle_policy']
   assertLifecycleClassSupport(options.lifecyclePolicy ?? undefined, { sandboxClass: route, persistent: options.persistent === true })
@@ -79,7 +79,7 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
     env: createEnv(options.env),
     desktop,
     region_id: createRegion(options),
-    ...linuxSizing(options.resources),
+    ...sizing(options.resources),
     ports: options.ports?.map((port) => ({ port: port.port, proto: port.proto ?? 'tcp' })),
     volumes: options.volumes?.map((volume) => ({ volume: volume.volumeId, mount_path: volume.mountPath, subpath: volume.subpath, read_only: volume.readOnly === true ? true : undefined })),
     secrets: options.secrets === undefined ? undefined : serializeSandboxSecretsInput(options.secrets, { creating: true }).secrets,
@@ -188,8 +188,8 @@ function caCertificates(value: readonly string[] | undefined): string[] | undefi
   return certificates
 }
 
-/** The Linux CPU checks, shared by `create` and `createGpu`. */
-function assertLinuxCores(resources: Resources | undefined): void {
+/** The CPU checks `create`, `createWindows` and `createGpu` share. */
+function assertCores(resources: Resources | undefined): void {
   for (const axis of ['cpu', 'cpuMax'] as const) {
     const cores: unknown = resources?.[axis]
     if (cores !== undefined && (typeof cores !== 'number' || !Number.isFinite(cores) || cores <= 0)) {
@@ -202,8 +202,8 @@ function assertLinuxCores(resources: Resources | undefined): void {
   }
 }
 
-/** The Linux sizing fields, shared by `create` and `createGpu`. */
-function linuxSizing(resources: Resources | undefined): Pick<api.CreateSandboxRequest, 'cpu' | 'cores_max' | 'memory_mib' | 'memory_max_mib' | 'disk_mib' | 'disk_max_mib'> {
+/** The sizing fields `create`, `createWindows` and `createGpu` share. */
+function sizing(resources: Resources | undefined): Pick<api.CreateSandboxRequest, 'cpu' | 'cores_max' | 'memory_mib' | 'memory_max_mib' | 'disk_mib' | 'disk_max_mib'> {
   warnResourcesDeprecated(resources)
   return {
     cpu: resources?.cpu,
@@ -213,6 +213,37 @@ function linuxSizing(resources: Resources | undefined): Pick<api.CreateSandboxRe
     disk_mib: resourceMib(resources, 'disk'),
     disk_max_mib: resourceMib(resources, 'diskMax'),
   }
+}
+
+/** @internal */
+export function windowsCreateRequest(image: string, options: CreateWindowsSandboxOptions): PreparedSandboxCreate {
+  rejectV0Target(options)
+  assertKnownOptions('CreateWindowsSandboxOptions', options, WINDOWS_CREATE_KEYS)
+  options = withoutNullOptions(options, WINDOWS_CREATE_KEYS, 'Resources')
+  assertCreateNestedOptions(options)
+  const source = imageSourceString(image, 'createWindows')
+  assertCores(options.resources)
+  // SAFETY: lifecycleBody validates and serializes the shared lifecycle fields.
+  const lifecyclePolicy = lifecycleBody(options.lifecyclePolicy, { creating: true }) as api.CreateWindowsSandboxRequest['lifecycle_policy']
+  assertLifecycleClassSupport(options.lifecyclePolicy ?? undefined, { sandboxClass: 'windows', persistent: options.persistent === true })
+  const body: Omit<api.CreateWindowsSandboxRequest, 'network_policy'> & { readonly network_policy?: Record<string, unknown> | null } = {
+    name: options.name,
+    image: source,
+    env: createEnv(options.env),
+    region_id: createRegion(options),
+    ...sizing(options.resources),
+    ports: options.ports?.map((port) => ({ port: port.port, proto: port.proto ?? 'tcp' })),
+    secrets: options.secrets === undefined ? undefined : serializeSandboxSecretsInput(options.secrets, { creating: true }).secrets,
+    labels: labelsWithName(options.name, options.labels),
+    persistent: options.persistent,
+    spot: options.spot,
+    lifecycle_policy: lifecyclePolicy,
+    network_policy: createNetworkPolicyCreateField(options),
+    wait_seconds: wireWaitSeconds(createWaitSeconds(options.waitSeconds)),
+    create_timeout_seconds: createTimeoutSeconds(options.createTimeoutSeconds),
+    idempotency_key: resolveIdempotencyKey(options.idempotencyKey),
+  }
+  return { path: '/sandboxes/windows', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, sandboxClass: 'windows', persistent: options.persistent, ...deprecatedResourcesInput(options.resources) } }
 }
 
 /**
@@ -241,7 +272,7 @@ export function gpuCreateRequest(image: string, options: CreateGpuSandboxOptions
   const gpuCount: unknown = options.gpuCount === undefined ? 1 : options.gpuCount
   if (typeof gpuCount !== 'number' || !Number.isInteger(gpuCount)) throw badRequest('gpuCount must be an integer')
   const gpuType = gpuTypeWire(options.gpuType)
-  assertLinuxCores(options.resources)
+  assertCores(options.resources)
   // SAFETY: lifecycleBody validates and serializes the shared lifecycle fields.
   const lifecyclePolicy = lifecycleBody(options.lifecyclePolicy, { creating: true }) as api.CreateGpuSandboxRequest['lifecycle_policy']
   assertLifecycleClassSupport(options.lifecyclePolicy ?? undefined, { sandboxClass: 'gpu', persistent: false })
@@ -252,7 +283,7 @@ export function gpuCreateRequest(image: string, options: CreateGpuSandboxOptions
     gpu_type: gpuType,
     env: createEnv(options.env),
     region_id: createRegion(options),
-    ...linuxSizing(options.resources),
+    ...sizing(options.resources),
     ports: options.ports?.map((port) => ({ port: port.port, proto: port.proto ?? 'tcp' })),
     volumes: options.volumes?.map((volume) => ({ volume: volume.volumeId, mount_path: volume.mountPath, subpath: volume.subpath, read_only: volume.readOnly === true ? true : undefined })),
     secrets: options.secrets === undefined ? undefined : serializeSandboxSecretsInput(options.secrets, { creating: true }).secrets,

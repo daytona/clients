@@ -6,10 +6,12 @@
 
 import { randomUUID } from 'node:crypto'
 import { Daytona } from '../sdk-typescript/src/index'
-import { DaytonaError, ImageBuilder, NotFoundError, RequestTimeoutError, UnsupportedOperationError, type Image, type ProcessInfo, type Sandbox } from '../sdk-typescript/src/v2/index'
+import { DaytonaError, FeatureNotEnabledError, ImageBuilder, NotFoundError, RequestTimeoutError, UnsupportedOperationError, type Image, type ProcessInfo, type Sandbox } from '../sdk-typescript/src/v2/index'
 
 const run = randomUUID().replace(/-/g, '').slice(0, 8)
 const image = process.env.SMOKE_IMAGE ?? 'python:3.12-slim'
+// Runs the Windows lane; without it, or without Windows access, the lane is a SKIP.
+const windowsImage = process.env.SMOKE_WINDOWS_IMAGE
 const name = `daytona-ts-${run}`
 const dockerName = `daytona-ts-df-${run}`
 // Labels every sandbox of this run carries, so teardown can find one whose
@@ -93,6 +95,31 @@ async function expectError(label: string, fn: () => Promise<unknown>, status?: n
   } catch (error) {
     const got = error instanceof DaytonaError ? error.statusCode : undefined
     check(label, status === undefined || got === status, `status=${got}`)
+  }
+}
+
+/** Create, use and delete a Windows sandbox, where the account can. */
+async function windowsLane(): Promise<void> {
+  if (!windowsImage) {
+    skipped++
+    console.log('SKIP windows sandbox (SMOKE_WINDOWS_IMAGE is not set)')
+    return
+  }
+  let box: Sandbox
+  try {
+    box = await daytona.createWindows(windowsImage, { name: `daytona-ts-win-${run}`, labels: runLabels, waitSeconds: 900 })
+  } catch (error) {
+    if (!(error instanceof FeatureNotEnabledError)) throw error
+    skipped++
+    console.log(`SKIP windows sandbox (not enabled for this organization: ${error.message})`)
+    return
+  }
+  boxes.push(box)
+  check('windows sandbox started', box.state === 'started', box.id)
+  check('windows sandbox class', (await daytona.get(box.id)).sandboxClass === 'windows')
+  if (!skipToolbox && box.state === 'started') {
+    const result = await box.process.run('echo daytona-windows')
+    check('windows process.run', result.exitCode === 0 && result.output.includes('daytona-windows'), result.output.trim())
   }
 }
 
@@ -190,6 +217,8 @@ async function main(): Promise<number> {
         check('process tag reusable', reused.exitCode === 0 && reused.output.includes('tag-reused'))
       }
     }
+
+    await windowsLane()
 
     await expectError('create(unknown image) 404', () => daytona.create(`no-such-${run}`), 404)
     aborted = false

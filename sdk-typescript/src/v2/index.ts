@@ -235,6 +235,7 @@ export type {
   CreateRequestBaseOptions,
   CreateSandboxOptions,
   CreateMacosSandboxOptions,
+  CreateWindowsSandboxOptions,
   CreateGpuSandboxOptions,
   GpuType,
   LifecycleAction,

@@ -19,6 +19,9 @@ Env:
     DAYTONA_SKIP_TOOLBOX if set, skip the toolbox process round-trip
     DAYTONA_SKIP_DOCKERFILE if set, skip the Dockerfile build + boot (reported as
                     SKIP, never PASS; for deployments without image builds)
+    SMOKE_WINDOWS_IMAGE Windows image name for the Windows lane (reported as SKIP
+                    when unset, or when the account cannot create Windows
+                    sandboxes)
     DAYTONA_KEEP if set, don't tear down created resources
 """
 
@@ -35,6 +38,7 @@ from daytona import Daytona as RootDaytona
 from daytona import DaytonaConfig, DaytonaV2Client
 from daytona.v2 import (
     DaytonaError,
+    FeatureNotEnabledError,
     ImageBuilder,
     NotFoundError,
     RequestTimeoutError,
@@ -43,6 +47,7 @@ from daytona.v2 import (
 )
 
 IMAGE = os.environ.get("SMOKE_IMAGE", "python:3.12-slim")
+WINDOWS_IMAGE = os.environ.get("SMOKE_WINDOWS_IMAGE")
 RUN = uuid.uuid4().hex[:8]
 SNAP = f"daytona-py-{RUN}"
 DFSNAP = f"daytona-py-df-{RUN}"
@@ -130,6 +135,28 @@ def expect_error(label: str, fn, exc_type, status=None) -> None:
         check(label, status is None or got == status, f"status={got}")
     except Exception as e:
         check(label, False, f"wrong error type {type(e).__name__}: {str(e)[:80]}")
+
+
+def windows_lane(daytona: DaytonaV2Client) -> None:
+    """Create, use and delete a Windows sandbox, where the account can."""
+    log("sandboxes: Windows create -> use -> delete")
+    if not WINDOWS_IMAGE:
+        skip("windows sandbox", "SMOKE_WINDOWS_IMAGE is not set")
+        return
+    t0 = time.time()
+    try:
+        box = daytona.create_windows(
+            WINDOWS_IMAGE, name=f"daytona-py-win-{RUN}", labels=RUN_LABELS, wait_seconds=900
+        )
+    except FeatureNotEnabledError as error:
+        skip("windows sandbox", f"not enabled for this organization: {error}")
+        return
+    _boxes.append(box)
+    check("windows sandbox started", box.state == "started", f"{time.time() - t0:.1f}s id={box.id}")
+    check("windows sandbox class", daytona.get(box.id).sandbox_class == "windows")
+    if not SKIP_TOOLBOX and box.state == "started":
+        r = box.process.run("echo daytona-windows")
+        check("windows process.run", r.exit_code == 0 and "daytona-windows" in r.output, r.output.strip())
 
 
 def main() -> int:
@@ -282,6 +309,8 @@ def main() -> int:
                     rm.exit_code == 0 and f"daytona-built-{RUN}" in (rm.output or ""),
                     (rm.output or "").strip(),
                 )
+
+        windows_lane(daytona)
 
         log("bad input: unknown image -> 404")
         expect_error(

@@ -13,7 +13,9 @@
 #
 # Env (see e2e/e2e.py / e2e/e2e.ts headers): DAYTONA_V2_API_URL, DAYTONA_API_KEY (required),
 # SMOKE_IMAGE, DAYTONA_SKIP_TOOLBOX, DAYTONA_SKIP_DOCKERFILE
-# (deployments without image builds), DAYTONA_KEEP.
+# (deployments without image builds), SMOKE_WINDOWS_IMAGE (a Windows image name:
+# runs the Windows lane, which also skips when the account cannot create Windows
+# sandboxes), DAYTONA_KEEP.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -44,7 +46,7 @@ run_ts() {
 
 run_go() {
   echo "== go SDK e2e =="
-  (cd sdk-go && go test -tags e2e -count=1 -timeout 25m ./e2e/...)
+  (cd sdk-go && go test -tags e2e -count=1 -timeout 45m ./e2e/...)
 }
 
 rc=0

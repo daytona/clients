@@ -2047,9 +2047,10 @@ func (e SandboxAccessOperation) Valid() bool {
 
 // Defines values for SandboxClass.
 const (
-	SandboxClassGpu   SandboxClass = "gpu"
-	SandboxClassLinux SandboxClass = "linux"
-	SandboxClassMacos SandboxClass = "macos"
+	SandboxClassGpu     SandboxClass = "gpu"
+	SandboxClassLinux   SandboxClass = "linux"
+	SandboxClassMacos   SandboxClass = "macos"
+	SandboxClassWindows SandboxClass = "windows"
 )
 
 // Valid indicates whether the value is a known member of the SandboxClass enum.
@@ -2060,6 +2061,8 @@ func (e SandboxClass) Valid() bool {
 	case SandboxClassLinux:
 		return true
 	case SandboxClassMacos:
+		return true
+	case SandboxClassWindows:
 		return true
 	default:
 		return false
@@ -4182,6 +4185,82 @@ type CreateVolumeRequest struct {
 	Type *VolumeType `json:"type,omitempty"`
 }
 
+// CreateWindowsSandboxRequest Settings for creating a Windows sandbox from an image.
+type CreateWindowsSandboxRequest struct {
+	// CoresMax Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots
+	// at. A positive multiple of 0.5, up to 16 cores. Defaults to 16 cores.
+	CoresMax *float64 `json:"cores_max,omitempty"`
+
+	// Cpu Reserved CPU, in cores (1 core = 2 vCPUs).
+	Cpu *float64 `json:"cpu,omitempty"`
+
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.
+	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
+
+	// DiskMaxMib Per-sandbox disk limit in MiB, up to the most disk a sandbox can have.
+	// Defaults to 256 GiB (262144 MiB), or to `disk_mib` when that is larger,
+	// within the same limits; when restoring a snapshot, it must equal the
+	// captured disk size or be absent.
+	DiskMaxMib *int32 `json:"disk_max_mib,omitempty"`
+
+	// DiskMib Writable disk size in MiB.
+	DiskMib *int32 `json:"disk_mib,omitempty"`
+
+	// Env Environment variables defined when the sandbox is created.
+	Env *map[string]string `json:"env,omitempty"`
+
+	// IdempotencyKey Key used to replay the same create operation safely.
+	IdempotencyKey *string `json:"idempotency_key,omitempty"`
+
+	// Identity The sandbox's identity token fetch endpoint (`fetch`). Requires
+	// permission to read the project's secrets when set.
+	Identity *SandboxIdentitySettings `json:"identity,omitempty"`
+
+	// Image Image ID or name.
+	Image string `json:"image"`
+
+	// Labels User-defined labels.
+	Labels *map[string]string `json:"labels,omitempty"`
+
+	// LifecyclePolicy Automatic timeout and idle-expiry behavior.
+	LifecyclePolicy *UpdateSandboxLifecyclePolicyRequest `json:"lifecycle_policy,omitempty"`
+
+	// MemoryMaxMib Per-sandbox memory limit in MiB. Defaults to the most memory a sandbox
+	// can have.
+	MemoryMaxMib *int32 `json:"memory_max_mib,omitempty"`
+
+	// MemoryMib Reserved memory in MiB.
+	MemoryMib *int32 `json:"memory_mib,omitempty"`
+
+	// Name Sandbox name. A name is generated when omitted.
+	Name *string `json:"name,omitempty"`
+
+	// NetworkPolicy Outbound network rules applied to the sandbox.
+	NetworkPolicy *SetSandboxNetworkPolicyRequest `json:"network_policy,omitempty"`
+
+	// Persistent Whether writable state persists across stops. Defaults to `false`.
+	Persistent *bool `json:"persistent,omitempty"`
+
+	// Ports Ports exposed when the sandbox starts.
+	Ports *[]PortMapping `json:"ports,omitempty"`
+
+	// RegionId The region to create the sandbox in. Any listed region, including
+	// `earth` (anywhere). When omitted: the project's default region, then
+	// the organization's, then `earth`.
+	RegionId *string `json:"region_id,omitempty"`
+
+	// Secrets Project secrets to attach. Each is a secret name, injected under an
+	// environment variable of the same name, or an object that names the
+	// variable: `{"name": "tenant-a-openai", "env": "OPENAI_API_KEY"}`.
+	Secrets *[]SandboxSecretAttachment `json:"secrets,omitempty"`
+
+	// Spot Whether to use discounted interruptible capacity. Defaults to `false`.
+	Spot *bool `json:"spot,omitempty"`
+
+	// WaitSeconds Seconds to wait before returning. Defaults to 3; `0` returns immediately.
+	WaitSeconds *int64 `json:"wait_seconds,omitempty"`
+}
+
 // DataPolicy The data policy of an organization, project or sandbox. `standard`: the default. `zdr`: zero data retention, which is not available yet: no sandbox can be created under it.
 type DataPolicy string
 
@@ -4252,6 +4331,9 @@ type EffectiveLifecyclePolicies struct {
 	// Macos A macOS create does not take the project's lifecycle defaults, so this
 	// block always shows the platform defaults.
 	Macos EffectiveMacosLifecyclePolicies `json:"macos"`
+
+	// Windows Effective Windows sandbox policies.
+	Windows EffectiveWindowsLifecyclePolicies `json:"windows"`
 }
 
 // EffectiveLifecyclePolicy defines model for EffectiveLifecyclePolicy.
@@ -4289,6 +4371,15 @@ type EffectiveLinuxLifecyclePolicies struct {
 
 // EffectiveMacosLifecyclePolicies defines model for EffectiveMacosLifecyclePolicies.
 type EffectiveMacosLifecyclePolicies struct {
+	// Ephemeral The effective ephemeral policy.
+	Ephemeral EffectiveLifecyclePolicy `json:"ephemeral"`
+
+	// Persistent The effective persistent policy.
+	Persistent EffectiveLifecyclePolicy `json:"persistent"`
+}
+
+// EffectiveWindowsLifecyclePolicies defines model for EffectiveWindowsLifecyclePolicies.
+type EffectiveWindowsLifecyclePolicies struct {
 	// Ephemeral The effective ephemeral policy.
 	Ephemeral EffectiveLifecyclePolicy `json:"ephemeral"`
 
@@ -8214,6 +8305,9 @@ type SandboxLimits struct {
 	// Total The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	Total UsageLimit `json:"total"`
+
+	// WindowsConcurrent The concurrent Windows sandbox limit and current usage.
+	WindowsConcurrent UsageLimit `json:"windows_concurrent"`
 }
 
 // SandboxList The requested sandboxes, after the optional wait.
@@ -11457,6 +11551,9 @@ type CreateGpuSandboxJSONRequestBody = CreateGpuSandboxRequest
 
 // CreateMacosSandboxJSONRequestBody defines body for CreateMacosSandbox for application/json ContentType.
 type CreateMacosSandboxJSONRequestBody = CreateMacosSandboxRequest
+
+// CreateWindowsSandboxJSONRequestBody defines body for CreateWindowsSandbox for application/json ContentType.
+type CreateWindowsSandboxJSONRequestBody = CreateWindowsSandboxRequest
 
 // MintSandboxAccessTokenJSONRequestBody defines body for MintSandboxAccessToken for application/json ContentType.
 type MintSandboxAccessTokenJSONRequestBody = MintSandboxAccessTokenJSONBody

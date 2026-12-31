@@ -239,7 +239,7 @@ function isScopedProxyToolboxUrl(toolboxUrl: string, sandboxId: string): boolean
  * first). `waitSeconds: 0` sends the fork request unchecked and the API decides,
  * as in Python and Go.
  */
-const FORKABLE_CLASSES = ['linux', 'macos'] as const
+const FORKABLE_CLASSES = ['linux', 'macos', 'windows'] as const
 type ForkableClass = (typeof FORKABLE_CLASSES)[number]
 
 function isForkableClass(value: string | undefined): value is ForkableClass {
@@ -252,8 +252,8 @@ function isForkableClass(value: string | undefined): value is ForkableClass {
  * moving toward them from the state it moves to, so a read taken during that
  * move (or one that lags it) names the state the fork follows. A fork of a
  * running source lands resting and is then started; a memory fork of a paused
- * Linux source rests `paused`; every other fork rests `stopped`. A source
- * state that names none of them waits for the first resting state the fork
+ * Linux or Windows source rests `paused`; every other fork rests `stopped`. A
+ * source state that names none of them waits for the first resting state the fork
  * reaches.
  */
 export function forkWaitStates(sourceState: SandboxState, sandboxClass: SandboxClass | 'unknown' | undefined, memory: boolean | undefined): readonly SandboxWaitState[] {
@@ -265,7 +265,7 @@ export function forkWaitStates(sourceState: SandboxState, sandboxClass: SandboxC
       return ['started']
     case 'paused':
     case 'pausing':
-      return sandboxClass === 'linux' && memory !== false ? ['paused'] : ['stopped']
+      return (sandboxClass === 'linux' || sandboxClass === 'windows') && memory !== false ? ['paused'] : ['stopped']
     case 'stopped':
     case 'stopping':
       return ['stopped']
@@ -1570,7 +1570,7 @@ export class Sandbox {
    *
    * By default the fork continues from the source's memory (running processes
    * included). `memory: false` copies only the disk, after which the fork boots
-   * fresh. A stopped sandbox is always forked
+   * fresh. A stopped Linux or macOS sandbox is always forked
    * disk-only. Only a fork of a RUNNING sandbox is started automatically; a
    * fork of a paused source rests `paused` (memory fork, call `resume()`) or
    * `stopped` (`memory: false`), and a fork of a stopped source rests
@@ -1581,6 +1581,11 @@ export class Sandbox {
    * running macOS sandbox boots with a fresh machine identity; a fork of a
    * paused or stopped one rests `stopped`. A macOS fork answers
    * `DISK_NOT_READY` while the source's disk is not ready yet; retry later.
+   * A Windows fork always copies memory, so its source must be running or
+   * paused: a stopped one throws `ConflictError` (409). `memory: false`, or a
+   * fork the API does not support for the sandbox, throws
+   * `NotSupportedForClassError` (409). An organization without Windows access
+   * gets `FeatureNotEnabledError` (403).
    *
    * `waitSeconds` defaults to 60; 0 returns at acceptance without any GET,
    * and a value above about 24.8 days waits without a deadline. A running

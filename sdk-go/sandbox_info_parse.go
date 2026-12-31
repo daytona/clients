@@ -44,13 +44,11 @@ func parseSandbox(data json.RawMessage) (sandboxObservation, error) {
 		return result, badRequest("sandbox response is missing its class")
 	}
 	result.info.State = sandboxState(result.info.RawState)
-	switch result.info.RawClass {
-	case "linux":
-		result.info.Class = SandboxClassLinux
-	case "macos":
-		result.info.Class = SandboxClassMacOS
-	case "gpu":
-		result.info.Class = SandboxClassGPU
+	switch class := SandboxClass(result.info.RawClass); class {
+	case SandboxClassLinux, SandboxClassMacOS, SandboxClassWindows, SandboxClassGPU:
+		result.info.Class = class
+	case SandboxClassUnknown:
+		fallthrough
 	default:
 		result.info.Class = SandboxClassUnknown
 	}

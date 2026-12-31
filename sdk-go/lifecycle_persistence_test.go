@@ -23,6 +23,8 @@ func TestLifecyclePolicy_whenPersistenceAndClassVary(t *testing.T) {
 		{"ephemeral linux", SandboxInfo{Class: SandboxClassLinux, Persistent: &ephemeral}, ErrBadRequest, ErrBadRequest},
 		{"persistent mac", SandboxInfo{Class: SandboxClassMacOS, Persistent: &persistent}, nil, ErrBadRequest},
 		{"ephemeral mac", SandboxInfo{Class: SandboxClassMacOS, Persistent: &ephemeral}, ErrBadRequest, ErrBadRequest},
+		{"persistent windows", SandboxInfo{Class: SandboxClassWindows, Persistent: &persistent}, nil, nil},
+		{"ephemeral windows", SandboxInfo{Class: SandboxClassWindows, Persistent: &ephemeral}, ErrBadRequest, ErrBadRequest},
 		{"persistent gpu", SandboxInfo{Class: SandboxClassUnknown, RawClass: "gpu", Persistent: &persistent}, ErrBadRequest, ErrBadRequest},
 		{"inherited linux", SandboxInfo{Class: SandboxClassLinux}, nil, nil},
 	} {

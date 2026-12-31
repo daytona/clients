@@ -26,7 +26,7 @@ func newSandboxForkCommand() *cobra.Command {
 		if resolved.Detail.Class == workload.ClassGPU {
 			return nil, "", "", cerr.New(cerr.ExitConflict, "cannot fork sandbox %s: a GPU sandbox cannot be forked", resolved.Detail.Id)
 		}
-		if resolved.Detail.Class != workload.ClassLinux && !macos {
+		if resolved.Detail.Class != workload.ClassLinux && resolved.Detail.Class != workload.ClassWindows && !macos {
 			return nil, "", "", cerr.New(cerr.ExitConflict, "cannot fork sandbox %s with unknown class %s", resolved.Detail.Id, resolved.Detail.Class)
 		}
 		memorySet := cmd.Flags().Changed("memory")
@@ -71,8 +71,8 @@ func newSandboxForkCommand() *cobra.Command {
 			}
 			status = source.Status
 		}
-		// Running sources bring the fork up. A memory fork of a paused Linux
-		// source rests paused; every other fork (disk only: macOS,
+		// Running sources bring the fork up. A memory fork of a paused
+		// Linux or Windows source rests paused; every other fork (disk only: macOS,
 		// --memory=false, a stopped source) rests stopped, as in the SDKs.
 		waitFor := "stopped"
 		switch {
@@ -94,7 +94,7 @@ func newSandboxForkCommand() *cobra.Command {
 		}
 		return nil
 	}
-	cmd.Flags().BoolVar(&memory, "memory", false, "include the source's memory, so the fork continues its running processes (the default on Linux); --memory=false copies only the disk and does not pause the source; a macOS fork is always disk only")
+	cmd.Flags().BoolVar(&memory, "memory", false, "include the source's memory, so the fork continues its running processes (the default on Linux); --memory=false copies only the disk and does not pause the source; a macOS fork is always disk only; a Windows fork always copies memory")
 	cmd.Long = "Fork a sandbox.\nA sandbox still starting, stopping or pausing is retried for up to 30 seconds before the fork is accepted." +
 		"\nRetry with the same source, options and --idempotency-key to get the same fork. By default, each invocation uses a fresh key." +
 		sandboxActionPersistenceNote("fork") + "\nA sandbox with attached volumes cannot fork (409).\nExample:\n  daytona sandbox fork <id>"

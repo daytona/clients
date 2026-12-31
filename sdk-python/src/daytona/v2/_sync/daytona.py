@@ -287,8 +287,8 @@ class Daytona:
         and an unexpected error that is not a :class:`DaytonaError`
         propagate. Call :meth:`Sandbox.refresh_data` before reading metadata
         not yet reported. The same holds
-        for :meth:`create_from_snapshot`, :meth:`create_from_build` and
-        :meth:`create_macos`.
+        for :meth:`create_from_snapshot`, :meth:`create_from_build`,
+        :meth:`create_macos` and :meth:`create_windows`.
 
         ``network_policy`` sets the sandbox's egress policy from its first boot
         (``None`` sends an explicit "no policy"); change it later with
@@ -728,6 +728,81 @@ class Daytona:
                     network_policy=network_policy,
                     model=model,
                     ca_certificates=ca_certificates,
+                )
+            ),
+            self._bridge,
+        )
+
+    def create_windows(
+        self,
+        image: str,
+        /,
+        *,
+        name: Optional[str] = None,
+        env: Optional[Mapping[str, str]] = None,
+        labels: Optional[Mapping[str, str]] = None,
+        resources: Optional[Resources] = None,
+        ports: Optional[Sequence[PortMapping]] = None,
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
+        spot: Optional[bool] = None,
+        persistent: Optional[bool] = None,
+        lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
+        network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
+        region: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+        wait_seconds: int = 60,
+        create_timeout_seconds: Optional[int] = None,
+    ) -> Sandbox:
+        """Create a Windows sandbox from a Windows image name or ``img_…`` id.
+
+        ``resources`` sizes the sandbox as on :meth:`create`
+        (:class:`Resources`: cores and integer MiB). The sandbox boots with
+        ``cpu_max * 2`` vCPUs; ``cpu_max`` is at most 16 cores, which is also
+        the default.
+
+        ``persistent`` keeps the disk across stop and start. A lifecycle
+        policy's ``"stop"`` and ``"pause"`` actions need a persistent sandbox,
+        and the API accepts ``"pause"`` only where Windows pause is enabled
+        for the organization. ``wake_on_request`` is Linux only.
+
+        ``network_policy`` sets the sandbox's egress policy from its first
+        boot, as on :meth:`create`. The API refuses with ``400``
+        (:class:`BadRequestError`) an ``outbound_proxy`` and
+        ``passthrough_domains``. While domain rules are not available on
+        Windows sandboxes, it also refuses ``allow_domains``, and any policy
+        together with ``secrets``.
+
+        Windows sandboxes have no ``volumes``, ``user``, ``desktop``, ``kvm``,
+        ``cpu_arch`` or ``cpu_type``. An operation a Windows sandbox does not
+        support raises :class:`NotSupportedForClassError` (409). Every other
+        option, the wait, and the returned handle behave as on :meth:`create`.
+        Any code in the sandbox can read the values passed in ``env``, so pass
+        credentials for HTTPS APIs in ``secrets`` instead.
+        HTTP 503 and 429 other than ``LIMIT_EXCEEDED`` retry within
+        ``wait_seconds`` with the same key and body, as on :meth:`create`.
+
+        Creating Windows sandboxes requires Windows access enabled for the
+        organization; otherwise the API answers ``403``
+        ``FEATURE_NOT_ENABLED`` (raised as :class:`FeatureNotEnabledError`).
+        """
+        return Sandbox(
+            self._bridge.call(
+                lambda: self._impl.create_windows(
+                    image,
+                    name=name,
+                    env=env,
+                    labels=labels,
+                    resources=resources,
+                    ports=ports,
+                    secrets=secrets,
+                    spot=spot,
+                    persistent=persistent,
+                    lifecycle_policy=lifecycle_policy,
+                    network_policy=network_policy,
+                    region=region,
+                    idempotency_key=idempotency_key,
+                    wait_seconds=wait_seconds,
+                    create_timeout_seconds=create_timeout_seconds,
                 )
             ),
             self._bridge,

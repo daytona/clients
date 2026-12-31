@@ -513,9 +513,9 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   `searchIter(options)` takes the same options and walks every page of the
   result (`limit` is the page size), with `iter()`'s page retry and
   `pageCursor` resume.
-- **Network policy** (Linux and macOS sandboxes; the API rejects unsupported
-  sandbox configurations) — create-time `networkPolicy` on
-  `create`, `createFromBuild` and `createMacos` (a full-snapshot restore and `sandbox.fork()` inherit the
+- **Network policy** (Linux, macOS and Windows sandboxes; the API rejects
+  unsupported sandbox configurations) — create-time `networkPolicy` on
+  `create`, `createFromBuild`, `createMacos` and `createWindows` (a full-snapshot restore and `sandbox.fork()` inherit the
   source sandbox's policy), plus
   `sandbox.getNetworkPolicy()`, `sandbox.updateNetworkPolicy(networkPolicy, { ifMatch })`, and
   `sandbox.resetNetworkPolicy({ ifMatch })` over `GET|PUT /sandboxes/{id}/network-policy`.
@@ -734,7 +734,7 @@ it too.
 For a credential the sandbox's code sends to an HTTPS API, use a project secret
 instead. `daytona.v2.secrets.set()` stores the value (write-only: it is never
 returned) with the hosts it may be sent to, and the `secrets` option of
-`create()`, `createFromBuild()`, `createMacos()` and `createGpu()` attaches it
+`create()`, `createFromBuild()`, `createMacos()`, `createWindows()` and `createGpu()` attaches it
 to a sandbox; a snapshot restore takes none, and a GB10 GPU sandbox takes
 neither `env` nor `secrets` yet. Attaching needs the `read:secrets` permission.
 Each secret is injected under an environment variable of its own name, or under
@@ -1202,6 +1202,40 @@ or stopped source. If the budget expires first, it returns the handle even
 though the fork has not reached that state; check `fork.state`. For a running
 source, `fork.wait()` keeps waiting for `started`; for a paused or stopped
 source, use `fork.wait({ until: 'stopped' })`.
+
+### Windows sandboxes
+
+`daytona.v2.createWindows(image, options)` (`POST /sandboxes/windows`) creates a
+Windows sandbox from a Windows image name or `img_…` id. `resources`, `env`,
+`labels`, `ports`, `secrets`, `spot`, `persistent`, `lifecyclePolicy`,
+`networkPolicy`, `region`, `name`, `idempotencyKey`, `waitSeconds`,
+`createTimeoutSeconds` and `autoDelete` work as on `create()`; there is no
+`volumes`, `user`, `desktop`, `kvm`, `cpuArch` or `cpuType`.
+
+```ts
+import { Daytona } from '@daytona/sdk'
+
+const daytona = new Daytona()
+const sandbox = await daytona.v2.createWindows('<windows-image>', {
+  resources: { cpu: 2, memoryMib: 8192 },
+  persistent: true,
+})
+console.log((await sandbox.exec('hostname')).stdout)
+await sandbox.delete()
+```
+
+`cpuMax` is at most 16 cores, which is also the default. With
+`persistent: true` the disk survives `stop()` and `start()`. A lifecycle policy
+can stop a persistent Windows sandbox, and pause it where the organization has
+Windows pause enabled; `wakeOnRequest` is Linux only. The API refuses a
+network policy's `outboundProxy` and `passthroughDomains` with
+`BadRequestError`. While domain rules are not available on Windows sandboxes, it
+also refuses `allowDomains`, and any network policy together with `secrets`. An
+operation a Windows sandbox
+does not support throws `NotSupportedForClassError` (409).
+
+Windows sandboxes must be enabled for the organization; otherwise the API
+answers `403` `FEATURE_NOT_ENABLED` (`FeatureNotEnabledError`).
 
 ### GPU sandboxes
 
@@ -2037,7 +2071,8 @@ a 300-second lifetime timeout (`timeoutSeconds: 300`) whose action is pause;
 this is not an idle timeout.
 
 Lifecycle policies accept `delete` everywhere, `stop` on persistent sandboxes
-except GPU, and `pause` on persistent Linux sandboxes. A policy deadline
+except GPU, and `pause` on persistent Linux and Windows sandboxes (on Windows, where pause is
+enabled for the organization). A policy deadline
 (`timeoutAt`, `idleTimeoutAt`) is the earliest time its action runs, not an
 exact time: the platform acts shortly after it passes. For example:
 
@@ -2528,7 +2563,7 @@ stream, up to one 30-second held read later). The server decides which
 lifecycle actions the sandbox supports: `stop()`, `pause()`, `resume()` and
 `fork()` need a persistent sandbox (`sandbox.persistent`), and on one that is
 not the API throws `ConflictError` (409). Create one with `persistent: true`
-(`create()`, `createFromBuild()` or `createMacos()`).
+(`create()`, `createFromBuild()`, `createMacos()` or `createWindows()`).
 
 `fork({ waitSeconds: 60 })` has its own wait budget; fractions are allowed,
 `0` skips waiting, and a value above about 24.8 days waits with no deadline. Once their create or fork request succeeds, these calls

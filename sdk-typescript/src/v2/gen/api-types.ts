@@ -105,6 +105,7 @@ export type CreateSandboxRequest = Schema<"CreateSandboxRequest">
 export type CreateSandboxFromSnapshotRequest = Schema<"CreateSandboxFromSnapshotRequest">
 export type CreateMacosSandboxRequest = Schema<"CreateMacosSandboxRequest">
 export type CreateGpuSandboxRequest = Schema<"CreateGpuSandboxRequest">
+export type CreateWindowsSandboxRequest = Schema<"CreateWindowsSandboxRequest">
 export type PromoteImageRequest = Schema<"UpdateImageRequest">
 export type ImageReference = Schema<"ImageReference">
 export type SnapshotReference = Schema<"SnapshotReference">

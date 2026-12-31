@@ -38,7 +38,7 @@ export function isSandboxInfo(value: SandboxDto | SandboxInfo): value is Sandbox
  * The classes this SDK names, as in Python and Go: a read of any other is
  * `'unknown'`, and search refuses it.
  */
-export const SANDBOX_CLASSES: readonly SandboxClass[] = ['linux', 'macos', 'gpu']
+export const SANDBOX_CLASSES: readonly SandboxClass[] = ['linux', 'macos', 'windows', 'gpu']
 
 function sandboxClass(value: string | undefined): SandboxClass | 'unknown' | undefined {
   if (value === undefined) return undefined
