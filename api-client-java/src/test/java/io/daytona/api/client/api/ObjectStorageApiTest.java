@@ -39,7 +39,8 @@ public class ObjectStorageApiTest {
     @Test
     public void getPushAccessTest() throws ApiException {
         String xDaytonaOrganizationID = null;
-        StorageAccessDto response = api.getPushAccess(xDaytonaOrganizationID);
+        String regionId = null;
+        StorageAccessDto response = api.getPushAccess(xDaytonaOrganizationID, regionId);
         // TODO: test validations
     }
 

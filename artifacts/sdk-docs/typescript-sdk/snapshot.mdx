@@ -17,7 +17,8 @@ new SnapshotService(
    clientConfig: Configuration, 
    snapshotsApi: SnapshotsApi, 
    objectStorageApi: ObjectStorageApi, 
-   defaultRegionId?: string
+   defaultRegionId?: string, 
+   getBuildContextUploadAccess?: BuildContextUploadAccessProvider
 ): SnapshotService;
 ```
 
@@ -27,6 +28,7 @@ new SnapshotService(
 - `snapshotsApi` _SnapshotsApi_
 - `objectStorageApi` _ObjectStorageApi_
 - `defaultRegionId?` _string_
+- `getBuildContextUploadAccess?` _BuildContextUploadAccessProvider_
 
 
 **Returns**:
@@ -218,6 +220,26 @@ Represents a paginated list of Daytona Snapshots.
 
 - `Omit`\<`PaginatedSnapshotsDto`, `"items"`\>
 
+## BuildContextUploadAccessProvider
+
+```ts
+type BuildContextUploadAccessProvider = (regionId: string) => Promise<StorageAccessDto>;
+```
+
+Advanced override for region-aware API push-access. Failures never retry with API-issued access.
+
+**Parameters**:
+
+- `regionId` _string_
+
+
+**Returns**:
+
+- `Promise<StorageAccessDto>`
+
+***
+
+
 ## CreateSnapshotParams
 
 ```ts
@@ -240,6 +262,7 @@ Parameters for creating a new snapshot.
     If an Image instance is provided, it will be used to create a new image in Daytona.
 - `name` _string_ - Name of the snapshot.
 - `regionId?` _string_ - ID of the region where the snapshot will be available. When omitted, the client-level `target` is used if configured; otherwise the organization's default region.
+    To upload build contexts to a custom bucket, set `target` or `regionId` explicitly, even for the default region.
 - `resources?` _Resources_ - Resources of the snapshot.
 - `sandboxClass?` _SandboxClass_ - Target sandbox class. Determines which runners can host sandboxes created from this snapshot.
 

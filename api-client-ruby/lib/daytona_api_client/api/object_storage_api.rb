@@ -22,6 +22,7 @@ module DaytonaApiClient
     # Get temporary storage access for pushing objects
     # @param [Hash] opts the optional parameters
     # @option opts [String] :x_daytona_organization_id Use with JWT to specify the organization ID
+    # @option opts [String] :region_id Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket.
     # @return [StorageAccessDto]
     def get_push_access(opts = {})
       data, _status_code, _headers = get_push_access_with_http_info(opts)
@@ -31,6 +32,7 @@ module DaytonaApiClient
     # Get temporary storage access for pushing objects
     # @param [Hash] opts the optional parameters
     # @option opts [String] :x_daytona_organization_id Use with JWT to specify the organization ID
+    # @option opts [String] :region_id Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket.
     # @return [Array<(StorageAccessDto, Integer, Hash)>] StorageAccessDto data, response status code and response headers
     def get_push_access_with_http_info(opts = {})
       if @api_client.config.debugging
@@ -41,6 +43,7 @@ module DaytonaApiClient
 
       # query parameters
       query_params = opts[:query_params] || {}
+      query_params[:'regionId'] = opts[:'region_id'] if !opts[:'region_id'].nil?
 
       # header parameters
       header_params = opts[:header_params] || {}

@@ -8,6 +8,7 @@ import { Upload } from '@aws-sdk/lib-storage'
 import * as crypto from 'crypto'
 import * as pathe from 'pathe'
 import { DaytonaNotFoundError } from './errors/DaytonaError'
+import { buildContextError } from './utils/BuildContextError'
 import { DockerIgnore, iterContextEntries } from './utils/DockerIgnore'
 import type { DockerIgnoreFs } from './utils/DockerIgnore'
 import { dynamicImport } from './utils/Import'
@@ -120,13 +121,18 @@ export class ObjectStorage {
     const prefix = `${organizationId}/${pathHash}/`
     const s3Key = `${prefix}context.tar`
 
-    // Check if it already exists in S3
-    if (await this.folderExistsInS3(prefix)) {
-      return pathHash
+    try {
+      if (await this.folderExistsInS3(prefix)) {
+        return pathHash
+      }
+      await this.uploadAsTar(s3Key, path, archiveBasePath, dockerignore)
+    } catch (error) {
+      if (error instanceof Error && 'path' in error && 'syscall' in error) {
+        throw error
+      }
+      // Sanitize inside the decorated upload boundary, not after it records the raw storage error.
+      throw buildContextError(error, 'Failed to upload build context to object storage')
     }
-
-    // Upload to S3
-    await this.uploadAsTar(s3Key, path, archiveBasePath, dockerignore)
 
     return pathHash
   }

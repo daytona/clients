@@ -6038,6 +6038,16 @@ paths:
         schema:
           type: string
         style: simple
+      - description: "Region the build context will be used in. When that region has\
+          \ its own build-context bucket, the returned credentials target it; otherwise\
+          \ they target the Daytona-hosted bucket."
+        explode: true
+        in: query
+        name: regionId
+        required: false
+        schema:
+          type: string
+        style: form
       responses:
         "200":
           content:

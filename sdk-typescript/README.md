@@ -46,6 +46,46 @@ const daytona = new Daytona({
 });
 ```
 
+### Customer-owned build-context storage
+
+Local `Image` contexts use region-aware API upload access by default for both
+`daytona.snapshot.create` and `daytona.create`. Set `target` (or `DAYTONA_TARGET`)
+to your custom Daytona region ID. Snapshot `regionId` overrides that target. The
+SDK uses the same captured region for upload access and creation.
+
+Without an SDK target, creation still uses the organization's server-side default,
+but upload access is unqualified. Explicitly configure the custom target for BYOC;
+the SDK does not discover the organization's default region. The
+[build-context storage guide](../BUILD_CONTEXT_STORAGE.md) covers the required
+server deployment, IAM/runner setup, release order, and failure behavior.
+
+For advanced integrations only, `getBuildContextUploadAccess` replaces API-issued
+access for local contexts. No callback is needed on the managed path:
+
+```typescript
+const target = 'YOUR_CUSTOM_REGION_ID'
+const daytona = new Daytona({
+  apiKey: 'YOUR_DAYTONA_API_KEY',
+  target,
+  getBuildContextUploadAccess: async (regionId) => {
+    if (regionId !== target) throw new Error('Unexpected build region')
+    return {
+      storageUrl: 'https://s3.us-east-1.amazonaws.com',
+      bucket: 'your-build-context-bucket',
+      region: 'us-east-1',
+      organizationId: 'YOUR_ORGANIZATION_ID',
+      accessKey: process.env.AWS_ACCESS_KEY_ID!,
+      secret: process.env.AWS_SECRET_ACCESS_KEY!,
+      sessionToken: process.env.AWS_SESSION_TOKEN || '',
+    }
+  },
+})
+```
+
+The override requires a nonblank target and bucket, and must return access to the
+organization prefix read by that region's runners. Override failures never fall
+back to API-issued access.
+
 ## Create a sandbox
 
 Create a sandbox to run your code securely in an isolated environment.

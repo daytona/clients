@@ -33,6 +33,7 @@ import { Sandbox } from './Sandbox'
 import type { ListSandboxesQuery } from './Sandbox'
 import { SecretService } from './Secret'
 import { SnapshotService } from './Snapshot'
+import type { BuildContextUploadAccessProvider } from './Snapshot'
 import { VolumeService } from './Volume'
 import { WarmPoolService } from './WarmPool'
 import { getPackageInfo, dynamicRequire } from './utils/Import'
@@ -120,6 +121,8 @@ export interface DaytonaConfig {
   serverUrl?: string
   /** Default region for Sandboxes and Snapshots; a per-call `target` / `regionId` overrides it */
   target?: string
+  /** Advanced override for region-aware API upload access. No API fallback on override failure. */
+  getBuildContextUploadAccess?: BuildContextUploadAccessProvider
   /** Enable OpenTelemetry tracing for SDK operations. */
   otelEnabled?: boolean
   /**
@@ -357,6 +360,7 @@ export class Daytona implements AsyncDisposable {
     return this.analyticsApiUrlPromise
   }
   private readonly target?: string
+  private readonly getBuildContextUploadAccess?: BuildContextUploadAccessProvider
   private readonly apiKey?: string
   private readonly jwtToken?: string
   private readonly organizationId?: string
@@ -379,6 +383,7 @@ export class Daytona implements AsyncDisposable {
    */
   constructor(config?: DaytonaConfig) {
     let apiUrl: string | undefined
+    this.getBuildContextUploadAccess = config?.getBuildContextUploadAccess
     const givenCredentials: ResolvedCredentials = {
       apiKey: config?.apiKey,
       jwtToken: config?.jwtToken,
@@ -515,6 +520,7 @@ export class Daytona implements AsyncDisposable {
       new SnapshotsApi(configuration, '', axiosInstance),
       this.objectStorageApi,
       this.target,
+      this.getBuildContextUploadAccess,
     )
     this.clientConfig = configuration
 
@@ -754,6 +760,7 @@ export class Daytona implements AsyncDisposable {
     let createdSandboxId: string | undefined
 
     try {
+      const regionId = params.target || this.target
       let buildInfo: any | undefined
       let snapshot: string | undefined
       let resources: CreateSandboxResources | undefined
@@ -768,7 +775,12 @@ export class Daytona implements AsyncDisposable {
             dockerfileContent: Image.base(params.image).dockerfile,
           }
         } else if (params.image instanceof Image) {
-          const contextHashes = await SnapshotService.processImageContext(this.objectStorageApi, params.image)
+          const contextHashes = await SnapshotService.processImageContext(
+            this.objectStorageApi,
+            params.image,
+            this.getBuildContextUploadAccess,
+            regionId,
+          )
           buildInfo = {
             contextHashes,
             dockerfileContent: params.image.dockerfile,
@@ -789,7 +801,7 @@ export class Daytona implements AsyncDisposable {
           env: params.envVars || {},
           labels: labels,
           public: params.public,
-          target: params.target || this.target,
+          target: regionId,
           cpu: resources?.cpu,
           cpuPerNode: resources?.cpuPerNode,
           gpu: resources?.gpu,

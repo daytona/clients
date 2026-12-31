@@ -42,11 +42,18 @@ type ObjectStorageAPIGetPushAccessRequest struct {
 	ctx context.Context
 	ApiService ObjectStorageAPI
 	xDaytonaOrganizationID *string
+	regionId *string
 }
 
 // Use with JWT to specify the organization ID
 func (r ObjectStorageAPIGetPushAccessRequest) XDaytonaOrganizationID(xDaytonaOrganizationID string) ObjectStorageAPIGetPushAccessRequest {
 	r.xDaytonaOrganizationID = &xDaytonaOrganizationID
+	return r
+}
+
+// Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket.
+func (r ObjectStorageAPIGetPushAccessRequest) RegionId(regionId string) ObjectStorageAPIGetPushAccessRequest {
+	r.regionId = &regionId
 	return r
 }
 
@@ -88,6 +95,9 @@ func (a *ObjectStorageAPIService) GetPushAccessExecute(r ObjectStorageAPIGetPush
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	if r.regionId != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "regionId", r.regionId, "form", "")
+	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 

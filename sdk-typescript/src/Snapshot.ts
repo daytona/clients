@@ -4,14 +4,20 @@
  */
 
 import { ObjectStorageApi, SnapshotsApi, SnapshotState, SandboxClass, Configuration } from '@daytona/api-client'
-import type { SnapshotDto, CreateSnapshot, PaginatedSnapshots as PaginatedSnapshotsDto } from '@daytona/api-client'
-import { DaytonaError, DaytonaNotFoundError } from './errors/DaytonaError'
+import type {
+  SnapshotDto,
+  CreateSnapshot,
+  PaginatedSnapshots as PaginatedSnapshotsDto,
+  StorageAccessDto,
+} from '@daytona/api-client'
+import { DaytonaError, DaytonaInvalidArgumentError, DaytonaNotFoundError } from './errors/DaytonaError'
 import { Image } from './Image'
 import type { Resources } from './Daytona'
 import { processStreamingResponse } from './utils/Stream'
 import { buildLogsFollowUrl, fetchBuildLogs } from './utils/ApiSuppliedUrl'
 import { dynamicImport } from './utils/Import'
 import { WithInstrumentation } from './utils/otel.decorator'
+import { buildContextError } from './utils/BuildContextError'
 
 /**
  * Represents a Daytona Snapshot which is a pre-configured sandbox.
@@ -56,6 +62,7 @@ export interface PaginatedSnapshots extends Omit<PaginatedSnapshotsDto, 'items'>
  * @property {Resources} resources - Resources of the snapshot.
  * @property {string[]} entrypoint - Entrypoint of the snapshot.
  * @property {string} regionId - ID of the region where the snapshot will be available. When omitted, the client-level `target` is used if configured; otherwise the organization's default region.
+ * To upload build contexts to a custom bucket, set `target` or `regionId` explicitly, even for the default region.
  * @property {SandboxClass} sandboxClass - Target sandbox class. Determines which runners can host sandboxes created from this snapshot.
  */
 export type CreateSnapshotParams = {
@@ -66,6 +73,9 @@ export type CreateSnapshotParams = {
   regionId?: string
   sandboxClass?: SandboxClass
 }
+
+/** Advanced override for region-aware API push-access. Failures never retry with API-issued access. */
+export type BuildContextUploadAccessProvider = (regionId: string) => Promise<StorageAccessDto>
 
 export interface ListSnapshotsQuery {
   /**
@@ -102,6 +112,7 @@ export class SnapshotService {
     private snapshotsApi: SnapshotsApi,
     private objectStorageApi: ObjectStorageApi,
     private defaultRegionId?: string,
+    private getBuildContextUploadAccess?: BuildContextUploadAccessProvider,
   ) {}
 
   /**
@@ -198,6 +209,7 @@ export class SnapshotService {
     params: CreateSnapshotParams,
     options: { onLogs?: (chunk: string) => void; timeout?: number } = {},
   ): Promise<Snapshot> {
+    const regionId = params.regionId || this.defaultRegionId
     const createSnapshotReq: CreateSnapshot = {
       name: params.name,
     }
@@ -206,7 +218,12 @@ export class SnapshotService {
       createSnapshotReq.imageName = params.image
       createSnapshotReq.entrypoint = params.entrypoint
     } else {
-      const contextHashes = await SnapshotService.processImageContext(this.objectStorageApi, params.image)
+      const contextHashes = await SnapshotService.processImageContext(
+        this.objectStorageApi,
+        params.image,
+        this.getBuildContextUploadAccess,
+        regionId,
+      )
       createSnapshotReq.buildInfo = {
         contextHashes,
         dockerfileContent: params.entrypoint
@@ -227,7 +244,7 @@ export class SnapshotService {
       createSnapshotReq.disk = params.resources.disk
     }
 
-    createSnapshotReq.regionId = params.regionId || this.defaultRegionId
+    createSnapshotReq.regionId = regionId
     createSnapshotReq.sandboxClass = params.sandboxClass
 
     let createdSnapshot = (
@@ -357,21 +374,51 @@ export class SnapshotService {
    * @returns {Promise<string[]>} The list of context hashes stored in object storage.
    */
   @WithInstrumentation()
-  static async processImageContext(objectStorageApi: ObjectStorageApi, image: Image): Promise<string[]> {
+  static async processImageContext(
+    objectStorageApi: ObjectStorageApi,
+    image: Image,
+    getBuildContextUploadAccess?: BuildContextUploadAccessProvider,
+    regionId?: string,
+  ): Promise<string[]> {
     if (!image.contextList || !image.contextList.length) {
       return []
     }
 
+    if (regionId !== undefined && !regionId.trim()) {
+      throw new DaytonaInvalidArgumentError('Build-context target region must not be blank')
+    }
+    if (getBuildContextUploadAccess && !regionId) {
+      throw new DaytonaInvalidArgumentError(
+        'An explicit target region is required for custom build-context upload access',
+      )
+    }
     const ObjectStorageModule = await dynamicImport('ObjectStorage', '"processImageContext" is not supported: ')
-    const pushAccessCreds = (await objectStorageApi.getPushAccess()).data
-    const objectStorage = new ObjectStorageModule.ObjectStorage({
-      endpointUrl: pushAccessCreds.storageUrl,
-      accessKeyId: pushAccessCreds.accessKey,
-      secretAccessKey: pushAccessCreds.secret,
-      sessionToken: pushAccessCreds.sessionToken,
-      bucketName: pushAccessCreds.bucket,
-      region: pushAccessCreds.region,
-    })
+    let pushAccessCreds: StorageAccessDto
+    try {
+      pushAccessCreds =
+        getBuildContextUploadAccess && regionId
+          ? await getBuildContextUploadAccess(regionId)
+          : (await objectStorageApi.getPushAccess(undefined, regionId)).data
+    } catch (error) {
+      // Access errors can embed credentials; discard them before instrumentation records the exception.
+      throw buildContextError(error, 'Failed to obtain build-context upload access')
+    }
+    if (!pushAccessCreds.bucket?.trim()) {
+      throw new DaytonaInvalidArgumentError('Build-context upload access must specify a bucket')
+    }
+    let objectStorage: InstanceType<typeof ObjectStorageModule.ObjectStorage>
+    try {
+      objectStorage = new ObjectStorageModule.ObjectStorage({
+        endpointUrl: pushAccessCreds.storageUrl,
+        accessKeyId: pushAccessCreds.accessKey,
+        secretAccessKey: pushAccessCreds.secret,
+        sessionToken: pushAccessCreds.sessionToken,
+        bucketName: pushAccessCreds.bucket,
+        region: pushAccessCreds.region,
+      })
+    } catch (error) {
+      throw buildContextError(error, 'Failed to initialize build-context storage')
+    }
 
     const contextHashes = []
     for (const context of image.contextList) {

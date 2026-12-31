@@ -55,12 +55,16 @@ class ObjectStorageApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+        *,
+        region_id: Annotated[Optional[StrictStr], Field(description="Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket.")] = None,
     ) -> StorageAccessDto:
         """Get temporary storage access for pushing objects
 
 
         :param x_daytona_organization_id: Use with JWT to specify the organization ID
         :type x_daytona_organization_id: str
+        :param region_id: Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket.
+        :type region_id: str
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
                                  timeout. It can also be a pair (tuple) of
@@ -85,6 +89,7 @@ class ObjectStorageApi:
 
         _param = self._get_push_access_serialize(
             x_daytona_organization_id=x_daytona_organization_id,
+            region_id=region_id,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -121,12 +126,16 @@ class ObjectStorageApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+        *,
+        region_id: Annotated[Optional[StrictStr], Field(description="Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket.")] = None,
     ) -> ApiResponse[StorageAccessDto]:
         """Get temporary storage access for pushing objects
 
 
         :param x_daytona_organization_id: Use with JWT to specify the organization ID
         :type x_daytona_organization_id: str
+        :param region_id: Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket.
+        :type region_id: str
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
                                  timeout. It can also be a pair (tuple) of
@@ -151,6 +160,7 @@ class ObjectStorageApi:
 
         _param = self._get_push_access_serialize(
             x_daytona_organization_id=x_daytona_organization_id,
+            region_id=region_id,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -187,12 +197,16 @@ class ObjectStorageApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+        *,
+        region_id: Annotated[Optional[StrictStr], Field(description="Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket.")] = None,
     ) -> RESTResponseType:
         """Get temporary storage access for pushing objects
 
 
         :param x_daytona_organization_id: Use with JWT to specify the organization ID
         :type x_daytona_organization_id: str
+        :param region_id: Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket.
+        :type region_id: str
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
                                  timeout. It can also be a pair (tuple) of
@@ -217,6 +231,7 @@ class ObjectStorageApi:
 
         _param = self._get_push_access_serialize(
             x_daytona_organization_id=x_daytona_organization_id,
+            region_id=region_id,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -236,6 +251,7 @@ class ObjectStorageApi:
     def _get_push_access_serialize(
         self,
         x_daytona_organization_id,
+        region_id,
         _request_auth,
         _content_type,
         _headers,
@@ -258,6 +274,10 @@ class ObjectStorageApi:
 
         # process the path parameters
         # process the query parameters
+        if region_id is not None:
+
+            _query_params.append(('regionId', region_id))
+
         # process the header parameters
         if x_daytona_organization_id is not None:
             _header_params['X-Daytona-Organization-ID'] = x_daytona_organization_id
@@ -276,7 +296,7 @@ class ObjectStorageApi:
 
         # authentication setting
         _auth_settings: List[str] = [
-            'bearer', 
+            'bearer',
             'oauth2'
         ]
 
@@ -294,5 +314,4 @@ class ObjectStorageApi:
             _host=_host,
             _request_auth=_request_auth
         )
-
 

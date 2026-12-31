@@ -40,6 +40,19 @@ config = DaytonaConfig(
 )
 ```
 
+### Customer-owned build-context storage
+
+Both `Daytona` and `AsyncDaytona` forward the configured `target` (or
+`DAYTONA_TARGET`) to object-storage push access when uploading local `Image`
+contexts, for snapshot creation and sandbox creation from an image. Snapshot
+`CreateSnapshotParams.region_id` overrides the client target. Upload access and
+creation use the same captured region.
+
+Set an explicit custom target even if it is the organization's default: without an SDK
+target, creation keeps its server-side default but push access is unqualified.
+See the [build-context storage guide](../BUILD_CONTEXT_STORAGE.md) for the required
+server deployment, IAM/runner setup, release order, and failure behavior.
+
 ## Create a sandbox
 
 Create a sandbox to run your code securely in an isolated environment.

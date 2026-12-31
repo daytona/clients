@@ -36,6 +36,22 @@ import java.util.List;
 import java.util.Map;
 
 public class ObjectStorageApi {
+    public StorageAccessDto getPushAccess(@javax.annotation.Nullable String xDaytonaOrganizationID) throws ApiException {
+        return getPushAccess(xDaytonaOrganizationID, null);
+    }
+
+    public ApiResponse<StorageAccessDto> getPushAccessWithHttpInfo(@javax.annotation.Nullable String xDaytonaOrganizationID) throws ApiException {
+        return getPushAccessWithHttpInfo(xDaytonaOrganizationID, null);
+    }
+
+    public okhttp3.Call getPushAccessCall(@javax.annotation.Nullable String xDaytonaOrganizationID, final ApiCallback<?> callback) throws ApiException {
+        return getPushAccessCall(xDaytonaOrganizationID, null, callback);
+    }
+
+    public okhttp3.Call getPushAccessAsync(@javax.annotation.Nullable String xDaytonaOrganizationID, final ApiCallback<StorageAccessDto> callback) throws ApiException {
+        return getPushAccessAsync(xDaytonaOrganizationID, null, callback);
+    }
+
     private ApiClient localVarApiClient;
     private int localHostIndex;
     private String localCustomBaseUrl;
@@ -75,6 +91,7 @@ public class ObjectStorageApi {
     /**
      * Build call for getPushAccess
      * @param xDaytonaOrganizationID Use with JWT to specify the organization ID (optional)
+     * @param regionId Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket. (optional)
      * @param _callback Callback for upload/download progress
      * @return Call to execute
      * @throws ApiException If fail to serialize the request body object
@@ -85,7 +102,7 @@ public class ObjectStorageApi {
         <tr><td> 200 </td><td> Temporary storage access has been generated </td><td>  -  </td></tr>
      </table>
      */
-    public okhttp3.Call getPushAccessCall(@javax.annotation.Nullable String xDaytonaOrganizationID, final ApiCallback _callback) throws ApiException {
+    public okhttp3.Call getPushAccessCall(@javax.annotation.Nullable String xDaytonaOrganizationID, @javax.annotation.Nullable String regionId, final ApiCallback _callback) throws ApiException {
         String basePath = null;
         // Operation Servers
         String[] localBasePaths = new String[] {  };
@@ -109,6 +126,10 @@ public class ObjectStorageApi {
         Map<String, String> localVarHeaderParams = new HashMap<String, String>();
         Map<String, String> localVarCookieParams = new HashMap<String, String>();
         Map<String, Object> localVarFormParams = new HashMap<String, Object>();
+
+        if (regionId != null) {
+            localVarQueryParams.addAll(localVarApiClient.parameterToPair("regionId", regionId));
+        }
 
         final String[] localVarAccepts = {
             "application/json"
@@ -135,8 +156,8 @@ public class ObjectStorageApi {
     }
 
     @SuppressWarnings("rawtypes")
-    private okhttp3.Call getPushAccessValidateBeforeCall(@javax.annotation.Nullable String xDaytonaOrganizationID, final ApiCallback _callback) throws ApiException {
-        return getPushAccessCall(xDaytonaOrganizationID, _callback);
+    private okhttp3.Call getPushAccessValidateBeforeCall(@javax.annotation.Nullable String xDaytonaOrganizationID, @javax.annotation.Nullable String regionId, final ApiCallback _callback) throws ApiException {
+        return getPushAccessCall(xDaytonaOrganizationID, regionId, _callback);
 
     }
 
@@ -144,6 +165,7 @@ public class ObjectStorageApi {
      * Get temporary storage access for pushing objects
      * 
      * @param xDaytonaOrganizationID Use with JWT to specify the organization ID (optional)
+     * @param regionId Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket. (optional)
      * @return StorageAccessDto
      * @throws ApiException If fail to call the API, e.g. server error or cannot deserialize the response body
      * @http.response.details
@@ -153,8 +175,8 @@ public class ObjectStorageApi {
         <tr><td> 200 </td><td> Temporary storage access has been generated </td><td>  -  </td></tr>
      </table>
      */
-    public StorageAccessDto getPushAccess(@javax.annotation.Nullable String xDaytonaOrganizationID) throws ApiException {
-        ApiResponse<StorageAccessDto> localVarResp = getPushAccessWithHttpInfo(xDaytonaOrganizationID);
+    public StorageAccessDto getPushAccess(@javax.annotation.Nullable String xDaytonaOrganizationID, @javax.annotation.Nullable String regionId) throws ApiException {
+        ApiResponse<StorageAccessDto> localVarResp = getPushAccessWithHttpInfo(xDaytonaOrganizationID, regionId);
         return localVarResp.getData();
     }
 
@@ -162,6 +184,7 @@ public class ObjectStorageApi {
      * Get temporary storage access for pushing objects
      * 
      * @param xDaytonaOrganizationID Use with JWT to specify the organization ID (optional)
+     * @param regionId Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket. (optional)
      * @return ApiResponse&lt;StorageAccessDto&gt;
      * @throws ApiException If fail to call the API, e.g. server error or cannot deserialize the response body
      * @http.response.details
@@ -171,8 +194,8 @@ public class ObjectStorageApi {
         <tr><td> 200 </td><td> Temporary storage access has been generated </td><td>  -  </td></tr>
      </table>
      */
-    public ApiResponse<StorageAccessDto> getPushAccessWithHttpInfo(@javax.annotation.Nullable String xDaytonaOrganizationID) throws ApiException {
-        okhttp3.Call localVarCall = getPushAccessValidateBeforeCall(xDaytonaOrganizationID, null);
+    public ApiResponse<StorageAccessDto> getPushAccessWithHttpInfo(@javax.annotation.Nullable String xDaytonaOrganizationID, @javax.annotation.Nullable String regionId) throws ApiException {
+        okhttp3.Call localVarCall = getPushAccessValidateBeforeCall(xDaytonaOrganizationID, regionId, null);
         Type localVarReturnType = new TypeToken<StorageAccessDto>(){}.getType();
         return localVarApiClient.execute(localVarCall, localVarReturnType);
     }
@@ -181,6 +204,7 @@ public class ObjectStorageApi {
      * Get temporary storage access for pushing objects (asynchronously)
      * 
      * @param xDaytonaOrganizationID Use with JWT to specify the organization ID (optional)
+     * @param regionId Region the build context will be used in. When that region has its own build-context bucket, the returned credentials target it; otherwise they target the Daytona-hosted bucket. (optional)
      * @param _callback The callback to be executed when the API call finishes
      * @return The request call
      * @throws ApiException If fail to process the API call, e.g. serializing the request body object
@@ -191,9 +215,9 @@ public class ObjectStorageApi {
         <tr><td> 200 </td><td> Temporary storage access has been generated </td><td>  -  </td></tr>
      </table>
      */
-    public okhttp3.Call getPushAccessAsync(@javax.annotation.Nullable String xDaytonaOrganizationID, final ApiCallback<StorageAccessDto> _callback) throws ApiException {
+    public okhttp3.Call getPushAccessAsync(@javax.annotation.Nullable String xDaytonaOrganizationID, @javax.annotation.Nullable String regionId, final ApiCallback<StorageAccessDto> _callback) throws ApiException {
 
-        okhttp3.Call localVarCall = getPushAccessValidateBeforeCall(xDaytonaOrganizationID, _callback);
+        okhttp3.Call localVarCall = getPushAccessValidateBeforeCall(xDaytonaOrganizationID, regionId, _callback);
         Type localVarReturnType = new TypeToken<StorageAccessDto>(){}.getType();
         localVarApiClient.executeAsync(localVarCall, localVarReturnType, _callback);
         return localVarCall;

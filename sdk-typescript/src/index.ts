@@ -98,7 +98,13 @@ export type {
 } from './Sandbox'
 export { SandboxNode } from './SandboxNode'
 export type { Secret, CreateSecretParams, UpdateSecretParams, ListSecretsQuery, ListSecretsResponse } from './Secret'
-export type { CreateSnapshotParams, ListSnapshotsQuery, PaginatedSnapshots, Snapshot } from './Snapshot'
+export type {
+  BuildContextUploadAccessProvider,
+  CreateSnapshotParams,
+  ListSnapshotsQuery,
+  PaginatedSnapshots,
+  Snapshot,
+} from './Snapshot'
 export type { WarmPool } from './WarmPool'
 export { ComputerUse, Mouse, Keyboard, Screenshot, Display, Accessibility } from './ComputerUse'
 export type {
