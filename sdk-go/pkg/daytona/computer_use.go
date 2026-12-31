@@ -1104,6 +1104,20 @@ func NewRecordingService(toolboxClient *toolbox.APIClient) *RecordingService {
 
 // Start starts a new screen recording session.
 //
+// Start returns once the screen is being captured. When the screen cannot be
+// captured, for example with no X display or no active Windows console
+// session, it returns an error that matches ErrConflict (HTTP 409) of the
+// SDK's errors package, github.com/daytona/clients/sdk-go/pkg/errors, with
+// Code "RECORDING_CAPTURE_FAILED"; the message carries the underlying error.
+// A recording whose capture fails after it started is reported with status
+// "failed" by Stop, Get and List.
+//
+//	// sdkerrors "github.com/daytona/clients/sdk-go/pkg/errors"
+//	var de *sdkerrors.DaytonaError
+//	if errors.As(err, &de) && de.Code == "RECORDING_CAPTURE_FAILED" {
+//	    // the screen cannot be captured in this sandbox
+//	}
+//
 // Parameters:
 //   - label: Optional custom label for the recording
 //
@@ -1136,6 +1150,14 @@ func (r *RecordingService) Start(ctx context.Context, label *string) (*toolbox.R
 
 // Stop stops an active screen recording session.
 //
+// A successful return does not mean the file is usable: check the status
+// first. Only a "completed" recording has a usable file at its file path.
+// "failed" means the recording did not complete cleanly (ffmpeg ended on its
+// own, exited with an error or had to be killed), and its file may be partial
+// or unplayable. Treat any other value as not usable. Older sandbox daemons
+// return a not-found error instead when the recording's capture had already
+// ended on its own.
+//
 // Parameters:
 //   - id: The ID of the recording to stop
 //
@@ -1144,6 +1166,9 @@ func (r *RecordingService) Start(ctx context.Context, label *string) (*toolbox.R
 //	result, err := cu.Recording().Stop(ctx, recordingID)
 //	if err != nil {
 //	    return err
+//	}
+//	if result.GetStatus() != "completed" {
+//	    return fmt.Errorf("recording %s ended with status %s", result.GetId(), result.GetStatus())
 //	}
 //	fmt.Printf("Recording stopped: %v seconds\n", result.GetDurationSeconds())
 //	fmt.Printf("Saved to: %s\n", result.GetFilePath())
@@ -1163,6 +1188,11 @@ func (r *RecordingService) Stop(ctx context.Context, id string) (*toolbox.Record
 }
 
 // List lists all recordings (active and completed).
+//
+// A recording that did not complete cleanly stays in the list with status
+// "failed". A recording with status "recording" is still live. Check a
+// recording's status as described on [RecordingService.Stop] before using
+// its file.
 //
 // Example:
 //
@@ -1188,6 +1218,11 @@ func (r *RecordingService) List(ctx context.Context) (*toolbox.ListRecordingsRes
 }
 
 // Get gets details of a specific recording by ID.
+//
+// While the status is "recording" the recording is live, so do not use its
+// file yet. A recording whose capture failed is still returned, with status
+// "failed". Check a recording's status as described on [RecordingService.Stop]
+// before using its file.
 //
 // Parameters:
 //   - id: The ID of the recording to retrieve

@@ -3960,6 +3960,7 @@ public class ComputerUseApi {
         <tr><td> Status Code </td><td> Description </td><td> Response Headers </td></tr>
         <tr><td> 201 </td><td> Created </td><td>  -  </td></tr>
         <tr><td> 400 </td><td> Bad Request </td><td>  -  </td></tr>
+        <tr><td> 409 </td><td> Conflict </td><td>  -  </td></tr>
         <tr><td> 500 </td><td> Internal Server Error </td><td>  -  </td></tr>
      </table>
      */
@@ -4016,7 +4017,7 @@ public class ComputerUseApi {
 
     /**
      * Start a new recording
-     * Start a new screen recording session
+     * Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
      * @param request Recording options (optional)
      * @return Recording
      * @throws ApiException If fail to call the API, e.g. server error or cannot deserialize the response body
@@ -4026,6 +4027,7 @@ public class ComputerUseApi {
         <tr><td> Status Code </td><td> Description </td><td> Response Headers </td></tr>
         <tr><td> 201 </td><td> Created </td><td>  -  </td></tr>
         <tr><td> 400 </td><td> Bad Request </td><td>  -  </td></tr>
+        <tr><td> 409 </td><td> Conflict </td><td>  -  </td></tr>
         <tr><td> 500 </td><td> Internal Server Error </td><td>  -  </td></tr>
      </table>
      */
@@ -4036,7 +4038,7 @@ public class ComputerUseApi {
 
     /**
      * Start a new recording
-     * Start a new screen recording session
+     * Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
      * @param request Recording options (optional)
      * @return ApiResponse&lt;Recording&gt;
      * @throws ApiException If fail to call the API, e.g. server error or cannot deserialize the response body
@@ -4046,6 +4048,7 @@ public class ComputerUseApi {
         <tr><td> Status Code </td><td> Description </td><td> Response Headers </td></tr>
         <tr><td> 201 </td><td> Created </td><td>  -  </td></tr>
         <tr><td> 400 </td><td> Bad Request </td><td>  -  </td></tr>
+        <tr><td> 409 </td><td> Conflict </td><td>  -  </td></tr>
         <tr><td> 500 </td><td> Internal Server Error </td><td>  -  </td></tr>
      </table>
      */
@@ -4057,7 +4060,7 @@ public class ComputerUseApi {
 
     /**
      * Start a new recording (asynchronously)
-     * Start a new screen recording session
+     * Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
      * @param request Recording options (optional)
      * @param _callback The callback to be executed when the API call finishes
      * @return The request call
@@ -4068,6 +4071,7 @@ public class ComputerUseApi {
         <tr><td> Status Code </td><td> Description </td><td> Response Headers </td></tr>
         <tr><td> 201 </td><td> Created </td><td>  -  </td></tr>
         <tr><td> 400 </td><td> Bad Request </td><td>  -  </td></tr>
+        <tr><td> 409 </td><td> Conflict </td><td>  -  </td></tr>
         <tr><td> 500 </td><td> Internal Server Error </td><td>  -  </td></tr>
      </table>
      */
@@ -4269,7 +4273,7 @@ public class ComputerUseApi {
 
     /**
      * Stop a recording
-     * Stop an active screen recording session
+     * Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording&#39;s file may be partial or unplayable, so callers must check status.
      * @param request Recording ID to stop (required)
      * @return Recording
      * @throws ApiException If fail to call the API, e.g. server error or cannot deserialize the response body
@@ -4290,7 +4294,7 @@ public class ComputerUseApi {
 
     /**
      * Stop a recording
-     * Stop an active screen recording session
+     * Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording&#39;s file may be partial or unplayable, so callers must check status.
      * @param request Recording ID to stop (required)
      * @return ApiResponse&lt;Recording&gt;
      * @throws ApiException If fail to call the API, e.g. server error or cannot deserialize the response body
@@ -4312,7 +4316,7 @@ public class ComputerUseApi {
 
     /**
      * Stop a recording (asynchronously)
-     * Stop an active screen recording session
+     * Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording&#39;s file may be partial or unplayable, so callers must check status.
      * @param request Recording ID to stop (required)
      * @param _callback The callback to be executed when the API call finishes
      * @return The request call

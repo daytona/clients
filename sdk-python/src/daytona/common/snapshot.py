@@ -84,9 +84,10 @@ class CreateSnapshotParams(BaseModel):
             it will be used to create a new image in Daytona.
         resources (Resources | None): Resources of the snapshot.
         entrypoint (list[str] | None): Entrypoint of the snapshot.
-        region_id (str | None): ID of the region where the snapshot will be available.
-            Defaults to the client target, then the organization default. Explicitly configure
-            the target or this field for custom-default-region context uploads.
+        region_id (str | None): ID of the region where the snapshot will be available. If omitted, the
+            client-level target is used when configured; otherwise the organization's default region is used.
+            To upload build contexts to a custom bucket, set the target or this field explicitly,
+            even for the default region.
         sandbox_class (SandboxClass | None): Target sandbox class. Determines which runners
             can host sandboxes created from this snapshot.
     """

@@ -111,7 +111,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'id' when calling ComputerUseApi.delete_recording"
       end
       # resource path
-      local_var_path = '/computeruse/recordings/{id}'.sub('{' + 'id' + '}', CGI.escape(id.to_s))
+      local_var_path = '/computeruse/recordings/{id}'.sub('{' + 'id' + '}', CGI.escape(id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -174,7 +174,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'id' when calling ComputerUseApi.download_recording"
       end
       # resource path
-      local_var_path = '/computeruse/recordings/{id}/download'.sub('{' + 'id' + '}', CGI.escape(id.to_s))
+      local_var_path = '/computeruse/recordings/{id}/download'.sub('{' + 'id' + '}', CGI.escape(id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -735,7 +735,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'process_name' when calling ComputerUseApi.get_process_errors"
       end
       # resource path
-      local_var_path = '/computeruse/process/{processName}/errors'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s))
+      local_var_path = '/computeruse/process/{processName}/errors'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -798,7 +798,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'process_name' when calling ComputerUseApi.get_process_logs"
       end
       # resource path
-      local_var_path = '/computeruse/process/{processName}/logs'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s))
+      local_var_path = '/computeruse/process/{processName}/logs'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -861,7 +861,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'process_name' when calling ComputerUseApi.get_process_status"
       end
       # resource path
-      local_var_path = '/computeruse/process/{processName}/status'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s))
+      local_var_path = '/computeruse/process/{processName}/status'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -924,7 +924,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'id' when calling ComputerUseApi.get_recording"
       end
       # resource path
-      local_var_path = '/computeruse/recordings/{id}'.sub('{' + 'id' + '}', CGI.escape(id.to_s))
+      local_var_path = '/computeruse/recordings/{id}'.sub('{' + 'id' + '}', CGI.escape(id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -1645,7 +1645,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'process_name' when calling ComputerUseApi.restart_process"
       end
       # resource path
-      local_var_path = '/computeruse/process/{processName}/restart'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s))
+      local_var_path = '/computeruse/process/{processName}/restart'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -1878,7 +1878,7 @@ module DaytonaToolboxApiClient
     end
 
     # Start a new recording
-    # Start a new screen recording session
+    # Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
     # @param [Hash] opts the optional parameters
     # @option opts [StartRecordingRequest] :request Recording options
     # @return [Recording]
@@ -1888,7 +1888,7 @@ module DaytonaToolboxApiClient
     end
 
     # Start a new recording
-    # Start a new screen recording session
+    # Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
     # @param [Hash] opts the optional parameters
     # @option opts [StartRecordingRequest] :request Recording options
     # @return [Array<(Recording, Integer, Hash)>] Recording data, response status code and response headers
@@ -1999,7 +1999,7 @@ module DaytonaToolboxApiClient
     end
 
     # Stop a recording
-    # Stop an active screen recording session
+    # Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording's file may be partial or unplayable, so callers must check status.
     # @param request [StopRecordingRequest] Recording ID to stop
     # @param [Hash] opts the optional parameters
     # @return [Recording]
@@ -2009,7 +2009,7 @@ module DaytonaToolboxApiClient
     end
 
     # Stop a recording
-    # Stop an active screen recording session
+    # Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording&#39;s file may be partial or unplayable, so callers must check status.
     # @param request [StopRecordingRequest] Recording ID to stop
     # @param [Hash] opts the optional parameters
     # @return [Array<(Recording, Integer, Hash)>] Recording data, response status code and response headers

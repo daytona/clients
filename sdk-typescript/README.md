@@ -9,14 +9,16 @@ The SDK provides an interface for sandbox management, file system operations, Gi
 Install the package using **npm**:
 
 ```bash
-npm install @daytona/sdk
+npm install @daytona/sdk@0
 ```
 
 or using **yarn**:
 
 ```bash
-yarn add @daytona/sdk
+yarn add @daytona/sdk@0
 ```
+
+The `@0` keeps you on the 0.x line: `@daytona/sdk` 2.x is a new major version with breaking changes.
 
 ## Get API key
 
@@ -28,7 +30,7 @@ Configure the SDK using [environment variables](https://www.daytona.io/docs/en/c
 
 - `DAYTONA_API_KEY`: Your Daytona [API key](https://www.daytona.io/docs/en/api-keys/)
 - `DAYTONA_API_URL`: The Daytona [API URL](https://www.daytona.io/docs/en/tools/api/)
-- `DAYTONA_TARGET`: Your target [region](https://www.daytona.io/docs/en/regions/) environment (e.g. `us`, `eu`)
+- `DAYTONA_TARGET`: Default [region](https://www.daytona.io/docs/en/regions/) for sandboxes and snapshots (e.g. `us`, `eu`); a per-call `target` / `regionId` overrides it
 
 ```typescript
 import { Daytona } from '@daytona/sdk'
@@ -97,11 +99,26 @@ const sandbox = await daytona.create({
 });
 const response = await sandbox.process.codeRun('console.log("Hello World!")');
 console.log(response.result);
+
+// delete() returns once the deletion request is accepted; pass wait = true to return once the sandbox is destroyed
+await sandbox.delete(60, true);
 ```
 
 ## Examples and guides
 
 Daytona provides [examples](https://www.daytona.io/docs/en/getting-started/#examples) and [guides](https://www.daytona.io/docs/en/guides/) for common sandbox operations, best practices, and a wide range of topics, from basic usage to advanced topics, showcasing various types of integrations between Daytona and other tools.
+
+### Create a sandbox or snapshot in a specific region
+
+Pass `target` in the sandbox create params, or `regionId` in the snapshot create params, to choose the [region](https://www.daytona.io/docs/en/regions/) for that call. The region is resolved per call: the per-call value, then the client-level `target` (or `DAYTONA_TARGET`), then the organization's default region.
+
+```typescript
+import { Daytona } from '@daytona/sdk'
+
+const daytona = new Daytona()
+const sandbox = await daytona.create({ target: 'eu' })
+const snapshot = await daytona.snapshot.create({ name: 'my-snapshot', image: 'python:3.12', regionId: 'eu' })
+```
 
 ### Create a sandbox with custom resources
 
@@ -256,4 +273,53 @@ volumes.forEach(vol => console.log(vol.name))
 for await (const sandbox of daytona.list({ labels: { env: 'dev' } })) {
   console.log(sandbox.id)
 }
+
+// collect every sandbox into an array
+const sandboxes = await Array.fromAsync(daytona.list()) // Node.js 22+
 ```
+
+`daytona.list()` returns `Promise<PaginatedSandboxes>` up to SDK 0.179.0 and an async iterator from 0.180.0. Code that does `(await daytona.list()).items` needs to iterate or collect instead.
+
+## OpenTelemetry and bundled apps
+
+`new Daytona({ otelEnabled: true })` (or `DAYTONA_OTEL_ENABLED=true`) loads the OpenTelemetry SDK and its instrumentation (`@opentelemetry/sdk-node`, `@opentelemetry/instrumentation-http`, the exporter and their dependencies) when the client is created, not when the SDK is imported. Bundlers do not see these packages, so they stay out of your bundle and must be present at runtime. They are installed with `@daytona/sdk`, and the SDK looks for them where it is installed itself, then where the app's entry script (the file passed to `node`) resolves its dependencies. A file in the process working directory is never used for this unless that directory is one of these locations, or the app names it with `otelPackagesDir` (below). `@opentelemetry/api`, which the SDK uses for its own tracing calls, is imported as usual and bundled like any other dependency.
+
+Loading them this way needs Node.js 20.16+ or 22.3+ (or Bun or Deno) when the app imports the SDK as an ES module; with `require('@daytona/sdk')` older Node.js versions work too. Apps that do not enable OpenTelemetry need none of this.
+
+If your server build copies only the files it traces, add the packages to it. With Next.js (`output: 'standalone'` and other traced deployments), add them in `next.config.js`. This is needed even with `serverExternalPackages: ['@daytona/sdk']`, because output tracing cannot follow the runtime load either:
+
+```js
+module.exports = {
+  output: 'standalone',
+  outputFileTracingIncludes: {
+    '/**': [
+      './node_modules/{@grpc,@js-sdsl,@opentelemetry,@protobufjs}/**/*',
+      './node_modules/{acorn,acorn-import-attributes,cjs-module-lexer,es-module-lexer,forwarded-parse}/**/*',
+      './node_modules/{import-in-the-middle,module-details-from-path,require-in-the-middle,lodash.camelcase}/**/*',
+      './node_modules/{debug,ms,long,protobufjs,yaml,yargs,yargs-parser,y18n,cliui,escalade}/**/*',
+      './node_modules/{get-caller-file,require-directory,string-width,strip-ansi,wrap-ansi}/**/*',
+      './node_modules/{ansi-regex,ansi-styles,color-convert,color-name,emoji-regex,is-fullwidth-code-point}/**/*',
+    ],
+  },
+}
+```
+
+The paths assume npm or Yarn with a hoisted `node_modules` next to `next.config.js`. With pnpm the packages live under `node_modules/.pnpm`, and in a monorepo they may be hoisted to the workspace root: adjust the paths to where they are installed (relative to the project, or to `outputFileTracingRoot` when you set it).
+
+Leaving `@daytona/sdk` unbundled (for example webpack `externals`) helps only when the deployment installs the SDK's dependencies, such as a server shipped with a full `node_modules`.
+
+Next.js standalone output needs no other setting: `server.js` is the entry script and the include above puts the packages in the `node_modules` next to it. The same holds for any bundle started directly with `node` (`node /path/to/bundle.js`) when the bundle's own directory, or one of its parents, has the packages in its `node_modules`. Which directory the process is started in does not matter.
+
+A bundle that does not keep the location of `@daytona/sdk` and is started by a launcher in another directory has to name the directory. This is the case when an app that imports the SDK as an ES module is bundled to CommonJS (for example `esbuild --format=cjs`, which leaves `import.meta.url` empty) or by webpack (which fixes the SDK's location at build time), and the bundle then runs under a function runtime such as AWS Lambda or Azure Functions, or under a process manager, whose own entry script lives elsewhere. Install the packages next to the bundle and set `otelPackagesDir` in code to that directory:
+
+```ts
+const daytona = new Daytona({
+  otelEnabled: true,
+  // The directory whose node_modules holds the OpenTelemetry packages (here: next to the bundle).
+  otelPackagesDir: __dirname, // `import.meta.dirname` in an ES module bundle
+})
+```
+
+`otelPackagesDir` must be an absolute path. It is read only from the configuration object, not from the environment or a `.env` file. The SDK resolves each package as if a file in that directory required it: from the directory's `node_modules`, then from the `node_modules` of each parent directory, so packages hoisted to a parent (for example a workspace root) are found too. The lookup order is the SDK's own location, then `otelPackagesDir`, then the app's entry script.
+
+Without the packages, creating the client with `otelEnabled` throws a `DaytonaError` that names the missing package and shows this snippet. The other Node-only modules the SDK loads lazily (local files for `Image`, context uploads) are bundled and traced as usual.

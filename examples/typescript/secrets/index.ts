@@ -4,13 +4,14 @@ async function main() {
   const daytona = new Daytona()
 
   // Create an organization secret. The plaintext value is stored encrypted and is
-  // never returned by the API again. Use `hosts` to restrict where the value may be sent.
+  // never returned by the API again. Use `hosts` to restrict HTTPS header substitution.
+  // Omitted or empty `hosts` permit any HTTPS destination.
   const secretName = `example-api-key-${Date.now()}`
   const secret = await daytona.secret.create({
     name: secretName,
     value: 'sk-ant-example-secret-value',
     description: 'Example secret created by the Daytona SDK',
-    hosts: ['api.anthropic.com', '*.anthropic.com'],
+    hosts: ['api.anthropic.com'],
   })
   console.log(`Created secret '${secret.name}' (id: ${secret.id})`)
   // The injected env var holds this opaque placeholder, never the plaintext value.
@@ -34,12 +35,17 @@ async function main() {
   })
 
   // Inside the sandbox the env var holds the opaque placeholder, never the plaintext.
-  // The real value is substituted transparently only on outbound requests to the
-  // secret's allowed hosts (here api.anthropic.com / *.anthropic.com).
+  // Keep Daytona client credentials on the trusted host, not in the sandbox.
+  // The egress proxy substitutes placeholders only in HTTPS request headers, including
+  // HTTP Basic credentials containing the placeholder, to allowed hosts (here api.anthropic.com).
+  // Bodies and WebSocket frames keep literal placeholders. Plain HTTP header or URL
+  // placeholders are refused: HTTP 502 through the explicit proxy, or a dropped
+  // connection through the transparent proxy. On proxy-terminated connections,
+  // URL/query placeholders and disallowed-secret header placeholders return HTTP 502.
   const result = await sandbox.process.executeCommand('echo $ANTHROPIC_API_KEY')
   console.log(`ANTHROPIC_API_KEY inside sandbox: ${result.result.trim()}`)
 
-  // Rotate the secret value and narrow its allowed hosts. Omitted fields are unchanged.
+  // Rotate the secret value, keeping the same allowed host. Omitted fields are unchanged.
   const updated = await daytona.secret.update(secret.id, {
     value: 'sk-ant-rotated-value',
     hosts: ['api.anthropic.com'],

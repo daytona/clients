@@ -666,7 +666,7 @@ public class ComputerUse {
     }
 
     /**
-     * Starts a recording with default options.
+     * Starts a recording with default options. See {@link #startRecording(String)}.
      *
      * @return newly started recording metadata
      */
@@ -677,8 +677,16 @@ public class ComputerUse {
     /**
      * Starts a recording with an optional label.
      *
+     * <p>Returns once the screen is being captured. A recording whose capture fails after it
+     * started is reported with status {@code failed} by {@link #stopRecording(String)},
+     * {@link #getRecording(String)} and {@link #listRecordings()}.
+     *
      * @param label optional recording label
      * @return newly started recording metadata
+     * @throws io.daytona.sdk.exception.DaytonaConflictException with {@code getCode()}
+     *         {@code RECORDING_CAPTURE_FAILED} (HTTP 409) when the screen cannot be captured, for
+     *         example with no X display or no active Windows console session; the message carries
+     *         the underlying error
      */
     public Recording startRecording(String label) {
         StartRecordingRequest request = new StartRecordingRequest().label(label);
@@ -687,6 +695,22 @@ public class ComputerUse {
 
     /**
      * Stops an active recording.
+     *
+     * <p>A successful return does not mean the file is usable: check the status first. Only a
+     * {@code completed} recording has a usable file at its file path. {@code failed} means the
+     * recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to
+     * be killed), and its file may be partial or unplayable. Treat any other value as not usable.
+     * Older sandbox daemons throw a not-found exception instead when the recording's capture had
+     * already ended on its own.
+     *
+     * <pre>{@code
+     * Recording result = sandbox.computerUse.stopRecording(recording.getId());
+     * if ("completed".equals(result.getStatus())) {
+     *     System.out.println("Saved to: " + result.getFilePath());
+     * } else {
+     *     System.out.println("Recording " + result.getId() + " ended with status " + result.getStatus());
+     * }
+     * }</pre>
      *
      * @param id recording identifier
      * @return finalized recording metadata
@@ -699,6 +723,10 @@ public class ComputerUse {
     /**
      * Lists all recordings for the current sandbox session.
      *
+     * <p>A recording that did not complete cleanly stays in the list with status {@code failed}.
+     * A recording with status {@code recording} is still live. Check a recording's status as
+     * described on {@link #stopRecording(String)} before using its file.
+     *
      * @return recordings list response
      */
     public ListRecordingsResponse listRecordings() {
@@ -707,6 +735,10 @@ public class ComputerUse {
 
     /**
      * Returns metadata for a specific recording.
+     *
+     * <p>While the status is {@code recording} the recording is live, so do not use its file yet.
+     * A recording whose capture failed is still returned, with status {@code failed}. Check a
+     * recording's status as described on {@link #stopRecording(String)} before using its file.
      *
      * @param id recording identifier
      * @return recording details

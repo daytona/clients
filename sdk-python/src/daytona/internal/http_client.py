@@ -9,6 +9,9 @@ import aiohttp
 import httpx
 from httpx._utils import get_environment_proxies
 
+from .._utils.api_supplied_url import REDIRECT_NOT_FOLLOWED_MESSAGE
+from ..common.errors import DaytonaError
+
 DEFAULT_POOL_SIZE = 250
 
 # WS upgrades share this keep-alive pool with REST and can occasionally fail the
@@ -124,3 +127,22 @@ def aiohttp_request_timeout(timeout: float | None) -> aiohttp.ClientTimeout:
         sock_connect=CONNECT_TIMEOUT_S,
         sock_read=sock_read,
     )
+
+
+async def _refuse_redirect(
+    _session: aiohttp.ClientSession, _context: object, params: aiohttp.TraceRequestRedirectParams
+) -> None:
+    params.response.close()
+    raise DaytonaError(REDIRECT_NOT_FOLLOWED_MESSAGE)
+
+
+def refuse_redirects_trace_config() -> aiohttp.TraceConfig:
+    """A trace config that fails a request answered with a redirect, before the redirect is followed.
+
+    Every SDK request carries the caller's credential. Requests can turn redirects
+    off one by one (``allow_redirects=False``), but ``ws_connect`` cannot, so the
+    SDK's sessions carry this instead.
+    """
+    trace_config = aiohttp.TraceConfig()
+    trace_config.on_request_redirect.append(_refuse_redirect)
+    return trace_config

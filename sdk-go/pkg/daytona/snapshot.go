@@ -320,6 +320,14 @@ func (s *SnapshotService) doCreate(ctx context.Context, params *types.CreateSnap
 		createReq.SandboxClass = params.SandboxClass
 	}
 
+	regionID := s.client.region
+	if params.RegionID != nil && *params.RegionID != "" {
+		regionID = *params.RegionID
+	}
+	if regionID != "" {
+		createReq.SetRegionId(regionID)
+	}
+
 	result, httpResp, err := req.CreateSnapshot(createReq).Execute()
 	if err != nil {
 		return nil, nil, s.client.handleAPIError(err, httpResp)
@@ -369,7 +377,9 @@ func (s *SnapshotService) processImageContext(ctx context.Context, image *Docker
 	// Upload each context
 	contextHashes := make([]string, 0, len(contexts))
 	for _, context := range contexts {
-		hash, err := objStorage.Upload(ctx, context.SourcePath, creds.OrganizationID, context.ArchivePath)
+		hash, err := objStorage.uploadContext(
+			ctx, context.SourcePath, creds.OrganizationID, context.ArchivePath, context.DockerignorePath,
+		)
 		if err != nil {
 			return nil, err
 		}

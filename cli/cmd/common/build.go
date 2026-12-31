@@ -14,6 +14,7 @@ import (
 
 	apiclient "github.com/daytona/clients/api-client-go"
 	apiclient_cli "github.com/daytona/clients/cli/apiclient"
+	"github.com/daytona/clients/cli/pkg/dockerignore"
 	"github.com/daytona/clients/cli/pkg/minio"
 )
 
@@ -54,7 +55,7 @@ func ListExistingObjects(ctx context.Context, minioClient *minio.Client, orgID s
 }
 
 // getContextHashes processes context paths and returns their hashes
-func getContextHashes(ctx context.Context, apiClient *apiclient.APIClient, contextPaths []string) ([]string, error) {
+func getContextHashes(ctx context.Context, apiClient *apiclient.APIClient, contextPaths []string, rules *dockerignore.Rules) ([]string, error) {
 	contextHashes := []string{}
 	if len(contextPaths) == 0 {
 		return contextHashes, nil
@@ -78,36 +79,7 @@ func getContextHashes(ctx context.Context, apiClient *apiclient.APIClient, conte
 		return nil, fmt.Errorf("failed to list existing objects: %w", err)
 	}
 
-	// Process each context path
-	for _, contextPath := range contextPaths {
-		absPath, err := filepath.Abs(contextPath)
-		if err != nil {
-			return nil, fmt.Errorf("invalid context path %s: %w", contextPath, err)
-		}
-
-		fileInfo, err := os.Stat(absPath)
-		if err != nil {
-			return nil, fmt.Errorf("failed to access context path %s: %w", contextPath, err)
-		}
-
-		if fileInfo.IsDir() {
-			// Process directory
-			dirHashes, err := minioClient.ProcessDirectory(ctx, absPath, accessParams.OrganizationId, existingObjects)
-			if err != nil {
-				return nil, fmt.Errorf("failed to process directory %s: %w", absPath, err)
-			}
-			contextHashes = append(contextHashes, dirHashes...)
-		} else {
-			// Process single file
-			hash, err := minioClient.ProcessFile(ctx, absPath, accessParams.OrganizationId, existingObjects)
-			if err != nil {
-				return nil, fmt.Errorf("failed to process file %s: %w", absPath, err)
-			}
-			contextHashes = append(contextHashes, hash)
-		}
-	}
-
-	return contextHashes, nil
+	return minioClient.ProcessContextPaths(ctx, contextPaths, rules, accessParams.OrganizationId, existingObjects)
 }
 
 // resolveContextSource mirrors how `docker build` interprets a COPY/ADD source:
@@ -125,14 +97,16 @@ func resolveContextSource(dockerfileDir, srcPath string) string {
 func ensureWithinBuildContext(dockerfileDir, resolvedPath, originalPath string) error {
 	contextRoot, candidate := dockerfileDir, resolvedPath
 
-	realContext, contextErr := filepath.EvalSymlinks(contextRoot)
-	realCandidate, candidateErr := filepath.EvalSymlinks(candidate)
+	realContext, contextErr := dockerignore.RealPath(contextRoot)
+	realCandidate, candidateErr := dockerignore.RealPath(candidate)
 	if contextErr == nil && candidateErr == nil {
 		contextRoot, candidate = realContext, realCandidate
 	}
 
 	rel, err := filepath.Rel(contextRoot, candidate)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+	outside := err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator))
+	// A case-insensitive file system may spell the context in another case in the two paths.
+	if outside && !dockerignore.WithinBySameFile(candidate, contextRoot) {
 		return fmt.Errorf("forbidden path outside the build context: %s", originalPath)
 	}
 	return nil
@@ -307,22 +281,42 @@ func parseQuotedArguments(input string) []string {
 	return args
 }
 
-func GetCreateBuildInfoDto(ctx context.Context, dockerfilePath string, contextPaths []string) (*apiclient.CreateBuildInfo, error) {
+// readDockerfile reads the Dockerfile at dockerfilePath and returns its directory, which is
+// the build context, and its text. A Dockerfile that resolves outside that directory, for
+// example a symlink to a file elsewhere, is rejected before it is read.
+func readDockerfile(dockerfilePath string) (dockerfileDir string, content []byte, err error) {
 	dockerfileAbsPath, err := filepath.Abs(dockerfilePath)
 	if err != nil {
-		return nil, fmt.Errorf("invalid dockerfile path: %w", err)
+		return "", nil, fmt.Errorf("invalid dockerfile path: %w", err)
 	}
 
 	if _, err := os.Stat(dockerfileAbsPath); os.IsNotExist(err) {
-		return nil, fmt.Errorf("dockerfile does not exist: %s", dockerfileAbsPath)
+		return "", nil, fmt.Errorf("dockerfile does not exist: %s", dockerfileAbsPath)
 	}
 
-	dockerfileContent, err := os.ReadFile(dockerfileAbsPath)
+	dockerfileDir = filepath.Dir(dockerfileAbsPath)
+	if err := ensureWithinBuildContext(dockerfileDir, dockerfileAbsPath, dockerfilePath); err != nil {
+		return "", nil, err
+	}
+
+	content, err = os.ReadFile(dockerfileAbsPath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read dockerfile: %w", err)
+		return "", nil, fmt.Errorf("failed to read dockerfile: %w", err)
 	}
 
-	dockerfileDir := filepath.Dir(dockerfileAbsPath)
+	return dockerfileDir, content, nil
+}
+
+func GetCreateBuildInfoDto(ctx context.Context, dockerfilePath string, contextPaths []string) (*apiclient.CreateBuildInfo, error) {
+	dockerfileDir, dockerfileContent, err := readDockerfile(dockerfilePath)
+	if err != nil {
+		return nil, err
+	}
+
+	rules, err := dockerignore.Load(dockerfilePath)
+	if err != nil {
+		return nil, err
+	}
 
 	// If no context paths are provided, automatically parse the Dockerfile to find them
 	if len(contextPaths) == 0 {
@@ -355,7 +349,7 @@ func GetCreateBuildInfoDto(ctx context.Context, dockerfilePath string, contextPa
 		return nil, err
 	}
 
-	contextHashes, err := getContextHashes(ctx, apiClient, contextPaths)
+	contextHashes, err := getContextHashes(ctx, apiClient, contextPaths, rules)
 	if err != nil {
 		return nil, err
 	}

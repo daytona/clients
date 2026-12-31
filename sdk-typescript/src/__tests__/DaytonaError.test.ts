@@ -276,6 +276,28 @@ describe('Axios error mapping', () => {
     expect(daytonaError.headers).toBe(headers)
   })
 
+  it('maps a recording capture failure to DaytonaConflictError with its code', () => {
+    const error = new AxiosError('Request failed with status code 409', 'ERR_BAD_REQUEST', undefined, {} as never, {
+      config: { headers: new AxiosHeaders() } as never,
+      data: {
+        statusCode: 409,
+        message: 'screen capture failed to start: ffmpeg exited with code 251',
+        code: 'RECORDING_CAPTURE_FAILED',
+        source: 'DAYTONA_DAEMON',
+      },
+      headers: new AxiosHeaders(),
+      status: 409,
+      statusText: 'Conflict',
+    })
+
+    const daytonaError = createAxiosDaytonaError(error)
+
+    expect(daytonaError).toBeInstanceOf(DaytonaConflictError)
+    expect(daytonaError.statusCode).toBe(409)
+    expect(daytonaError.code).toBe('RECORDING_CAPTURE_FAILED')
+    expect(daytonaError.message).toBe('screen capture failed to start: ffmpeg exited with code 251')
+  })
+
   it('falls back to status-code class when no domain code is present', () => {
     const error = new AxiosError('Not found', 'ERR_BAD_REQUEST', undefined, {} as never, {
       config: { headers: new AxiosHeaders() } as never,

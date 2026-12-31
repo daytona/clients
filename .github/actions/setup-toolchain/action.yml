@@ -51,28 +51,28 @@ runs:
           exit 1
         fi
 
-    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       if: inputs.install-go == 'true'
       with:
         go-version-file: go.work
         cache: ${{ inputs.go-cache }}
         cache-dependency-path: "**/go.sum"
 
-    - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       if: inputs.install-java == 'true'
       with:
         java-version: 21
         distribution: 'temurin'
 
-    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       if: inputs.install-python == 'true'
       with:
         python-version: '3.12'
 
-    - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+    - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
       if: inputs.install-ruby == 'true'
       with:
-        ruby-version: '3.4.5'
+        ruby-version: '3.4'
         bundler-cache: false
 
     - name: Bundle install
@@ -81,7 +81,7 @@ runs:
       run: |
         bundle install
 
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       if: inputs.install-node == 'true'
       with:
         node-version: 22

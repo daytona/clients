@@ -10,6 +10,7 @@ import time
 from urllib.parse import urlencode
 
 from ..common.errors import DaytonaError
+from .api_supplied_url import ensure_toolbox_url_allowed
 
 SIGNATURE_V1_PREFIX = "v1_"
 DEFAULT_TTL_SECONDS = 3600
@@ -38,6 +39,7 @@ def build_signed_file_url(
     file_path: str,
     signing_key: str | None,
     ttl_seconds: int | None,
+    api_url: str | None = None,
 ) -> str:
     if not signing_key:
         raise DaytonaError(
@@ -48,6 +50,7 @@ def build_signed_file_url(
             "Sandbox toolbox proxy URL is not available. "
             + "Call refresh_data() or fetch the sandbox by ID to load it."
         )
+    ensure_toolbox_url_allowed(toolbox_proxy_url, api_url)
     expires = resolve_expires(ttl_seconds)
     signature = compute_file_url_signature(signing_key, method, file_path, expires)
     query = urlencode({"path": file_path, "expires": str(expires), "signature": signature})

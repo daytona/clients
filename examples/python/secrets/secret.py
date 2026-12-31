@@ -7,14 +7,15 @@ def main():
     daytona = Daytona()
 
     # Create an organization secret. The plaintext value is stored encrypted and is
-    # never returned by the API again. Use `hosts` to restrict where the value may be sent.
+    # never returned by the API again. Use `hosts` to restrict HTTPS header substitution.
+    # Omitted or empty `hosts` permit any HTTPS destination.
     secret_name = f"example-api-key-{int(time.time())}"
     secret = daytona.secret.create(
         CreateSecretParams(
             name=secret_name,
             value="sk-ant-example-secret-value",
             description="Example secret created by the Daytona SDK",
-            hosts=["api.anthropic.com", "*.anthropic.com"],
+            hosts=["api.anthropic.com"],
         )
     )
     print(f"Created secret '{secret.name}' (id: {secret.id})")
@@ -42,12 +43,17 @@ def main():
     )
 
     # Inside the sandbox the env var holds the opaque placeholder, never the plaintext.
-    # The real value is substituted transparently only on outbound requests to the
-    # secret's allowed hosts (here api.anthropic.com / *.anthropic.com).
+    # Keep Daytona client credentials on the trusted host, not in the sandbox.
+    # The egress proxy substitutes placeholders only in HTTPS request headers, including
+    # HTTP Basic credentials containing the placeholder, to allowed hosts (here api.anthropic.com).
+    # Bodies and WebSocket frames keep literal placeholders. Plain HTTP header or URL
+    # placeholders are refused: HTTP 502 through the explicit proxy, or a dropped
+    # connection through the transparent proxy. On proxy-terminated connections,
+    # URL/query placeholders and disallowed-secret header placeholders return HTTP 502.
     response = sandbox.process.exec("echo $ANTHROPIC_API_KEY")
     print(f"ANTHROPIC_API_KEY inside sandbox: {response.result.strip()}")
 
-    # Rotate the secret value and narrow its allowed hosts. Omitted fields are unchanged.
+    # Rotate the secret value, keeping the same allowed host. Omitted fields are unchanged.
     updated = daytona.secret.update(
         secret.id,
         UpdateSecretParams(value="sk-ant-rotated-value", hosts=["api.anthropic.com"]),

@@ -9,7 +9,9 @@ module Daytona
   module Sdk # rubocop:disable Metrics/ModuleLength
     # ApiError classes raised by the generated OpenAPI clients. Kept here so
     # the error module can resolve them without depending on `sdk.rb`.
-    API_ERROR_CLASSES = [DaytonaApiClient::ApiError, DaytonaToolboxApiClient::ApiError].freeze
+    API_ERROR_CLASSES = [
+      DaytonaApiClient::ApiError, DaytonaToolboxApiClient::ApiError, DaytonaAnalyticsApiClient::ApiError
+    ].freeze
 
     # Wire-format `source` values set by the translation layer when a
     # Daytona service stamps them on the wire envelope. `nil` source means
@@ -31,6 +33,9 @@ module Daytona
     #     puts e.status_code, e.code, e.source
     #   end
     class Error < StandardError
+      # Accepted membership operation to inspect when a wait fails.
+      attr_accessor :operation_id
+
       def initialize(message = nil, status_code: nil, code: nil, source: nil, headers: nil)
         super(message)
         @status_code = status_code
@@ -64,7 +69,8 @@ module Daytona
     # HTTP 400 — request was rejected as malformed or invalid.
     class BadRequestError < Error; end
 
-    # HTTP 401 — authentication failed or credentials missing.
+    # HTTP 401 — a Daytona service did not accept the request's credentials.
+    # Usually the API key or token is missing, invalid or expired.
     class AuthenticationError < Error; end
 
     # HTTP 403 — caller is authenticated but not allowed.
@@ -74,7 +80,11 @@ module Daytona
     class NotFoundError < Error; end
 
     # HTTP 408 / 504 / client-side timeouts.
-    class TimeoutError < Error; end
+    class TimeoutError < Error
+      # @return [String, nil] Set only on the TimeoutError from Daytona#create after the Sandbox was created:
+      #   it may still be starting, so delete it. Nil on every other timeout.
+      attr_accessor :sandbox_id
+    end
 
     # HTTP 409 — request conflicts with current resource state.
     class ConflictError < Error; end
@@ -112,7 +122,8 @@ module Daytona
     # ---------------------------------------------------------------------
 
     # Raised when a Sandbox was destroyed by the API because it waited longer
-    # than its queue timeout for a runner.
+    # than its queue timeout for a runner. Leaves sandbox_id unset, as there
+    # is no Sandbox left to clean up.
     class QueueTimeoutError < TimeoutError; end
 
     # Raised when a Sandbox was destroyed by spot preemption.

@@ -7,16 +7,21 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"math"
+	"math/rand/v2"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	analyticsclient "github.com/daytona/clients/analytics-api-client-go"
 	apiclient "github.com/daytona/clients/api-client-go"
 	"github.com/daytona/clients/sdk-go/pkg/common"
 	"github.com/daytona/clients/sdk-go/pkg/errors"
+	"github.com/daytona/clients/sdk-go/pkg/options"
 	"github.com/daytona/clients/sdk-go/pkg/types"
 	"github.com/daytona/clients/toolbox-api-client-go"
 )
@@ -59,10 +64,15 @@ type Sandbox struct {
 	signingKey          string
 	signingKeyFetchedAt time.Time
 
-	mu                  sync.RWMutex
-	stateWaiters        []chan apiclient.SandboxState
+	mu           sync.RWMutex
+	nodeProbes   map[string]*nodeRdmaProbe
+	stateWaiters []*stateWaiter
+	// rejectionWaiters wake the running waits when the server rejects this
+	// sandbox's subscription.
+	rejectionWaiters    []chan struct{}
 	subscriptionManager *common.EventSubscriptionManager
-	subID               string
+	// stateEvents counts state events received; handlers run on the dispatcher's goroutines.
+	stateEvents atomic.Uint64
 
 	ID             string                         // Unique sandbox identifier
 	Name           string                         // Human-readable sandbox name
@@ -164,12 +174,39 @@ type Sandbox struct {
 }
 
 const (
-	waitForStatePollingInitialInterval  = 100 * time.Millisecond
-	waitForStateStreamingSafetyInterval = 1 * time.Second
-	waitForStatePollingBackoffDelay     = 5 * time.Second
-	waitForStatePollingBackoffFactor    = 1.1
-	waitForStatePollingBackoffMax       = 1 * time.Second
+	waitForStatePollingInitialInterval = 100 * time.Millisecond
+	waitForStatePollingBackoffDelay    = 5 * time.Second
+	waitForStatePollingBackoffFactor   = 1.1
+	waitForStatePollingBackoffMax      = 1 * time.Second
+
+	// State events drive event-backed waits; polling is only a safety net.
+	waitForStateEventBackedPollInterval = 5 * time.Second
+	// A subscribed wait without events (connection down, or the subscription
+	// rejected by the server, including past its per-socket limit) starts at
+	// 1 s and backs off, so many such waits do not spend the request budget.
+	waitForStateFallbackPollInterval    = 1 * time.Second
+	waitForStateFallbackPollGrowth      = 1.5
+	waitForStateFallbackPollMaxInterval = 10 * time.Second
+	// A longer Retry-After is capped: the wait's own timeout still decides.
+	waitForStateMaxRetryAfter = 60 * time.Second
+	// Spreads safety-net polls of concurrent waits apart.
+	waitForStatePollJitter = 0.2
 )
+
+// waitForStatePollRandom is the jitter source, uniform in [0, 1). Stubbed in tests.
+var waitForStatePollRandom = rand.Float64
+
+// subscribeStateEvents takes a state-event subscription. Tests stub it to
+// deliver an event from inside the subscribe.
+var subscribeStateEvents = func(manager *common.EventSubscriptionManager, sandboxID string, handler common.SandboxEventHandler) string {
+	return manager.Subscribe(sandboxID, handler, []string{"sandbox.state.updated"})
+}
+
+// waitForStateNextPoll schedules a wait's polls after the first. Tests stub it
+// to tell the immediate read apart from scheduled polls without timing.
+var waitForStateNextPoll = func(schedule *waitPollSchedule, mode waitPollMode) time.Duration {
+	return schedule.next(mode)
+}
 
 // sandboxDTO is the common subset of fields exposed by both [apiclient.Sandbox]
 // (returned by single-sandbox endpoints) and [apiclient.SandboxListItem]
@@ -390,7 +427,6 @@ func NewSandbox(client *Client, toolboxClient *toolbox.APIClient, dto sandboxDTO
 	}
 	s.populateFromDTO(dto)
 	s.State = dto.GetState()
-	s.ensureSubscribed()
 	return s
 }
 
@@ -405,7 +441,11 @@ func NewSandbox(client *Client, toolboxClient *toolbox.APIClient, dto sandboxDTO
 // *[apiclient.SandboxListItem] they remain at their zero values.
 func (s *Sandbox) populateFromDTO(dto sandboxDTO) {
 	// Fields shared by both apiclient.Sandbox and apiclient.SandboxListItem.
-	s.ID = dto.GetId()
+	// ID is read without the lock (API paths, concurrent waits), so it is only
+	// written when it actually changes.
+	if id := dto.GetId(); id != s.ID {
+		s.ID = id
+	}
 	s.Name = dto.GetName()
 	s.OrganizationId = dto.GetOrganizationId()
 	if v, ok := dto.GetSnapshotOk(); ok {
@@ -504,52 +544,133 @@ func (s *Sandbox) populateFromDTO(dto sandboxDTO) {
 	}
 }
 
-func (s *Sandbox) ensureSubscribed() {
-	if s.subscriptionManager == nil {
+// waitSubscription is the event subscription held by a single waitForState
+// call. Sandboxes only subscribe to state events while a wait is running.
+type waitSubscription struct {
+	sandbox *Sandbox
+	subID   string
+
+	// Set by subscribeForOperation: whether events could reach the wait when the
+	// subscription was taken, and the state-event count at that point.
+	liveBeforeRequest        bool
+	stateEventsBeforeRequest uint64
+	// A reconnect since loses the events emitted while the socket was down.
+	connectionEpochBeforeRequest uint64
+	// retaken is set when ensure had to subscribe again because the
+	// subscription expired: events in the gap went nowhere.
+	retaken bool
+}
+
+func (s *Sandbox) subscribeForWait() *waitSubscription {
+	w := &waitSubscription{sandbox: s}
+	w.ensure()
+	return w
+}
+
+// subscribeForOperation takes the subscription of the wait that follows an
+// operation: before its request, or right after it for a new sandbox (fork).
+// Every later state change arrives as an event, so the wait can skip its first
+// read. Hand it to waitForStateWith; close it if the wait never starts.
+func (s *Sandbox) subscribeForOperation() *waitSubscription {
+	// Snapshot before subscribing: an event delivered once the subscription
+	// exists may apply its state after the operation's response, so it must
+	// change the count. Likewise a reconnect from then on must change the epoch.
+	stateEvents := s.stateEvents.Load()
+	connectionEpoch := s.subscriptionManager.ConnectionEpoch()
+	w := s.subscribeForWait()
+	w.stateEventsBeforeRequest = stateEvents
+	w.connectionEpochBeforeRequest = connectionEpoch
+	w.liveBeforeRequest = w.subID != "" && s.subscriptionManager.IsEventBacked(s.ID)
+	return w
+}
+
+// hasFreshState reports whether an operation's response carries the sandbox's
+// state after the operation. Older servers return no body, or one without a
+// state; neither may stand in for a read.
+func hasFreshState(resp *apiclient.Sandbox) bool {
+	return resp != nil && resp.GetState() != ""
+}
+
+// applyOperationResponse applies an operation's response that carries a state,
+// and otherwise makes sub's wait read first, as for an empty body.
+func (s *Sandbox) applyOperationResponse(resp *apiclient.Sandbox, sub *waitSubscription) {
+	if !hasFreshState(resp) {
+		sub.requireFirstRead()
 		return
 	}
+	s.updateFromAPIResponse(resp)
+}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// requireFirstRead is for operations that returned no sandbox: the cached state
+// is not the one after the request.
+func (w *waitSubscription) requireFirstRead() {
+	w.liveBeforeRequest = false
+}
 
-	if s.subID != "" {
-		if s.subscriptionManager.Refresh(s.subID) {
-			return
+// canSkipFirstRead: the cached state is the operation's response and every
+// later change arrives as an event. An event that arrived meanwhile may be newer
+// than the response that overwrote it, and a reconnect or an expired (re-taken)
+// subscription meanwhile may have lost events, so each forces the read.
+func (w *waitSubscription) canSkipFirstRead() bool {
+	return w.liveBeforeRequest &&
+		w.pollMode() == waitPollEventBacked &&
+		!w.retaken &&
+		w.sandbox.subscriptionManager.ConnectionEpoch() == w.connectionEpochBeforeRequest &&
+		w.sandbox.stateEvents.Load() == w.stateEventsBeforeRequest
+}
+
+// ensure keeps the subscription alive (refreshing its TTL), re-subscribing if
+// it lapsed, and reports whether one is held.
+func (w *waitSubscription) ensure() bool {
+	manager := w.sandbox.subscriptionManager
+	if manager == nil {
+		return false
+	}
+	if w.subID != "" {
+		if manager.Refresh(w.subID) {
+			return true
 		}
-		s.subID = ""
+		w.retaken = true
 	}
-
-	s.subscribeToEventsLocked()
+	w.subID = subscribeStateEvents(manager, w.sandbox.ID, w.sandbox.handleEvent)
+	return w.subID != ""
 }
 
-func (s *Sandbox) subscribeToEventsLocked() {
-	if s.subscriptionManager == nil {
+// waitPollMode is how a wait can currently learn about state changes; it
+// selects the poll cadence.
+type waitPollMode int
+
+const (
+	waitPollUnsubscribed waitPollMode = iota
+	waitPollSubscribed
+	waitPollEventBacked
+)
+
+// pollMode runs before every scheduled poll, so it also keeps the subscription
+// from expiring during long waits.
+func (w *waitSubscription) pollMode() waitPollMode {
+	if !w.ensure() {
+		return waitPollUnsubscribed
+	}
+	if w.sandbox.subscriptionManager.IsEventBacked(w.sandbox.ID) {
+		return waitPollEventBacked
+	}
+	return waitPollSubscribed
+}
+
+func (w *waitSubscription) close() {
+	if w == nil {
 		return
 	}
-
-	if s.subID != "" {
-		return
+	if w.subID != "" && w.sandbox.subscriptionManager != nil {
+		w.sandbox.subscriptionManager.Unsubscribe(w.subID)
 	}
-
-	s.subID = s.subscriptionManager.Subscribe(
-		s.ID,
-		s.handleEvent,
-		[]string{"sandbox.state.updated", "sandbox.created"},
-	)
+	w.subID = ""
 }
 
-func (s *Sandbox) hasActiveSubscription() bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	return s.subID != ""
-}
-
-func nextWaitForStatePollInterval(current time.Duration, elapsed time.Duration, subscribed bool) time.Duration {
-	if subscribed {
-		return waitForStateStreamingSafetyInterval
-	}
-
+// nextWaitForStatePollInterval returns the next poll interval for a wait that
+// is not receiving state events: fast at first, then backing off.
+func nextWaitForStatePollInterval(current time.Duration, elapsed time.Duration) time.Duration {
 	if elapsed <= waitForStatePollingBackoffDelay {
 		return current
 	}
@@ -562,29 +683,149 @@ func nextWaitForStatePollInterval(current time.Duration, elapsed time.Duration, 
 	return next
 }
 
+// waitPollSchedule is the poll cadence of one wait.
+type waitPollSchedule struct {
+	// fast is the cadence without a subscription, used as is.
+	fast time.Duration
+	// fallback is the next fallback interval, before jitter.
+	fallback time.Duration
+}
+
+func newWaitPollSchedule() *waitPollSchedule {
+	return &waitPollSchedule{fast: waitForStatePollingInitialInterval, fallback: waitForStateFallbackPollInterval}
+}
+
+// next returns the delay before the next poll in mode. A subscribed wait
+// without events backs off from 1 s to 10 s; while event-backed it polls every
+// 5 s, and its backoff starts over.
+func (p *waitPollSchedule) next(mode waitPollMode) time.Duration {
+	switch mode {
+	case waitPollEventBacked:
+		p.fallback = waitForStateFallbackPollInterval
+		return jitterWaitForStatePollInterval(waitForStateEventBackedPollInterval)
+	case waitPollSubscribed:
+		delay := jitterWaitForStatePollInterval(p.fallback)
+		p.fallback = min(time.Duration(float64(p.fallback)*waitForStateFallbackPollGrowth), waitForStateFallbackPollMaxInterval)
+		return delay
+	case waitPollUnsubscribed:
+		return p.fast
+	}
+	return p.fast
+}
+
+// nextRateLimited returns the delay after a rate limit or gateway error:
+// no sooner than the mode's interval, the current fallback interval or the
+// server's Retry-After, and the fallback backoff advances one step, so repeated
+// failures back off even without a subscription. When Retry-After decides, it gets
+// up to 20 % more, so waits that got the same header do not retry together.
+func (p *waitPollSchedule) nextRateLimited(mode waitPollMode, retryAfter time.Duration) time.Duration {
+	fallback := p.fallback
+	delay := p.next(mode)
+	if mode != waitPollSubscribed {
+		delay = max(delay, jitterWaitForStatePollInterval(fallback))
+	}
+	p.fallback = min(time.Duration(float64(fallback)*waitForStateFallbackPollGrowth), waitForStateFallbackPollMaxInterval)
+	if retryAfter > delay {
+		delay = time.Duration(math.Round(float64(retryAfter) * (1 + waitForStatePollJitter*waitForStatePollRandom())))
+	}
+	return delay
+}
+
+// pollRetryAfter reports whether a state read should be retried and the delay its
+// Retry-After header asks for: whole seconds or an HTTP date, capped at
+// waitForStateMaxRetryAfter; 0 when absent, negative or unparseable.
+func pollRetryAfter(err error) (time.Duration, bool) {
+	var de *errors.DaytonaError
+	if !stderrors.As(err, &de) {
+		return 0, false
+	}
+	switch de.StatusCode {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return parseRetryAfter(de.Headers.Get("Retry-After")), true
+	default:
+		return 0, false
+	}
+}
+
+func parseRetryAfter(value string) time.Duration {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0
+	}
+	var delay time.Duration
+	if seconds, convErr := strconv.ParseInt(value, 10, 64); convErr == nil {
+		if seconds <= 0 {
+			return 0
+		}
+		delay = time.Duration(min(seconds, int64(waitForStateMaxRetryAfter/time.Second))) * time.Second
+	} else if stderrors.Is(convErr, strconv.ErrRange) && !strings.HasPrefix(value, "-") {
+		delay = waitForStateMaxRetryAfter
+	} else if at, parseErr := http.ParseTime(value); parseErr == nil {
+		delay = time.Until(at)
+	}
+	return min(max(delay, 0), waitForStateMaxRetryAfter)
+}
+
+func jitterWaitForStatePollInterval(interval time.Duration) time.Duration {
+	factor := 1 + waitForStatePollJitter*(2*waitForStatePollRandom()-1)
+	return time.Duration(math.Round(float64(interval) * factor))
+}
+
 func (s *Sandbox) handleEvent(event common.SandboxEvent) {
 	switch event.Type {
 	case common.SandboxEventStateUpdated:
 		if event.StateEvent != nil {
-			s.applyState(event.StateEvent.NewState)
+			s.stateEvents.Add(1)
+			s.mu.Lock()
+			// Set before the state: a wait that ends on an error state reports this reason.
+			s.ErrorReason = event.StateEvent.Sandbox.ErrorReason
+			s.applyStateLocked(event.StateEvent.NewState)
+			s.mu.Unlock()
 		}
-	case common.SandboxEventCreated:
-		if event.CreatedEvent != nil {
-			s.updateFromAPIResponse(event.CreatedEvent)
+	case common.SandboxEventSubscriptionRejected:
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		for _, waiter := range s.rejectionWaiters {
+			select {
+			case waiter <- struct{}{}:
+			default:
+			}
 		}
 	}
 }
 
-func (s *Sandbox) unsubscribe() {
-	s.mu.Lock()
-	subID := s.subID
-	s.subID = ""
-	manager := s.subscriptionManager
-	s.mu.Unlock()
+// stateUpdate is a state change as seen by a waiting call, with the error reason that came with it.
+type stateUpdate struct {
+	state       apiclient.SandboxState
+	errorReason *string
+}
 
-	if subID != "" && manager != nil {
-		manager.Unsubscribe(subID)
+// stateWaiter delivers state updates to a waiting call. After an update that ends the wait is queued, later updates
+// are not sent: a refresh still in flight may apply an older state after it and must not replace it.
+type stateWaiter struct {
+	ch    chan stateUpdate
+	ends  func(apiclient.SandboxState) bool
+	ended bool
+}
+
+// readErrorReason reads the sandbox once for the error reason of a wait that
+// ended on an error-state event without one; nil if the read fails.
+func (s *Sandbox) readErrorReason(ctx context.Context) *string {
+	if err := s.refreshDataSafe(ctx); err != nil {
+		return nil
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.ErrorReason
+}
+
+// errorStateError reports a wait that ended in an error state.
+func errorStateError(state apiclient.SandboxState, errorReason *string) error {
+	reason := ""
+	if errorReason != nil {
+		reason = *errorReason
+	}
+	return fmt.Errorf("sandbox entered error state: %s, error reason: %s", state, reason)
 }
 
 // currentState returns the current sandbox state under a read lock.
@@ -609,17 +850,22 @@ func (s *Sandbox) applyStateLocked(newState apiclient.SandboxState) {
 	}
 
 	s.State = newState
+	update := stateUpdate{state: newState, errorReason: s.ErrorReason}
 
 	for _, waiter := range s.stateWaiters {
+		if waiter.ended {
+			continue
+		}
+		waiter.ended = waiter.ends(newState)
 		select {
-		case waiter <- newState:
+		case waiter.ch <- update:
 		default:
 			select {
-			case <-waiter:
+			case <-waiter.ch:
 			default:
 			}
 			select {
-			case waiter <- newState:
+			case waiter.ch <- update:
 			default:
 			}
 		}
@@ -645,6 +891,9 @@ func (s *Sandbox) updateFromAPIResponse(resp *apiclient.Sandbox) {
 			cfg.Scheme = common.ExtractScheme(toolboxURL)
 			cfg.Servers = toolbox.ServerConfigurations{{URL: newServerURL}}
 		}
+		if s.client != nil {
+			cfg.HTTPClient = s.client.toolboxHTTPClient(newProxyURL)
+		}
 	}
 
 	s.populateFromDTO(resp)
@@ -657,20 +906,46 @@ func (s *Sandbox) waitForState(
 	errorStates []apiclient.SandboxState,
 	safeRefresh bool,
 ) error {
-	s.ensureSubscribed()
-	subscribed := s.hasActiveSubscription()
+	return s.waitForStateWith(ctx, targetStates, errorStates, safeRefresh, nil)
+}
 
-	stateCh := make(chan apiclient.SandboxState, 1)
+// waitForStateWith is waitForState for an operation that took its subscription
+// with subscribeForOperation (sub; nil takes one here). It owns sub and
+// releases it on every exit.
+func (s *Sandbox) waitForStateWith(
+	ctx context.Context,
+	targetStates []apiclient.SandboxState,
+	errorStates []apiclient.SandboxState,
+	safeRefresh bool,
+	sub *waitSubscription,
+) error {
+	defer func() { sub.close() }()
+
+	waiter := &stateWaiter{
+		ch: make(chan stateUpdate, 1),
+		ends: func(st apiclient.SandboxState) bool {
+			return containsSandboxState(targetStates, st) || containsSandboxState(errorStates, st)
+		},
+	}
+	stateCh := waiter.ch
+	rejectedCh := make(chan struct{}, 1)
 	s.mu.Lock()
-	s.stateWaiters = append(s.stateWaiters, stateCh)
+	s.stateWaiters = append(s.stateWaiters, waiter)
+	s.rejectionWaiters = append(s.rejectionWaiters, rejectedCh)
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 
-		for i, waiter := range s.stateWaiters {
-			if waiter == stateCh {
+		for i, w := range s.stateWaiters {
+			if w == waiter {
 				s.stateWaiters = append(s.stateWaiters[:i], s.stateWaiters[i+1:]...)
+				break
+			}
+		}
+		for i, waiter := range s.rejectionWaiters {
+			if waiter == rejectedCh {
+				s.rejectionWaiters = append(s.rejectionWaiters[:i], s.rejectionWaiters[i+1:]...)
 				break
 			}
 		}
@@ -690,6 +965,34 @@ func (s *Sandbox) waitForState(
 		return err
 	}
 
+	// State events are subscribed only for the duration of the wait, and before
+	// the first refresh so no transition after it is missed.
+	skipFirstRead := false
+	if sub == nil {
+		sub = s.subscribeForWait()
+	} else {
+		// An error or unexpected destroyed response is read again at once, so it
+		// fails as fast as before instead of at the first poll.
+		failing := containsSandboxState(errorStates, currentState) ||
+			(currentState == apiclient.SANDBOXSTATE_DESTROYED && !containsSandboxState(targetStates, currentState))
+		skipFirstRead = !failing && sub.canSkipFirstRead()
+	}
+
+	evaluate := func() (done bool, err error) {
+		s.mu.RLock()
+		st, reason := s.State, s.ErrorReason
+		s.mu.RUnlock()
+		if containsSandboxState(targetStates, st) {
+			return true, nil
+		}
+		if err := s.destroyedLifecycleError(targetStates); err != nil {
+			return true, err
+		}
+		if containsSandboxState(errorStates, st) {
+			return true, errorStateError(st, reason)
+		}
+		return false, nil
+	}
 	refresh := func(rctx context.Context) (done bool, err error) {
 		if safeRefresh {
 			if rerr := s.refreshDataSafe(rctx); rerr != nil {
@@ -700,31 +1003,45 @@ func (s *Sandbox) waitForState(
 				return false, rerr
 			}
 		}
-		s.mu.RLock()
-		st := s.State
-		s.mu.RUnlock()
-		if containsSandboxState(targetStates, st) {
-			return true, nil
-		}
-		if err := s.destroyedLifecycleError(targetStates); err != nil {
-			return true, err
-		}
-		if containsSandboxState(errorStates, st) {
-			return true, fmt.Errorf("sandbox entered error state: %s", st)
-		}
-		return false, nil
+		return evaluate()
 	}
 
-	// First poll runs immediately (main refreshed at t=0 before any wait).
-	if done, err := refresh(ctx); done || err != nil {
+	// Rate limits and gateway errors confirm no state. Back off before polling again.
+	schedule := newWaitPollSchedule()
+	var retryAfter time.Duration
+	retry := false
+	poll := func() (done bool, err error) {
+		done, err = refresh(ctx)
+		// A rejection that arrived during this read needs no read of its own:
+		// this one covers it, and the next interval, chosen now, is the fallback.
+		select {
+		case <-rejectedCh:
+		default:
+		}
+		retryAfter, retry = pollRetryAfter(err)
+		if retry {
+			return false, nil
+		}
+		return done, err
+	}
+	nextPoll := func() time.Duration {
+		if retry {
+			return schedule.nextRateLimited(sub.pollMode(), retryAfter)
+		}
+		return waitForStateNextPoll(schedule, sub.pollMode())
+	}
+
+	// First poll runs immediately (main refreshed at t=0 before any wait),
+	// unless the operation's response stands in for it.
+	if skipFirstRead {
+		if done, err := evaluate(); done || err != nil {
+			return err
+		}
+	} else if done, err := poll(); done || err != nil {
 		return err
 	}
 
-	pollInterval := waitForStatePollingInitialInterval
-	if subscribed {
-		pollInterval = waitForStateStreamingSafetyInterval
-	}
-	pollTimer := time.NewTimer(pollInterval)
+	pollTimer := time.NewTimer(nextPoll())
 	defer pollTimer.Stop()
 	startTime := time.Now()
 
@@ -741,25 +1058,39 @@ func (s *Sandbox) waitForState(
 				return err
 			}
 			return ctx.Err()
-		case newState := <-stateCh:
+		case update := <-stateCh:
+			newState := update.state
 			if newState == apiclient.SANDBOXSTATE_DESTROYED {
 				if err := s.destroyedLifecycleError(targetStates); err != nil {
 					return err
 				}
 			}
 			if containsSandboxState(errorStates, newState) {
-				return fmt.Errorf("sandbox entered error state: %s", newState)
+				reason := update.errorReason
+				if reason == nil {
+					// The event carried no reason: read it once before failing.
+					reason = s.readErrorReason(ctx)
+				}
+				return errorStateError(newState, reason)
 			}
 			if containsSandboxState(targetStates, newState) {
 				return nil
 			}
+		case <-rejectedCh:
+			// No events will come and no read is in flight: read now, then poll at
+			// the fallback cadence.
+			pollTimer.Stop()
+			if done, err := poll(); done || err != nil {
+				return err
+			}
+			pollTimer.Reset(nextPoll())
 		case <-pollTimer.C:
-			if done, err := refresh(ctx); done || err != nil {
+			if done, err := poll(); done || err != nil {
 				return err
 			}
 
-			pollInterval = nextWaitForStatePollInterval(pollInterval, time.Since(startTime), subscribed)
-			pollTimer.Reset(pollInterval)
+			schedule.fast = nextWaitForStatePollInterval(schedule.fast, time.Since(startTime))
+			pollTimer.Reset(nextPoll())
 		}
 	}
 }
@@ -800,6 +1131,20 @@ func (s *Sandbox) refreshDataSafe(ctx context.Context) error {
 	return refreshErr
 }
 
+// waitFailureCause picks the error a "<operation> failed" wrapper should expose
+// through Unwrap: only the transport cause of a refresh that got no HTTP
+// response (a *DaytonaError with StatusCode 0). API errors and local wait
+// errors (such as "sandbox entered error state") expose nothing, so errors.Is
+// on the wrapper never newly matches the inner error's sentinels (ErrNotFound,
+// ErrInternalServer, ...).
+func waitFailureCause(err error) error {
+	var de *errors.DaytonaError
+	if !stderrors.As(err, &de) || de.StatusCode != 0 {
+		return nil
+	}
+	return de.Err
+}
+
 func minutesLabel(minutes int) string {
 	if minutes == 1 {
 		return "minute"
@@ -831,7 +1176,6 @@ func containsSandboxState(states []apiclient.SandboxState, state apiclient.Sandb
 //	}
 //	fmt.Printf("Current state: %s\n", sandbox.State)
 func (s *Sandbox) RefreshData(ctx context.Context) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "RefreshData", func(ctx context.Context) error {
 		return s.doRefreshData(ctx)
 	})
@@ -881,7 +1225,6 @@ func (s *Sandbox) ensureSigningKey(ctx context.Context) (string, error) {
 //	}
 //	fmt.Printf("Home directory: %s\n", homeDir) // e.g., "/home/daytona"
 func (s *Sandbox) GetUserHomeDir(ctx context.Context) (string, error) {
-	s.ensureSubscribed()
 	return withInstrumentation(ctx, s.otel, "Sandbox", "GetUserHomeDir", func(ctx context.Context) (string, error) {
 		resp, httpResp, err := s.ToolboxClient.InfoAPI.GetUserHomeDir(ctx).Execute()
 		if err != nil {
@@ -895,7 +1238,8 @@ func (s *Sandbox) GetUserHomeDir(ctx context.Context) (string, error) {
 // GetMetricsLatest returns the most recent resource usage sample directly from the sandbox daemon.
 //
 // Unlike GetMetrics, which returns aggregated historical samples, this returns the single
-// current reading without going through the telemetry backend.
+// current reading without going through the telemetry backend, so it is the reliable call
+// for the current CPU, memory and disk usage of a running sandbox.
 //
 // Example:
 //
@@ -919,6 +1263,19 @@ func (s *Sandbox) GetMetricsLatest(ctx context.Context) (SandboxMetrics, error) 
 //
 // A nil start defaults to the sandbox creation time; a nil end defaults to the
 // current time. Samples are returned ordered ascending by timestamp.
+//
+// When the deployment runs a dedicated Analytics API, metrics are fetched from
+// it directly; otherwise they are fetched through the control-plane telemetry
+// proxy. For the current usage of a running sandbox, use GetMetricsLatest,
+// which reads the live sample from the sandbox daemon and does not go through
+// the Analytics API.
+//
+// An error matching errors.ErrNotFound means the sandbox was not found, for
+// example because it has been deleted; retrying does not help. An error
+// matching errors.ErrRateLimit means the request was rate limited, for example
+// its access check on a burst of first calls across many sandboxes; retry after
+// the delay in the error's Retry-After header. An error matching
+// errors.ErrAuthentication means the API key or token was not accepted.
 //
 // Example:
 //
@@ -950,9 +1307,12 @@ func (s *Sandbox) GetMetrics(ctx context.Context, start, end *time.Time) ([]Sand
 		}
 
 		if analyticsURL != "" {
+			if !apiSuppliedURLAllowed(analyticsURL, s.client.apiURL) {
+				return nil, errors.NewDaytonaError(refusedAnalyticsURL, 0, nil)
+			}
 			points, httpResp, err := s.getAnalyticsMetrics(ctx, analyticsURL, from, to)
 			if err != nil {
-				return nil, errors.ConvertAPIError(err, httpResp)
+				return nil, errors.ConvertAnalyticsError(err, httpResp)
 			}
 			return pivotSandboxMetricPoints(points), nil
 		}
@@ -1097,7 +1457,6 @@ func sandboxMetricsFromSystemMetrics(m *toolbox.SystemMetrics) SandboxMetrics {
 //	}
 //	fmt.Printf("Working directory: %s\n", workDir)
 func (s *Sandbox) GetWorkingDir(ctx context.Context) (string, error) {
-	s.ensureSubscribed()
 	return withInstrumentation(ctx, s.otel, "Sandbox", "GetWorkingDir", func(ctx context.Context) (string, error) {
 		resp, httpResp, err := s.ToolboxClient.InfoAPI.GetWorkDir(ctx).Execute()
 		if err != nil {
@@ -1128,7 +1487,8 @@ func (s *Sandbox) CreateLspServer(languageID types.LspLanguageID, pathToProject 
 // Start starts the sandbox with a default timeout of 60 seconds.
 //
 // If the sandbox is already running, this is a no-op.
-// For custom timeout, use [Sandbox.StartWithTimeout].
+// Resuming a Windows or Linux VM Sandbox can take minutes, longer than the
+// 60-second default. Use [Sandbox.StartWithTimeout] with a longer timeout for VMs.
 //
 // Example:
 //
@@ -1138,7 +1498,6 @@ func (s *Sandbox) CreateLspServer(languageID types.LspLanguageID, pathToProject 
 //	}
 //	// Sandbox is now running
 func (s *Sandbox) Start(ctx context.Context) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "Start", func(ctx context.Context) error {
 		return s.StartWithTimeout(ctx, 60*time.Second)
 	})
@@ -1147,16 +1506,17 @@ func (s *Sandbox) Start(ctx context.Context) error {
 // StartWithTimeout starts the sandbox with a custom timeout.
 //
 // The method blocks until the sandbox reaches the "started" state or the timeout
-// is exceeded. 0 means no timeout.
+// is exceeded. 0 means no timeout. Resuming a Windows or Linux VM Sandbox can
+// take minutes, so pass a longer timeout than the 60-second default of [Sandbox.Start].
 //
 // Example:
 //
-//	err := sandbox.StartWithTimeout(ctx, 2*time.Minute)
+//	// VM Sandboxes can take minutes to resume.
+//	err := sandbox.StartWithTimeout(ctx, 5*time.Minute)
 //	if err != nil {
 //	    return err
 //	}
 func (s *Sandbox) StartWithTimeout(ctx context.Context, timeout time.Duration) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "StartWithTimeout", func(ctx context.Context) error {
 		return s.doStartWithTimeout(ctx, timeout)
 	})
@@ -1192,7 +1552,6 @@ func (s *Sandbox) doStartWithTimeout(ctx context.Context, timeout time.Duration)
 //
 //	err := sandbox.Stop(ctx)
 func (s *Sandbox) Stop(ctx context.Context) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "Stop", func(ctx context.Context) error {
 		return s.StopWithTimeout(ctx, 60*time.Second, false)
 	})
@@ -1208,7 +1567,6 @@ func (s *Sandbox) Stop(ctx context.Context) error {
 //
 //	err := sandbox.StopWithTimeout(ctx, 2*time.Minute, false)
 func (s *Sandbox) StopWithTimeout(ctx context.Context, timeout time.Duration, force bool) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "StopWithTimeout", func(ctx context.Context) error {
 		return s.doStopWithTimeout(ctx, timeout, force)
 	})
@@ -1230,20 +1588,26 @@ func (s *Sandbox) doStopWithTimeout(ctx context.Context, timeout time.Duration, 
 	if force {
 		req = req.Force(force)
 	}
+	sub := s.subscribeForOperation()
+	defer sub.close()
 	sandboxResp, httpResp, err := req.Execute()
 	if err != nil {
 		return errors.ConvertAPIError(err, httpResp)
 	}
-	s.updateFromAPIResponse(sandboxResp)
+	s.applyOperationResponse(sandboxResp, sub)
 
-	return s.WaitForStop(ctx, timeout)
+	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "WaitForStop", func(ctx context.Context) error {
+		return s.doWaitForStop(ctx, timeout, sub)
+	})
 }
 
-// Delete deletes the sandbox with a default timeout of 60 seconds.
+// Delete requests deletion of the sandbox and returns without waiting for it to be destroyed.
+// The API call has a default timeout of 60 seconds.
 //
-// The method issues the delete API call and returns immediately without
-// waiting for the sandbox to reach the "destroyed" state. This matches the
-// historical behavior. Use [Sandbox.DeleteAndWait] to block until destruction.
+// The method returns as soon as the deletion request is accepted, so the
+// sandbox can still be returned by [Client.Get] and [Client.List] for a short
+// time. Use [Sandbox.DeleteAndWait] to block until the sandbox reaches the
+// "destroyed" state.
 //
 // Example:
 //
@@ -1254,8 +1618,8 @@ func (s *Sandbox) Delete(ctx context.Context) error {
 	})
 }
 
-// DeleteWithTimeout deletes the sandbox with a custom timeout for the API call.
-// 0 means no timeout.
+// DeleteWithTimeout requests deletion of the sandbox, with a custom timeout for
+// the API call, and returns without waiting for it to be destroyed. 0 means no timeout.
 //
 // Like [Sandbox.Delete], this returns as soon as the API call completes
 // without waiting for the "destroyed" state. Use [Sandbox.DeleteAndWait]
@@ -1297,7 +1661,6 @@ func (s *Sandbox) doDeleteWithTimeout(ctx context.Context, timeout time.Duration
 //
 //	err := sandbox.DeleteAndWait(ctx, 60*time.Second)
 func (s *Sandbox) DeleteAndWait(ctx context.Context, timeout time.Duration) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "DeleteAndWait", func(ctx context.Context) error {
 		return s.doDeleteAndWait(ctx, timeout)
 	})
@@ -1315,17 +1678,19 @@ func (s *Sandbox) doDeleteAndWait(ctx context.Context, timeout time.Duration) er
 	}
 
 	authCtx := s.client.getAuthContext(ctx)
+	sub := s.subscribeForOperation()
+	defer sub.close()
 	sandboxResp, httpResp, err := s.client.apiClient.SandboxAPI.DeleteSandbox(authCtx, s.ID).Execute()
 	if err != nil {
 		return errors.ConvertAPIError(err, httpResp)
 	}
-	defer s.unsubscribe()
-	s.updateFromAPIResponse(sandboxResp)
+	s.applyOperationResponse(sandboxResp, sub)
 
-	err = s.waitForState(ctx,
+	err = s.waitForStateWith(ctx,
 		[]apiclient.SandboxState{apiclient.SANDBOXSTATE_DESTROYED},
 		[]apiclient.SandboxState{apiclient.SANDBOXSTATE_ERROR, apiclient.SANDBOXSTATE_BUILD_FAILED},
 		true,
+		sub,
 	)
 	if err != nil {
 		if stderrors.Is(err, context.DeadlineExceeded) {
@@ -1354,7 +1719,6 @@ func (s *Sandbox) doDeleteAndWait(ctx context.Context, timeout time.Duration) er
 //	}
 //	// Sandbox is now archived and can be restored later
 func (s *Sandbox) Archive(ctx context.Context) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "Archive", func(ctx context.Context) error {
 		return s.doArchive(ctx)
 	})
@@ -1366,9 +1730,13 @@ func (s *Sandbox) doArchive(ctx context.Context) error {
 	if err != nil {
 		return errors.ConvertAPIError(err, httpResp)
 	}
-	s.updateFromAPIResponse(sandboxResp)
-
-	return nil
+	// Older servers return no body, or one without a state: read the sandbox
+	// instead, as the other SDKs do.
+	if hasFreshState(sandboxResp) {
+		s.updateFromAPIResponse(sandboxResp)
+		return nil
+	}
+	return s.RefreshData(ctx)
 }
 
 // WaitForStart waits for the sandbox to reach the "started" state.
@@ -1384,13 +1752,19 @@ func (s *Sandbox) doArchive(ctx context.Context) error {
 //	}
 //	// Sandbox is now running
 func (s *Sandbox) WaitForStart(ctx context.Context, timeout time.Duration) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "WaitForStart", func(ctx context.Context) error {
 		return s.doWaitForStart(ctx, timeout)
 	})
 }
 
 func (s *Sandbox) doWaitForStart(ctx context.Context, timeout time.Duration) error {
+	return s.doWaitForStartWith(ctx, timeout, nil)
+}
+
+// doWaitForStartWith waits with sub, a subscription from subscribeForOperation,
+// or nil to take one (and read at once: a stand-alone wait's cached state can
+// be arbitrarily stale).
+func (s *Sandbox) doWaitForStartWith(ctx context.Context, timeout time.Duration, sub *waitSubscription) error {
 	if timeout < 0 {
 		return errors.NewDaytonaError("Timeout must be a non-negative number", 0, nil)
 	}
@@ -1401,10 +1775,11 @@ func (s *Sandbox) doWaitForStart(ctx context.Context, timeout time.Duration) err
 		defer cancel()
 	}
 
-	err := s.waitForState(ctx,
+	err := s.waitForStateWith(ctx,
 		[]apiclient.SandboxState{apiclient.SANDBOXSTATE_STARTED},
 		[]apiclient.SandboxState{apiclient.SANDBOXSTATE_ERROR, apiclient.SANDBOXSTATE_BUILD_FAILED},
 		false,
+		sub,
 	)
 	if err != nil {
 		if stderrors.Is(err, context.DeadlineExceeded) {
@@ -1427,13 +1802,14 @@ func (s *Sandbox) doWaitForStart(ctx context.Context, timeout time.Duration) err
 //
 //	err := sandbox.WaitForStop(ctx, 2*time.Minute)
 func (s *Sandbox) WaitForStop(ctx context.Context, timeout time.Duration) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "WaitForStop", func(ctx context.Context) error {
-		return s.doWaitForStop(ctx, timeout)
+		return s.doWaitForStop(ctx, timeout, nil)
 	})
 }
 
-func (s *Sandbox) doWaitForStop(ctx context.Context, timeout time.Duration) error {
+// doWaitForStop waits with sub, a subscription from subscribeForOperation, or
+// nil to take one.
+func (s *Sandbox) doWaitForStop(ctx context.Context, timeout time.Duration, sub *waitSubscription) error {
 	if timeout < 0 {
 		return errors.NewDaytonaError("Timeout must be a non-negative number", 0, nil)
 	}
@@ -1444,10 +1820,11 @@ func (s *Sandbox) doWaitForStop(ctx context.Context, timeout time.Duration) erro
 		defer cancel()
 	}
 
-	err := s.waitForState(ctx,
+	err := s.waitForStateWith(ctx,
 		[]apiclient.SandboxState{apiclient.SANDBOXSTATE_STOPPED, apiclient.SANDBOXSTATE_DESTROYED},
 		[]apiclient.SandboxState{apiclient.SANDBOXSTATE_ERROR, apiclient.SANDBOXSTATE_BUILD_FAILED},
 		true,
+		sub,
 	)
 	if err != nil {
 		if stderrors.Is(err, context.DeadlineExceeded) {
@@ -1474,7 +1851,6 @@ func (s *Sandbox) doWaitForStop(ctx context.Context, timeout time.Duration) erro
 //	    "project": "api-server",
 //	})
 func (s *Sandbox) SetLabels(ctx context.Context, labels map[string]string) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "SetLabels", func(ctx context.Context) error {
 		return s.doSetLabels(ctx, labels)
 	})
@@ -1485,7 +1861,7 @@ func (s *Sandbox) doSetLabels(ctx context.Context, labels map[string]string) err
 		Labels: labels,
 	}
 
-	_, httpResp, err := s.client.apiClient.SandboxAPI.ReplaceLabels(
+	labelsResp, httpResp, err := s.client.apiClient.SandboxAPI.ReplaceLabels(
 		s.client.getAuthContext(ctx),
 		s.ID,
 	).SandboxLabels(sandboxLabels).Execute()
@@ -1494,7 +1870,14 @@ func (s *Sandbox) doSetLabels(ctx context.Context, labels map[string]string) err
 		return s.client.handleAPIError(err, httpResp)
 	}
 
-	return s.RefreshData(ctx)
+	// Older servers return no body; only then is a GET needed.
+	if labelsResp == nil {
+		return s.RefreshData(ctx)
+	}
+	s.mu.Lock()
+	s.Labels = labelsResp.GetLabels()
+	s.mu.Unlock()
+	return nil
 }
 
 // DownloadURL creates a pre-signed URL for downloading a file from the sandbox.
@@ -1507,6 +1890,10 @@ func (s *Sandbox) doSetLabels(ctx context.Context, labels map[string]string) err
 //	// curl "$url" -o report.pdf
 func (s *Sandbox) DownloadURL(ctx context.Context, path string, ttlSeconds *int) (string, error) {
 	return withInstrumentation(ctx, s.otel, "Sandbox", "DownloadURL", func(ctx context.Context) (string, error) {
+		// Refused before the signing key is requested.
+		if s.ToolboxProxyUrl != "" && s.client != nil && !apiSuppliedURLAllowed(s.ToolboxProxyUrl, s.client.apiURL) {
+			return "", errors.NewDaytonaError(refusedToolboxURL, 0, nil)
+		}
 		signingKey, err := s.ensureSigningKey(ctx)
 		if err != nil {
 			return "", err
@@ -1526,6 +1913,10 @@ func (s *Sandbox) DownloadURL(ctx context.Context, path string, ttlSeconds *int)
 //	// curl -X POST -F "file=@local.bin" "$url"
 func (s *Sandbox) UploadURL(ctx context.Context, path string, ttlSeconds *int) (string, error) {
 	return withInstrumentation(ctx, s.otel, "Sandbox", "UploadURL", func(ctx context.Context) (string, error) {
+		// Refused before the signing key is requested.
+		if s.ToolboxProxyUrl != "" && s.client != nil && !apiSuppliedURLAllowed(s.ToolboxProxyUrl, s.client.apiURL) {
+			return "", errors.NewDaytonaError(refusedToolboxURL, 0, nil)
+		}
 		signingKey, err := s.ensureSigningKey(ctx)
 		if err != nil {
 			return "", err
@@ -1583,7 +1974,6 @@ func (s *Sandbox) RotateSigningKey(ctx context.Context) error {
 //	}
 //	defer resp.Body.Close()
 func (s *Sandbox) GetPreviewLink(ctx context.Context, port int) (*types.PreviewLink, error) {
-	s.ensureSubscribed()
 	return withInstrumentation(ctx, s.otel, "Sandbox", "GetPreviewLink", func(ctx context.Context) (*types.PreviewLink, error) {
 		result, httpResp, err := s.client.apiClient.SandboxAPI.GetPortPreviewUrl(
 			s.client.getAuthContext(ctx),
@@ -1618,7 +2008,6 @@ func (s *Sandbox) GetPreviewLink(ctx context.Context, port int) (*types.PreviewL
 //	}
 //	fmt.Printf("Sandbox ID: %s\nPort: %d\nURL: %s\nToken: %s\n", preview.SandboxID, preview.Port, preview.URL, preview.Token)
 func (s *Sandbox) GetSignedPreviewLink(ctx context.Context, port int, expiresInSeconds int) (*types.SignedPreviewLink, error) {
-	s.ensureSubscribed()
 	return withInstrumentation(ctx, s.otel, "Sandbox", "GetSignedPreviewLink", func(ctx context.Context) (*types.SignedPreviewLink, error) {
 		result, httpResp, err := s.client.apiClient.SandboxAPI.GetSignedPortPreviewUrl(
 			s.client.getAuthContext(ctx),
@@ -1650,7 +2039,6 @@ func (s *Sandbox) GetSignedPreviewLink(ctx context.Context, port int, expiresInS
 //	    return err
 //	}
 func (s *Sandbox) ExpireSignedPreviewLink(ctx context.Context, port int, token string) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "ExpireSignedPreviewLink", func(ctx context.Context) error {
 		httpResp, err := s.client.apiClient.SandboxAPI.ExpireSignedPortPreviewUrl(
 			s.client.getAuthContext(ctx),
@@ -1679,7 +2067,6 @@ func (s *Sandbox) ExpireSignedPreviewLink(ctx context.Context, port int, token s
 //	    return err
 //	}
 func (s *Sandbox) SetPublic(ctx context.Context, isPublic bool) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "SetPublic", func(ctx context.Context) error {
 		return s.doSetPublic(ctx, isPublic)
 	})
@@ -1716,7 +2103,6 @@ func (s *Sandbox) doSetPublic(ctx context.Context, isPublic bool) error {
 //	interval := 0
 //	err := sandbox.SetAutoArchiveInterval(ctx, &interval)
 func (s *Sandbox) SetAutoArchiveInterval(ctx context.Context, intervalMinutes *int) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "SetAutoArchiveInterval", func(ctx context.Context) error {
 		return s.doSetAutoArchiveInterval(ctx, intervalMinutes)
 	})
@@ -1764,7 +2150,6 @@ func (s *Sandbox) doSetAutoArchiveInterval(ctx context.Context, intervalMinutes 
 //	interval := -1
 //	err := sandbox.SetAutoDeleteInterval(ctx, &interval)
 func (s *Sandbox) SetAutoDeleteInterval(ctx context.Context, intervalMinutes *int) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "SetAutoDeleteInterval", func(ctx context.Context) error {
 		return s.doSetAutoDeleteInterval(ctx, intervalMinutes)
 	})
@@ -1792,6 +2177,22 @@ func (s *Sandbox) doSetAutoDeleteInterval(ctx context.Context, intervalMinutes *
 // UpdateNetworkSettings updates outbound network policy for this sandbox on the runner (for example
 // block all traffic, restore general internet access, or apply a CIDR allow list) without stopping
 // the sandbox.
+//
+// Set OutboundProxyUrl to replace the outbound proxy of a sandbox created with one, for example to
+// rotate its credentials, or to an empty string to remove it (the sandbox then egresses directly).
+// Removal is permanent for the sandbox, so to switch proxies send the new URL instead. A proxy cannot
+// be added to a sandbox created without one. On supported runners a running sandbox switches without
+// a restart; otherwise, and for a stopped or archived sandbox, the new URL is used from the next start.
+// It can be combined with the other fields; such a call is not atomic: if it fails, the other fields
+// may or may not have been applied. Retrying the same call is safe. A blank (whitespace-only) value is refused. While the
+// runner applies the new URL, other changes to the sandbox may be refused with a conflict; retry them.
+//
+// Example:
+//
+//	// Rotate the proxy credentials
+//	err := sandbox.UpdateNetworkSettings(ctx, apiclient.UpdateSandboxNetworkSettings{
+//		OutboundProxyUrl: apiclient.PtrString("http://user:new-pass@proxy.example.com:3128"),
+//	})
 func (s *Sandbox) UpdateNetworkSettings(ctx context.Context, settings apiclient.UpdateSandboxNetworkSettings) error {
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "UpdateNetworkSettings", func(ctx context.Context) error {
 		return s.doUpdateNetworkSettings(ctx, settings)
@@ -1817,10 +2218,17 @@ func (s *Sandbox) doUpdateNetworkSettings(ctx context.Context, settings apiclien
 // [types.SandboxBaseParams]). Pass an empty map to detach all secrets; a nil
 // map is rejected so an uninitialized map can't detach them by accident.
 //
-// Attached, detached, and rotated secrets take effect for outbound requests
-// within seconds. New environment variables only become visible to processes
-// spawned after the update, and a sandbox created without any secrets must be
-// restarted before newly attached secrets work.
+// The sandbox receives placeholders, substituted only in HTTPS request headers
+// to allowed hosts. Secrets created with omitted or empty Hosts permit any HTTPS
+// destination. Set a narrow list of exact provider hostnames for every secret.
+// See [types.Secret] for supported transports and restrictions. Provision secrets
+// from a trusted host or the dashboard before mounting them. Every referenced
+// secret name must already exist in the organization.
+//
+// Live environment updates are best-effort. If the runner cannot apply an update,
+// restart the sandbox to apply the persisted changes. New environment variables
+// only become visible to processes spawned after the update, and a sandbox created
+// without any secrets must be restarted before newly attached secrets work.
 func (s *Sandbox) UpdateSecrets(ctx context.Context, secrets map[string]string) error {
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "UpdateSecrets", func(ctx context.Context) error {
 		return s.doUpdateSecrets(ctx, secrets)
@@ -1946,8 +2354,21 @@ func (s *Sandbox) doForkWithTimeout(ctx context.Context, name *string, timeout t
 
 	language := types.CodeLanguage(sandboxResp.GetLabels()[types.CodeToolboxLanguageLabel])
 	forked := NewSandbox(s.client, toolboxClient, sandboxResp, language, s.subscriptionManager)
-
-	if err := forked.WaitForStart(ctx, timeout); err != nil {
+	// The fork endpoint returns before the fork starts, so a subscription taken
+	// now sees the transition and the wait can skip its first read. A fork that
+	// already started needs none, but still records the wait.
+	var sub *waitSubscription
+	if forked.currentState() != apiclient.SANDBOXSTATE_STARTED {
+		sub = forked.subscribeForOperation()
+		defer sub.close()
+		if !hasFreshState(sandboxResp) {
+			sub.requireFirstRead()
+		}
+	}
+	err = withInstrumentationVoid(ctx, forked.otel, "Sandbox", "WaitForStart", func(ctx context.Context) error {
+		return forked.doWaitForStartWith(ctx, timeout, sub)
+	})
+	if err != nil {
 		return nil, err
 	}
 
@@ -1971,9 +2392,14 @@ func (s *Sandbox) ExperimentalForkWithTimeout(ctx context.Context, name *string,
 // CreateSnapshot creates a snapshot from the current state of the sandbox
 // with a default timeout of 60 seconds.
 //
-// This captures the sandbox's filesystem into a reusable snapshot that can be
-// used to create new sandboxes. The sandbox will temporarily enter a
-// 'snapshotting' state and return to its previous state when complete.
+// The snapshot captures the Sandbox's filesystem and can be used to create new
+// Sandboxes. The Sandbox temporarily enters the "snapshotting" state and returns
+// to its previous state when complete.
+//
+// By default, the snapshot captures only the filesystem, and a VM Sandbox
+// generally needs to be stopped first. Set [options.WithIncludeMemory] to true
+// to also capture memory. This requires a running Windows or Linux VM Sandbox
+// without a GPU. Container Sandboxes do not support memory snapshots.
 //
 // Example:
 //
@@ -1981,21 +2407,34 @@ func (s *Sandbox) ExperimentalForkWithTimeout(ctx context.Context, name *string,
 //	if err != nil {
 //	    return err
 //	}
-func (s *Sandbox) CreateSnapshot(ctx context.Context, name string) error {
+func (s *Sandbox) CreateSnapshot(ctx context.Context, name string, opts ...func(*options.CreateSnapshot)) error {
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "CreateSnapshot", func(ctx context.Context) error {
-		return s.CreateSnapshotWithTimeout(ctx, name, 60*time.Second)
+		return s.CreateSnapshotWithTimeout(ctx, name, 60*time.Second, opts...)
 	})
 }
 
 // CreateSnapshotWithTimeout creates a snapshot from the current state of the sandbox
 // with a custom timeout. 0 means no timeout.
 //
+// As with [Sandbox.CreateSnapshot], memory is excluded by default. Use
+// [options.WithIncludeMemory] only for a running Windows or Linux VM Sandbox
+// without a GPU.
+//
 // Example:
 //
 //	err := sandbox.CreateSnapshotWithTimeout(ctx, "my-snapshot", 2*time.Minute)
-func (s *Sandbox) CreateSnapshotWithTimeout(ctx context.Context, name string, timeout time.Duration) error {
+//	if err != nil {
+//	    return err
+//	}
+//
+//	// Running VM Sandbox, with memory
+//	err = sandbox.CreateSnapshotWithTimeout(ctx, "with-memory", 5*time.Minute, options.WithIncludeMemory(true))
+//	if err != nil {
+//	    return err
+//	}
+func (s *Sandbox) CreateSnapshotWithTimeout(ctx context.Context, name string, timeout time.Duration, opts ...func(*options.CreateSnapshot)) error {
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "CreateSnapshotWithTimeout", func(ctx context.Context) error {
-		return s.doCreateSnapshotWithTimeout(ctx, name, timeout)
+		return s.doCreateSnapshotWithTimeout(ctx, name, timeout, opts...)
 	})
 }
 
@@ -2013,7 +2452,7 @@ func (s *Sandbox) ExperimentalCreateSnapshotWithTimeout(ctx context.Context, nam
 	return s.CreateSnapshotWithTimeout(ctx, name, timeout)
 }
 
-func (s *Sandbox) doCreateSnapshotWithTimeout(ctx context.Context, name string, timeout time.Duration) error {
+func (s *Sandbox) doCreateSnapshotWithTimeout(ctx context.Context, name string, timeout time.Duration, opts ...func(*options.CreateSnapshot)) error {
 	if timeout < 0 {
 		return errors.NewDaytonaError("Timeout must be a non-negative number", 0, nil)
 	}
@@ -2025,6 +2464,7 @@ func (s *Sandbox) doCreateSnapshotWithTimeout(ctx context.Context, name string, 
 	}
 
 	req := apiclient.NewCreateSandboxSnapshot(name)
+	req.SetIncludeMemory(options.Apply(opts...).IncludeMemory)
 
 	authCtx := s.client.getAuthContext(ctx)
 	resp, httpResp, err := s.client.apiClient.SandboxAPI.CreateSandboxSnapshot(authCtx, s.ID).CreateSandboxSnapshot(*req).Execute()
@@ -2042,7 +2482,7 @@ func (s *Sandbox) doCreateSnapshotWithTimeout(ctx context.Context, name string, 
 		if stderrors.Is(err, context.Canceled) {
 			return err
 		}
-		return errors.NewDaytonaError(fmt.Sprintf("Sandbox snapshot failed: %v", err), 0, nil)
+		return errors.WrapDaytonaError(waitFailureCause(err), fmt.Sprintf("Sandbox snapshot failed: %v", err), 0, nil)
 	}
 	return nil
 }
@@ -2104,12 +2544,19 @@ func (s *Sandbox) doPauseWithTimeout(ctx context.Context, timeout time.Duration)
 	}
 
 	authCtx := s.client.getAuthContext(ctx)
-	_, httpResp, err := s.client.apiClient.SandboxAPI.PauseSandbox(authCtx, s.ID).Execute()
+	sub := s.subscribeForOperation()
+	defer sub.close()
+	sandboxResp, httpResp, err := s.client.apiClient.SandboxAPI.PauseSandbox(authCtx, s.ID).Execute()
 	if err != nil {
 		return errors.ConvertAPIError(err, httpResp)
 	}
 
-	if err := s.RefreshData(ctx); err != nil {
+	// Older servers return no body, or one without a state; only then is a GET
+	// needed. Taken after the subscription, it stands in for the wait's first
+	// read just as the body would.
+	if hasFreshState(sandboxResp) {
+		s.updateFromAPIResponse(sandboxResp)
+	} else if err := s.RefreshData(ctx); err != nil {
 		return err
 	}
 
@@ -2127,7 +2574,7 @@ func (s *Sandbox) doPauseWithTimeout(ctx context.Context, timeout time.Duration)
 		}
 	}
 
-	err = s.waitForState(ctx, targetStates, errorStates, false)
+	err = s.waitForStateWith(ctx, targetStates, errorStates, false, sub)
 	if err != nil {
 		// Classify on err itself: ctx.Err() would misreport explicit cancellation —
 		// and real failures racing the deadline — as timeouts.
@@ -2137,7 +2584,7 @@ func (s *Sandbox) doPauseWithTimeout(ctx context.Context, timeout time.Duration)
 		if stderrors.Is(err, context.Canceled) {
 			return err
 		}
-		return errors.NewDaytonaError(fmt.Sprintf("Sandbox pause failed: %v", err), 0, nil)
+		return errors.WrapDaytonaError(waitFailureCause(err), fmt.Sprintf("Sandbox pause failed: %v", err), 0, nil)
 	}
 	return nil
 }
@@ -2157,7 +2604,6 @@ func (s *Sandbox) doPauseWithTimeout(ctx context.Context, timeout time.Duration)
 //	sandbox.Stop(ctx)
 //	err := sandbox.Resize(ctx, &types.Resources{CPU: 2, Memory: 4, Disk: 30})
 func (s *Sandbox) Resize(ctx context.Context, resources *types.Resources) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "Resize", func(ctx context.Context) error {
 		return s.ResizeWithTimeout(ctx, resources, 60*time.Second)
 	})
@@ -2176,7 +2622,6 @@ func (s *Sandbox) Resize(ctx context.Context, resources *types.Resources) error 
 //
 //	err := sandbox.ResizeWithTimeout(ctx, &types.Resources{CPU: 4, Memory: 8}, 2*time.Minute)
 func (s *Sandbox) ResizeWithTimeout(ctx context.Context, resources *types.Resources, timeout time.Duration) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "ResizeWithTimeout", func(ctx context.Context) error {
 		return s.doResizeWithTimeout(ctx, resources, timeout)
 	})
@@ -2216,13 +2661,21 @@ func (s *Sandbox) doResizeWithTimeout(ctx context.Context, resources *types.Reso
 	}
 
 	authCtx := s.client.getAuthContext(ctx)
+	sub := s.subscribeForOperation()
+	defer sub.close()
 	sandboxResp, httpResp, err := s.client.apiClient.SandboxAPI.ResizeSandbox(authCtx, s.ID).ResizeSandbox(*resizeRequest).Execute()
 	if err != nil {
 		return errors.ConvertAPIError(err, httpResp)
 	}
-
-	// Update sandbox data from response
-	s.updateFromAPIResponse(sandboxResp)
+	// Older servers return no body, or one without a state: read the sandbox, as
+	// pause does. The cached state from before the request is a resize target, so
+	// keeping it would end the wait before the resize does. Taken after the
+	// subscription, the read stands in for the wait's first read.
+	if hasFreshState(sandboxResp) {
+		s.updateFromAPIResponse(sandboxResp)
+	} else if err := s.RefreshData(ctx); err != nil {
+		return err
+	}
 
 	var remainingTimeout time.Duration
 	if timeout == 0 {
@@ -2235,7 +2688,9 @@ func (s *Sandbox) doResizeWithTimeout(ctx context.Context, resources *types.Reso
 		}
 	}
 
-	return s.WaitForResize(ctx, remainingTimeout)
+	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "WaitForResize", func(ctx context.Context) error {
+		return s.doWaitForResize(ctx, remainingTimeout, sub)
+	})
 }
 
 // WaitForResize waits for the sandbox resize operation to complete.
@@ -2247,40 +2702,45 @@ func (s *Sandbox) doResizeWithTimeout(ctx context.Context, resources *types.Reso
 //
 //	err := sandbox.WaitForResize(ctx, 2*time.Minute)
 func (s *Sandbox) WaitForResize(ctx context.Context, timeout time.Duration) error {
-	s.ensureSubscribed()
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "WaitForResize", func(ctx context.Context) error {
-		if timeout < 0 {
-			return errors.NewDaytonaError("Timeout must be a non-negative number", 0, nil)
-		}
+		return s.doWaitForResize(ctx, timeout, nil)
+	})
+}
 
-		if timeout > 0 {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, timeout)
-			defer cancel()
-		}
+// doWaitForResize waits with sub, a subscription from subscribeForOperation, or
+// nil to take one.
+func (s *Sandbox) doWaitForResize(ctx context.Context, timeout time.Duration, sub *waitSubscription) error {
+	if timeout < 0 {
+		return errors.NewDaytonaError("Timeout must be a non-negative number", 0, nil)
+	}
 
-		errorStates := []apiclient.SandboxState{apiclient.SANDBOXSTATE_ERROR, apiclient.SANDBOXSTATE_BUILD_FAILED}
-		excludeSet := map[apiclient.SandboxState]bool{apiclient.SANDBOXSTATE_RESIZING: true}
-		for _, s := range errorStates {
-			excludeSet[s] = true
-		}
-		var targetStates []apiclient.SandboxState
-		for _, s := range apiclient.AllowedSandboxStateEnumValues {
-			if !excludeSet[s] {
-				targetStates = append(targetStates, s)
-			}
-		}
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 
-		err := s.waitForState(ctx, targetStates, errorStates, false)
-		if err != nil {
-			if stderrors.Is(err, context.DeadlineExceeded) {
-				return errors.NewDaytonaTimeoutError(fmt.Sprintf("Sandbox resize did not complete within %s", timeout))
-			}
-			if stderrors.Is(err, context.Canceled) {
-				return err
-			}
+	errorStates := []apiclient.SandboxState{apiclient.SANDBOXSTATE_ERROR, apiclient.SANDBOXSTATE_BUILD_FAILED}
+	excludeSet := map[apiclient.SandboxState]bool{apiclient.SANDBOXSTATE_RESIZING: true}
+	for _, st := range errorStates {
+		excludeSet[st] = true
+	}
+	var targetStates []apiclient.SandboxState
+	for _, st := range apiclient.AllowedSandboxStateEnumValues {
+		if !excludeSet[st] {
+			targetStates = append(targetStates, st)
+		}
+	}
+
+	err := s.waitForStateWith(ctx, targetStates, errorStates, false, sub)
+	if err != nil {
+		if stderrors.Is(err, context.DeadlineExceeded) {
+			return errors.NewDaytonaTimeoutError(fmt.Sprintf("Sandbox resize did not complete within %s", timeout))
+		}
+		if stderrors.Is(err, context.Canceled) {
 			return err
 		}
-		return nil
-	})
+		return err
+	}
+	return nil
 }

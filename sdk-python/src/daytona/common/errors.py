@@ -6,9 +6,12 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from typing_extensions import override
+
+if TYPE_CHECKING:
+    from .process import ExecuteResponse
 
 #: Wire-format ``source`` identifier for errors originating from the Daytona
 #: API. ``source = None`` means the response did not carry a structured
@@ -46,6 +49,11 @@ class DaytonaError(Exception):
             :data:`SOURCE_API`, :data:`SOURCE_DAEMON`, :data:`SOURCE_PROXY`.
         headers (dict[str, Any]): Response headers (empty for client-side errors).
     """
+
+    # Present after a membership request was accepted or an all-node command partially failed.
+    operation_id: str | None = None
+    node_failures: dict[int, Exception] | None = None
+    node_results: dict[int, ExecuteResponse] | None = None
 
     def __init__(
         self,
@@ -112,7 +120,9 @@ class DaytonaNotFoundError(DaytonaError):
 
 
 class DaytonaAuthenticationError(DaytonaError):
-    """Error for when authentication fails (HTTP 401).
+    """Error for when a Daytona service does not accept the request's credentials (HTTP 401).
+
+    Usually the API key or token is missing, invalid or expired.
 
     Example:
         ```python
@@ -187,6 +197,11 @@ class DaytonaBadRequestError(DaytonaError):
 class DaytonaTimeoutError(DaytonaError):
     """Error for when a timeout occurs.
 
+    Attributes:
+        sandbox_id (str | None): Set when `Daytona.create()` timed out after the Sandbox was
+            created. That Sandbox may still be starting: pass this id to `get()`, and the
+            returned Sandbox to `delete()` to remove it.
+
     Example:
         ```python
         try:
@@ -195,6 +210,16 @@ class DaytonaTimeoutError(DaytonaError):
             print(exc.message)
         ```
     """
+
+    sandbox_id: str | None = None
+
+    def _attach_sandbox_id(self, sandbox_id: str) -> None:
+        self.sandbox_id = sandbox_id
+        self.message: str = (
+            f"{self.message} Sandbox {sandbox_id} was created before the timeout and may still be starting."
+            + f" Use get('{sandbox_id}') to check on it, and pass the returned Sandbox to delete() to remove it."
+        )
+        self.args: tuple[object, ...] = (self.message,)
 
 
 class DaytonaQueueTimeoutError(DaytonaTimeoutError):

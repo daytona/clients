@@ -100,7 +100,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'port' when calling PortApi.is_port_in_use"
       end
       # resource path
-      local_var_path = '/port/{port}/in-use'.sub('{' + 'port' + '}', CGI.escape(port.to_s))
+      local_var_path = '/port/{port}/in-use'.sub('{' + 'port' + '}', CGI.escape(port.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}

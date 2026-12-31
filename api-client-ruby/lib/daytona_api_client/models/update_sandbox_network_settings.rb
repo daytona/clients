@@ -24,12 +24,16 @@ module DaytonaApiClient
     # Comma-separated list of allowed domains for the sandbox
     attr_accessor :domain_allow_list
 
+    # Replaces the outbound proxy URL of a sandbox that was created with one (for example to rotate the proxy credentials), or removes it when an empty string (a blank value is refused): the sandbox then egresses directly; removing again stores nothing and re-sends the removal to a running sandbox. Removing is permanent for the sandbox: a proxy cannot be set on it again, so to switch proxies send the new URL rather than removing first. Cannot add a proxy to a sandbox created without one: its traffic does not go through the proxy chain, which is set up when a sandbox is created with a proxy. When sent with the other fields, the URL is checked first (a refused URL changes nothing), then the policy change is stored and sent to the runner, then the URL is stored and pushed; should storing the URL fail after that, retry with outboundProxyUrl alone (the policy change was already stored and sent). On supported runners a running sandbox switches to the new URL (or drops the proxy) without a restart, once its runner has finished any operation in progress on it (connections open through the previous proxy are closed). Otherwise, and for stopped or archived sandboxes, it is used from the next start. While the runner applies it (usually seconds), other changes to the sandbox (network settings, resize, snapshot) may be refused with 409; retry them.
+    attr_accessor :outbound_proxy_url
+
     # Attribute mapping from ruby-style variable name to JSON key.
     def self.attribute_map
       {
         :'network_block_all' => :'networkBlockAll',
         :'network_allow_list' => :'networkAllowList',
-        :'domain_allow_list' => :'domainAllowList'
+        :'domain_allow_list' => :'domainAllowList',
+        :'outbound_proxy_url' => :'outboundProxyUrl'
       }
     end
 
@@ -48,7 +52,8 @@ module DaytonaApiClient
       {
         :'network_block_all' => :'Boolean',
         :'network_allow_list' => :'String',
-        :'domain_allow_list' => :'String'
+        :'domain_allow_list' => :'String',
+        :'outbound_proxy_url' => :'String'
       }
     end
 
@@ -85,6 +90,10 @@ module DaytonaApiClient
       if attributes.key?(:'domain_allow_list')
         self.domain_allow_list = attributes[:'domain_allow_list']
       end
+
+      if attributes.key?(:'outbound_proxy_url')
+        self.outbound_proxy_url = attributes[:'outbound_proxy_url']
+      end
     end
 
     # Show invalid properties with the reasons. Usually used together with valid?
@@ -109,7 +118,8 @@ module DaytonaApiClient
       self.class == o.class &&
           network_block_all == o.network_block_all &&
           network_allow_list == o.network_allow_list &&
-          domain_allow_list == o.domain_allow_list
+          domain_allow_list == o.domain_allow_list &&
+          outbound_proxy_url == o.outbound_proxy_url
     end
 
     # @see the `==` method
@@ -121,7 +131,7 @@ module DaytonaApiClient
     # Calculates hash code according to all attributes.
     # @return [Integer] Hash code
     def hash
-      [network_block_all, network_allow_list, domain_allow_list].hash
+      [network_block_all, network_allow_list, domain_allow_list, outbound_proxy_url].hash
     end
 
     # Builds the object from hash

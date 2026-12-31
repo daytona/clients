@@ -111,7 +111,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'id' when calling InterpreterApi.delete_interpreter_context"
       end
       # resource path
-      local_var_path = '/process/interpreter/context/{id}'.sub('{' + 'id' + '}', CGI.escape(id.to_s))
+      local_var_path = '/process/interpreter/context/{id}'.sub('{' + 'id' + '}', CGI.escape(id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}

@@ -3,9 +3,9 @@
 
 package io.daytona.sdk;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.daytona.api.client.api.SecretApi;
 import io.daytona.api.client.model.CreateSecret;
-import io.daytona.api.client.model.UpdateSecret;
 import io.daytona.sdk.exception.DaytonaConflictException;
 import io.daytona.sdk.exception.DaytonaNotFoundException;
 import io.daytona.sdk.exception.DaytonaServerException;
@@ -14,6 +14,9 @@ import io.daytona.sdk.model.ListSecretsQuery;
 import io.daytona.sdk.model.ListSecretsResponse;
 import io.daytona.sdk.model.Secret;
 import io.daytona.sdk.model.UpdateSecretParams;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +30,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -216,24 +221,57 @@ class SecretServiceTest {
         assertThat(result.getPlaceholder()).isNull();
     }
 
-    @Test
-    void updateBuildsRequestAndMapsResponse() {
-        when(secretApi.updateSecret(any(), any(), isNull())).thenReturn(
-                secret("sec-1", "anthropic-prod", "dtn_secret_sec-1", Arrays.asList("api.anthropic.com", "*.anthropic.com")));
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("updateRequests")
+    void updateSendsHostsOmissionAndRestrictionsOverHttp(
+            String scenario, String value, String description, List<String> hosts,
+            String expectedBody, List<String> responseHosts) throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("{\"id\":\"sec-1\",\"name\":\"anthropic-prod\","
+                            + "\"placeholder\":\"dtn_secret_sec-1\","
+                            + "\"hosts\":" + mapper.writeValueAsString(responseHosts) + ","
+                            + "\"createdAt\":\"2026-06-25T00:00:00Z\","
+                            + "\"updatedAt\":\"2026-06-25T00:00:00Z\"}"));
 
-        UpdateSecretParams params = new UpdateSecretParams();
-        params.setValue("sk-ant-new");
-        params.setHosts(Arrays.asList("api.anthropic.com", "*.anthropic.com"));
+            try (Daytona daytona = new Daytona(new DaytonaConfig.Builder()
+                    .apiKey("test-key")
+                    .apiUrl(server.url("/").toString())
+                    .build())) {
+                UpdateSecretParams params = new UpdateSecretParams();
+                params.setValue(value);
+                params.setDescription(description);
+                params.setHosts(hosts);
 
-        Secret result = service.update("sec-1", params);
+                Secret result = daytona.secret().update("sec-1", params);
 
-        ArgumentCaptor<UpdateSecret> captor = ArgumentCaptor.forClass(UpdateSecret.class);
-        verify(secretApi).updateSecret(org.mockito.ArgumentMatchers.eq("sec-1"), captor.capture(), isNull());
-        UpdateSecret req = captor.getValue();
-        assertThat(req.getValue()).isEqualTo("sk-ant-new");
-        assertThat(req.getDescription()).isNull();
-        assertThat(req.getHosts()).containsExactly("api.anthropic.com", "*.anthropic.com");
-        assertThat(result.getHosts()).containsExactly("api.anthropic.com", "*.anthropic.com");
+                RecordedRequest request = server.takeRequest(5, TimeUnit.SECONDS);
+                assertThat(request).isNotNull();
+                assertThat(request.getMethod()).isEqualTo("PATCH");
+                assertThat(request.getPath()).isEqualTo("/secret/sec-1");
+                assertThat(mapper.readTree(request.getBody().readUtf8()))
+                        .isEqualTo(mapper.readTree(expectedBody));
+                assertThat(result.getHosts()).containsExactlyElementsOf(responseHosts);
+            }
+        }
+    }
+
+    private static Stream<Arguments> updateRequests() {
+        return Stream.of(
+                Arguments.of("value-only update omits hosts", "sk-ant-new", null, null,
+                        "{\"value\":\"sk-ant-new\"}", Collections.singletonList("api.anthropic.com")),
+                Arguments.of("description-only update omits hosts", null, "rotated key", null,
+                        "{\"description\":\"rotated key\"}", Collections.singletonList("api.anthropic.com")),
+                Arguments.of("empty hosts removes restrictions", null, null, Collections.<String>emptyList(),
+                        "{\"hosts\":[]}", Collections.<String>emptyList()),
+                Arguments.of("exact hosts replaces restrictions", "sk-ant-new", "rotated key",
+                        Arrays.asList("api.anthropic.com", "api.openai.com"),
+                        "{\"value\":\"sk-ant-new\",\"description\":\"rotated key\","
+                                + "\"hosts\":[\"api.anthropic.com\",\"api.openai.com\"]}",
+                        Arrays.asList("api.anthropic.com", "api.openai.com"))
+        );
     }
 
     @Test

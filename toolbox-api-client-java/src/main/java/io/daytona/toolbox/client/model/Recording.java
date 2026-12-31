@@ -233,7 +233,7 @@ public class Recording {
   }
 
   /**
-   * Get status
+   * Status is recording, completed or failed. failed means the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); its file may be partial or unplayable.
    * @return status
    */
   @javax.annotation.Nonnull

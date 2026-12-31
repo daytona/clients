@@ -71,6 +71,8 @@ public enum DaemonErrorCode {
   
   CodeRecordingFfmpegNotFound("RECORDING_FFMPEG_NOT_FOUND"),
   
+  CodeRecordingCaptureFailed("RECORDING_CAPTURE_FAILED"),
+  
   CodeBadRequest("BAD_REQUEST"),
   
   CodeInvalidRequestBody("INVALID_REQUEST_BODY"),

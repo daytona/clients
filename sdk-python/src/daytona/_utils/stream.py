@@ -14,6 +14,8 @@ from wsproto.events import BytesMessage, CloseConnection, TextMessage
 
 from ..common.errors import DaytonaError
 from ..common.process import MAX_PREFIX_LEN, STDERR_PREFIX, STDOUT_PREFIX, OutputHandler
+from ..internal.http_client import aiohttp_request_timeout, refuse_redirects_trace_config
+from .api_supplied_url import REDIRECT_NOT_FOLLOWED_MESSAGE
 
 if TYPE_CHECKING:
     from aiohttp import ClientSession, ClientWebSocketResponse
@@ -53,13 +55,22 @@ async def process_streaming_response(
     if session is None:
         # No shared session means we're called from sync code (asyncio.run wrapper) or a
         # caller that wants a per-call session. Use a fresh aiohttp.ClientSession.
-        owned_session = aiohttp.ClientSession(trust_env=True)
+        owned_session = aiohttp.ClientSession(trust_env=True, trace_configs=[refuse_redirects_trace_config()])
         active_session = owned_session
     else:
         active_session = session
 
     try:
-        async with active_session.request(method, url, headers=headers) as response:
+        # The stream lasts as long as the build or command, so drop aiohttp's default
+        # 5-minute total/read timeout for this request while keeping the connect and
+        # pool-wait limits. should_terminate and the caller's own timeout bound how
+        # long we keep reading.
+        # The headers carry the caller's credential, so a redirect is never followed.
+        async with active_session.request(
+            method, url, headers=headers, timeout=aiohttp_request_timeout(None), allow_redirects=False
+        ) as response:
+            if 300 <= response.status < 400:
+                raise DaytonaError(REDIRECT_NOT_FOLLOWED_MESSAGE)
             response.raise_for_status()
             stream = response.content.iter_any()
             next_chunk: asyncio.Task[bytes | None] | None = None
@@ -312,8 +323,11 @@ async def _std_demux_loop(
                 if safe_len <= 0:
                     break
 
-                si = buf.find(STDOUT_PREFIX, 0, safe_len)
-                ei = buf.find(STDERR_PREFIX, 0, safe_len)
+                # Search the whole buffer: a complete marker can end exactly at the end of a
+                # message, inside the held-back tail. safe_len only bounds how much
+                # marker-free payload may be flushed.
+                si = buf.find(STDOUT_PREFIX)
+                ei = buf.find(STDERR_PREFIX)
 
                 next_idx = -1
                 next_kind: str | None = None

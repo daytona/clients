@@ -314,7 +314,11 @@ Adds arbitrary Dockerfile-like commands to the image.
 **Arguments**:
 
 - `*dockerfile_commands` - The commands to add to the Dockerfile.
-- `context_dir` - Path | str | None: The path to the context directory.
+- `context_dir` - Path | str | None: The path to the context directory. Files excluded by its
+  ``.dockerignore`` are not uploaded. A COPY source reached through a linked
+  directory is matched by the path it resolves to in the context as well. When the
+  rules exclude it, it is left out without an error, just as excluded entries of a
+  directory are left out.
 - `strict_context` - bool: When True, a COPY source that resolves outside context_dir is
   rejected instead of read. Requires context_dir, so that the boundary is explicit
   rather than taken from the working directory. Sources that legitimately live
@@ -343,12 +347,20 @@ def from_dockerfile(path: str | Path,
 
 Creates an Image from an existing Dockerfile.
 
+The Dockerfile's directory is the build context. Like Docker, files excluded by
+``<Dockerfile name>.dockerignore`` next to the Dockerfile, or else by ``.dockerignore`` in
+the context, are not uploaded. A COPY source reached through a linked directory is matched
+by the path it resolves to in the context as well. When the rules exclude it, it is left out
+without an error, just as excluded entries of a directory are left out.
+
 **Arguments**:
 
 - `path` - str | Path: The path to the Dockerfile.
 - `strict_context` - bool: When True, a COPY source that resolves outside the Dockerfile's
   directory is rejected instead of read. Sources that legitimately live elsewhere
-  belong in add_local_file or add_local_dir.
+  belong in add_local_file or add_local_dir. The Dockerfile itself is covered too:
+  a Dockerfile that resolves outside its own directory, for example a symbolic link
+  to a file elsewhere, is rejected before it is read.
   
 
 **Returns**:
@@ -425,4 +437,6 @@ Context for an image.
 
 - `source_path` _str_ - The path to the source file or directory.
 - `archive_path` _str | None_ - The path inside the archive file in object storage.
+- `dockerignore_path` _str | None_ - The ``.dockerignore`` of the build context the source belongs
+  to. Entries it excludes are not uploaded.
 

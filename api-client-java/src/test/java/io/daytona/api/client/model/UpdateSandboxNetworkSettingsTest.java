@@ -61,4 +61,12 @@ public class UpdateSandboxNetworkSettingsTest {
         // TODO: test domainAllowList
     }
 
+    /**
+     * Test the property 'outboundProxyUrl'
+     */
+    @Test
+    public void outboundProxyUrlTest() {
+        // TODO: test outboundProxyUrl
+    }
+
 }

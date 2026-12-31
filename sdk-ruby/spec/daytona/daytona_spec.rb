@@ -6,9 +6,10 @@
 RSpec.describe Daytona::Daytona do
   let(:config) { build_config }
   let(:api_client) do
-    double('ApiClient', default_headers: {}).tap do |client|
+    double('ApiClient', default_headers: {}, config: DaytonaApiClient::Configuration.new).tap do |client|
       allow(client).to receive(:user_agent=)
       allow(client).to receive(:update_params_for_auth!)
+      allow(client).to receive(:dup) { double('ApiClient copy', 'config=': nil) }
     end
   end
   let(:sandbox_api) { instance_double(DaytonaApiClient::SandboxApi) }
@@ -49,7 +50,7 @@ RSpec.describe Daytona::Daytona do
       expect(daytona.snapshot).to be_a(Daytona::SnapshotService)
     end
 
-    it 'creates and connects an event dispatcher by default' do
+    it 'creates an event dispatcher by default without connecting it' do
       described_class.new(config)
 
       expect(Daytona::EventDispatcher).to have_received(:new).with(
@@ -59,7 +60,8 @@ RSpec.describe Daytona::Daytona do
         source: 'sdk-ruby',
         sdk_version: Daytona::Sdk::VERSION
       )
-      expect(event_dispatcher).to have_received(:ensure_connected)
+      # The dispatcher connects lazily, when a sandbox wait first subscribes.
+      expect(event_dispatcher).not_to have_received(:ensure_connected)
       expect(Daytona::EventSubscriptionManager).to have_received(:new).with(event_dispatcher)
     end
 
@@ -92,7 +94,7 @@ RSpec.describe Daytona::Daytona do
       described_class.new(build_config(use_deprecated_polling: false))
 
       expect(Daytona::EventDispatcher).to have_received(:new)
-      expect(event_dispatcher).to have_received(:ensure_connected)
+      expect(event_dispatcher).not_to have_received(:ensure_connected)
     ensure
       original ? ENV['DAYTONA_USE_DEPRECATED_POLLING'] = original : ENV.delete('DAYTONA_USE_DEPRECATED_POLLING')
     end
@@ -175,6 +177,41 @@ RSpec.describe Daytona::Daytona do
 
       expect { described_class.new(bad_config) }
         .to raise_error(Daytona::Sdk::Error, /DAYTONA_ORGANIZATION_ID is required/)
+    end
+  end
+
+  describe '#create target' do
+    before { allow(sandbox_api).to receive(:create_sandbox).and_return(sandbox_dto) }
+
+    it 'lets a snapshot create target override the client target' do
+      described_class.new(build_config(target: 'us')).create(Daytona::CreateSandboxFromSnapshotParams.new(target: 'eu'))
+
+      expect(sandbox_api).to have_received(:create_sandbox) { |request| expect(request.target).to eq('eu') }
+    end
+
+    it 'lets an image create target override the client target' do
+      params = Daytona::CreateSandboxFromImageParams.new(image: 'python:3.12', target: 'eu')
+      described_class.new(build_config(target: 'us')).create(params)
+
+      expect(sandbox_api).to have_received(:create_sandbox) { |request| expect(request.target).to eq('eu') }
+    end
+
+    it 'falls back to the client target when create omits it' do
+      described_class.new(build_config(target: 'us')).create(Daytona::CreateSandboxFromSnapshotParams.new)
+
+      expect(sandbox_api).to have_received(:create_sandbox) { |request| expect(request.target).to eq('us') }
+    end
+
+    it 'falls back to the client target when create passes a blank target' do
+      described_class.new(build_config(target: 'us')).create(Daytona::CreateSandboxFromSnapshotParams.new(target: ''))
+
+      expect(sandbox_api).to have_received(:create_sandbox) { |request| expect(request.target).to eq('us') }
+    end
+
+    it 'omits target when neither the client nor create sets it' do
+      described_class.new(build_config(target: nil)).create(Daytona::CreateSandboxFromSnapshotParams.new)
+
+      expect(sandbox_api).to have_received(:create_sandbox) { |request| expect(request.target).to be_nil }
     end
   end
 
@@ -350,6 +387,20 @@ RSpec.describe Daytona::Daytona do
       end
     end
 
+    it 'sends rank-ordered resources separately from scalar resources' do
+      params = Daytona::CreateSandboxFromImageParams.new(
+        image: 'ruby:3.4', resources: Daytona::Resources.new(gpu: 16, cpu_per_node: [2, 4], memory: 64)
+      )
+      allow(sandbox_api).to receive(:create_sandbox).and_return(sandbox_dto)
+
+      described_class.new(config).create(params)
+
+      expect(sandbox_api).to have_received(:create_sandbox) do |request|
+        expect(request.to_hash).to include(cpuPerNode: [2, 4], memory: 64)
+        expect(request.to_hash.keys).not_to include(:cpu, :memoryPerNode, :diskPerNode)
+      end
+    end
+
     it 'creates a sandbox from an image object and passes resources and network settings' do
       image = Daytona::Image.base('python:3.12').workdir('/workspace')
       params = Daytona::CreateSandboxFromImageParams.new(
@@ -367,6 +418,7 @@ RSpec.describe Daytona::Daytona do
       expect(Daytona::SnapshotService).to have_received(:process_image_context).with(object_storage_api, image)
       expect(sandbox_api).to have_received(:create_sandbox) do |request|
         expect(request.build_info.context_hashes).to eq(['hash-1'])
+        expect(request.to_hash.keys).not_to include(:cpuPerNode, :memoryPerNode, :diskPerNode)
         expect(request.cpu).to eq(2)
         expect(request.memory).to eq(4)
         expect(request.disk).to eq(8)
@@ -427,7 +479,7 @@ RSpec.describe Daytona::Daytona do
     end
 
     it 'waits for the sandbox to start when the API returns a non-started state' do
-      pending_sandbox = instance_double(Daytona::Sandbox, state: 'pending')
+      pending_sandbox = instance_double(Daytona::Sandbox, id: 'sandbox-123', state: 'pending')
       allow(Daytona::Sandbox).to receive(:new).and_return(pending_sandbox)
       allow(pending_sandbox).to receive(:wait_for_sandbox_start)
       allow(sandbox_api).to receive(:create_sandbox).and_return(build_sandbox_dto(state: 'pending'))
@@ -436,6 +488,151 @@ RSpec.describe Daytona::Daytona do
                                                                                       language: :python))
 
       expect(pending_sandbox).to have_received(:wait_for_sandbox_start)
+    end
+
+    it 'waits for the sandbox to start within the given timeout' do
+      pending_sandbox = instance_double(Daytona::Sandbox, id: 'sandbox-123', state: 'pending')
+      allow(Daytona::Sandbox).to receive(:new).and_return(pending_sandbox)
+      allow(pending_sandbox).to receive(:wait_for_sandbox_start)
+      allow(sandbox_api).to receive(:create_sandbox).and_return(build_sandbox_dto(state: 'pending'))
+
+      described_class.new(config).create(Daytona::CreateSandboxFromSnapshotParams.new(snapshot: 'snap-1'),
+                                         timeout: 300)
+
+      expect(pending_sandbox).to have_received(:wait_for_sandbox_start) do |remaining|
+        expect(remaining).to be_between(299, 300)
+      end
+    end
+
+    it 'waits for the sandbox to start without a timeout when timeout is NO_TIMEOUT' do
+      pending_sandbox = instance_double(Daytona::Sandbox, id: 'sandbox-123', state: 'pending')
+      allow(Daytona::Sandbox).to receive(:new).and_return(pending_sandbox)
+      allow(pending_sandbox).to receive(:wait_for_sandbox_start)
+      allow(sandbox_api).to receive(:create_sandbox).and_return(build_sandbox_dto(state: 'pending'))
+
+      described_class.new(config).create(Daytona::CreateSandboxFromSnapshotParams.new(snapshot: 'snap-1'),
+                                         timeout: Daytona::Sandbox::NO_TIMEOUT)
+
+      expect(pending_sandbox).to have_received(:wait_for_sandbox_start)
+        .with(Daytona::Sandbox::NO_TIMEOUT)
+    end
+
+    it 'raises when timeout is negative' do
+      expect do
+        described_class.new(config).create(Daytona::CreateSandboxFromSnapshotParams.new(snapshot: 'snap-1'),
+                                           timeout: -1)
+      end.to raise_error(Daytona::Sdk::Error, /Timeout must be a non-negative number/)
+    end
+
+    context 'when the sandbox does not start' do
+      let(:pending_sandbox) { instance_double(Daytona::Sandbox, id: 'sandbox-123', state: 'pending') }
+      let(:params) { Daytona::CreateSandboxFromSnapshotParams.new(snapshot: 'snap-1') }
+
+      before do
+        allow(Daytona::Sandbox).to receive(:new).and_return(pending_sandbox)
+        allow(sandbox_api).to receive(:create_sandbox).and_return(build_sandbox_dto(state: 'pending'))
+      end
+
+      it 'raises a start timeout naming the created sandbox' do
+        timeout_error = Daytona::Sdk::TimeoutError.new(
+          'Sandbox sandbox-123 failed to start within the 59.9 seconds timeout period'
+        )
+        allow(pending_sandbox).to receive(:wait_for_sandbox_start).and_raise(timeout_error)
+
+        expect { described_class.new(config).create(params) }.to raise_error(Daytona::Sdk::TimeoutError) { |error|
+          expect(error.message).to eq(
+            'Failed to create and start sandbox within 60 seconds. Operation timed out. Sandbox sandbox-123 ' \
+            'was created before the timeout and may still be starting. Use daytona.get(\'sandbox-123\') to ' \
+            'check on it, and pass the returned Sandbox to daytona.delete() to remove it.'
+          )
+          expect(error.sandbox_id).to eq('sandbox-123')
+          expect(error.cause).to be(timeout_error)
+        }
+      end
+
+      it 'raises a queue timeout unchanged' do
+        queue_error = Daytona::Sdk::QueueTimeoutError.new('Sandbox sandbox-123 was destroyed after waiting')
+        allow(pending_sandbox).to receive(:wait_for_sandbox_start).and_raise(queue_error)
+
+        expect { described_class.new(config).create(params) }.to raise_error(queue_error)
+      end
+
+      it 'raises a spot eviction unchanged' do
+        evicted_error = Daytona::Sdk::SpotEvictedError.new('Sandbox sandbox-123 was evicted by spot preemption')
+        allow(pending_sandbox).to receive(:wait_for_sandbox_start).and_raise(evicted_error)
+
+        expect { described_class.new(config).create(params) }.to raise_error(evicted_error)
+      end
+    end
+
+    it 'wraps a timed out create request as a TimeoutError' do
+      allow(sandbox_api).to receive(:create_sandbox).and_raise(DaytonaApiClient::ApiError.new(code: 504))
+
+      expect do
+        described_class.new(config).create(Daytona::CreateSandboxFromSnapshotParams.new(snapshot: 'snap-1'))
+      end.to raise_error(Daytona::Sdk::TimeoutError, /Failed to create sandbox/) { |error|
+        expect(error.status_code).to eq(504)
+        expect(error.sandbox_id).to be_nil
+      }
+    end
+
+    context 'when sending the create request' do
+      let(:daytona) { described_class.new(config) }
+      let(:params) { Daytona::CreateSandboxFromSnapshotParams.new(snapshot: 'snap-1') }
+
+      before do
+        allow(DaytonaApiClient::ApiClient).to receive(:new).and_call_original
+        allow(sandbox_api).to receive(:create_sandbox).and_return(build_sandbox_dto)
+      end
+
+      it 'bounds it by what is left of the timeout, keeping the settings of api_client' do
+        daytona.api_client.default_headers['X-Custom'] = 'kept'
+
+        daytona.create(params, timeout: 300)
+
+        expect(DaytonaApiClient::SandboxApi).to have_received(:new).with(
+          having_attributes(
+            config: having_attributes(timeout: be_between(299, 300), host: daytona.api_client.config.host),
+            default_headers: include('X-Custom' => 'kept')
+          )
+        ).once
+        expect(daytona.api_client.config.timeout).to eq(0)
+      end
+
+      it 'sends it without an HTTP timeout when timeout is NO_TIMEOUT' do
+        daytona.create(params, timeout: Daytona::Sandbox::NO_TIMEOUT)
+
+        # Once for sandbox_api, once for the create request.
+        expect(DaytonaApiClient::SandboxApi).to have_received(:new)
+          .with(having_attributes(config: having_attributes(timeout: 0))).twice
+      end
+    end
+
+    it 'raises a TimeoutError without a sandbox_id when the create request times out' do
+      request_error = DaytonaApiClient::ApiError.new('Connection timed out')
+      allow(sandbox_api).to receive(:create_sandbox).and_raise(request_error)
+
+      expect do
+        described_class.new(config).create(Daytona::CreateSandboxFromSnapshotParams.new(snapshot: 'snap-1'),
+                                           timeout: 5)
+      end.to raise_error(
+        Daytona::Sdk::TimeoutError, 'Failed to create and start sandbox within 5 seconds. Operation timed out.'
+      ) { |error|
+        expect(error.sandbox_id).to be_nil
+        expect(error.cause).to be(request_error)
+      }
+    end
+
+    it 'does not send the create request once the timeout has run out' do
+      allow(sandbox_api).to receive(:create_sandbox)
+      daytona = described_class.new(config)
+      allow(Process).to receive(:clock_gettime).and_call_original
+      allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_return(0.0, 5.0)
+
+      expect do
+        daytona.create(Daytona::CreateSandboxFromSnapshotParams.new(snapshot: 'snap-1'), timeout: 5)
+      end.to raise_error(Daytona::Sdk::TimeoutError, /within 5 seconds/) { |error| expect(error.sandbox_id).to be_nil }
+      expect(sandbox_api).not_to have_received(:create_sandbox)
     end
 
     it 'streams build logs for pending builds when a callback is provided' do
@@ -465,13 +662,191 @@ RSpec.describe Daytona::Daytona do
       end
     end
 
+    context 'when the build stays pending' do
+      let(:build_response) { build_sandbox_dto(id: 'sb-1', state: DaytonaApiClient::SandboxState::PENDING_BUILD) }
+      let(:started_response) { build_sandbox_dto(id: 'sb-1', state: DaytonaApiClient::SandboxState::STARTED) }
+      let(:build_logs) { double('BuildLogsResponse', url: 'https://logs.example.com/build') }
+      let(:params) { Daytona::CreateSandboxFromSnapshotParams.new(snapshot: 'snap-1') }
+      let(:daytona) { described_class.new(config) }
+
+      before do
+        allow(sandbox_api).to receive(:create_sandbox).and_return(build_response)
+        # A second poll reports STARTED, so a wrongly timed check ends the loop instead of hanging the spec.
+        allow(sandbox_api).to receive(:get_sandbox).with('sb-1').and_return(build_response, started_response)
+        allow(sandbox_api).to receive(:get_build_logs_url).with('sb-1').and_return(build_logs)
+        allow(sandbox_api).to receive(:api_client).and_return(api_client)
+        allow(Daytona::Util).to receive(:stream_async)
+        # The clock only moves while create sleeps between polls.
+        clock = 0.0
+        allow(Process).to receive(:clock_gettime).and_call_original
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock }
+        allow_any_instance_of(described_class).to receive(:sleep) { |_daytona, seconds| clock += seconds }
+      end
+
+      it 'raises a TimeoutError naming the sandbox once the timeout runs out' do
+        expect do
+          daytona.create(params, timeout: 1, on_snapshot_create_logs: proc { |_chunk| })
+        end.to raise_error(Daytona::Sdk::TimeoutError, /within 1 seconds/) { |error|
+          expect(error.sandbox_id).to eq('sb-1')
+          expect(error.cause.message).to eq('Sandbox build has been pending for more than 1 seconds')
+        }
+        # The pause between polls used up the timeout, so no poll is sent.
+        expect(sandbox_api).not_to have_received(:get_sandbox)
+      end
+
+      it 'keeps waiting when timeout is NO_TIMEOUT' do
+        daytona.create(params, timeout: Daytona::Sandbox::NO_TIMEOUT, on_snapshot_create_logs: proc { |_chunk| })
+
+        expect(sandbox_api).to have_received(:get_sandbox).with('sb-1').twice
+      end
+
+      it 'does not sleep past the timeout' do
+        clock = 0.0
+        sleeps = []
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock }
+        allow(sandbox_api).to receive(:create_sandbox) do
+          clock = 9.5
+          build_response
+        end
+        allow_any_instance_of(described_class).to receive(:sleep) do |_daytona, seconds|
+          sleeps << seconds
+          clock += seconds
+        end
+
+        expect do
+          daytona.create(params, timeout: 10, on_snapshot_create_logs: proc { |_chunk| })
+        end.to raise_error(Daytona::Sdk::TimeoutError, /within 10 seconds/)
+        expect(sleeps).to eq([0.5])
+      end
+
+      it 'skips the build logs and returns a started sandbox when the last poll answers after the timeout' do
+        clock = 0.0
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock }
+        allow(sandbox_api).to receive(:get_sandbox).with('sb-1') do
+          clock = 5.0
+          started_response
+        end
+
+        result = daytona.create(params, timeout: 3, on_snapshot_create_logs: proc { |_chunk| })
+
+        expect(result).to eq(sandbox)
+        expect(sandbox_api).not_to have_received(:get_build_logs_url)
+        expect(Daytona::Util).not_to have_received(:stream_async)
+      end
+
+      context 'with a real API client' do
+        let(:clients) { [] }
+        let(:poll_timeouts) { [] }
+
+        before do
+          allow(DaytonaApiClient::ApiClient).to receive(:new).and_call_original
+          allow(DaytonaApiClient::SandboxApi).to receive(:new) do |client|
+            clients << client
+            sandbox_api
+          end
+          # The requests go through the last API client copied.
+          allow(sandbox_api).to receive(:get_sandbox).with('sb-1') do
+            poll_timeouts << clients.last.config.timeout
+            poll_timeouts.size == 1 ? build_response : started_response
+          end
+          allow(sandbox_api).to receive(:get_build_logs_url).with('sb-1') do
+            poll_timeouts << clients.last.config.timeout
+            build_logs
+          end
+        end
+
+        it 'bounds each request by what is left of the timeout, copying the API client once' do
+          daytona.create(params, timeout: 10, on_snapshot_create_logs: proc { |_chunk| })
+
+          expect(poll_timeouts).to eq([9.0, 8.0, 8.0])
+          # sandbox_api, the create request, and the build wait.
+          expect(clients.size).to eq(3)
+          expect(daytona.api_client.config.timeout).to eq(0)
+        end
+
+        it 'keeps a shorter timeout of the API client' do
+          daytona.api_client.config.timeout = 2
+
+          daytona.create(params, timeout: 10, on_snapshot_create_logs: proc { |_chunk| })
+
+          expect(poll_timeouts).to eq([2, 2, 2])
+        end
+
+        it 'sends the requests through sandbox_api when timeout is NO_TIMEOUT' do
+          daytona.create(params, timeout: Daytona::Sandbox::NO_TIMEOUT, on_snapshot_create_logs: proc { |_chunk| })
+
+          expect(poll_timeouts).to eq([0, 0, 0])
+          # sandbox_api and the create request only.
+          expect(clients.size).to eq(2)
+        end
+
+        it 'raises a TimeoutError naming the sandbox when a poll times out at the deadline' do
+          request_error = DaytonaApiClient::ApiError.new('Connection timed out')
+          allow(sandbox_api).to receive(:get_sandbox).with('sb-1').and_raise(request_error)
+
+          expect do
+            daytona.create(params, timeout: 10, on_snapshot_create_logs: proc { |_chunk| })
+          end.to raise_error(Daytona::Sdk::TimeoutError, /Sandbox sb-1 was created before the timeout/) { |error|
+            expect(error.sandbox_id).to eq('sb-1')
+            expect(error.cause.message).to eq('Sandbox build has been pending for more than 10 seconds')
+          }
+        end
+
+        it 'gives the read after a failed build logs request its own timeout' do
+          destroyed_response = build_sandbox_dto(
+            id: 'sb-1', state: DaytonaApiClient::SandboxState::DESTROYED,
+            queue_timeout: 1, queue_timed_out_at: '2026-09-29T10:00:00Z'
+          )
+          destroyed_sandbox = instance_double(Daytona::Sandbox, id: 'sb-1',
+                                                                state: DaytonaApiClient::SandboxState::DESTROYED)
+          allow(sandbox_api).to receive(:get_sandbox).with('sb-1') do
+            poll_timeouts << clients.last.config.timeout
+            poll_timeouts.size == 1 ? started_response : destroyed_response
+          end
+          allow(sandbox_api).to receive(:get_build_logs_url).with('sb-1')
+                                                            .and_raise(DaytonaApiClient::ApiError.new(code: 404))
+          allow(Daytona::Sandbox).to receive(:new).and_return(destroyed_sandbox)
+          allow(destroyed_sandbox).to receive(:wait_for_sandbox_start)
+                                  .and_raise(Daytona::Sdk::QueueTimeoutError, 'waited for a runner')
+
+          expect do
+            daytona.create(params, timeout: 1.5, on_snapshot_create_logs: proc { |_chunk| })
+          end.to raise_error(Daytona::Sdk::QueueTimeoutError)
+          expect(poll_timeouts).to eq([0.5, 5.0])
+        end
+
+        it 'raises a timed out request as the request error under NO_TIMEOUT' do
+          allow(sandbox_api).to receive(:get_sandbox).with('sb-1')
+                                                     .and_raise(DaytonaApiClient::ApiError.new('Connection timed out'))
+
+          expect do
+            daytona.create(params, timeout: Daytona::Sandbox::NO_TIMEOUT, on_snapshot_create_logs: proc { |_chunk| })
+          end.to raise_error(Daytona::Sdk::Error, /Failed to create sandbox: Connection timed out/) { |error|
+            expect(error).not_to be_a(Daytona::Sdk::TimeoutError)
+          }
+        end
+
+        it 'raises the request error when the shorter timeout of the API client fires' do
+          daytona.api_client.config.timeout = 2
+          allow(sandbox_api).to receive(:get_sandbox).with('sb-1')
+                                                     .and_raise(DaytonaApiClient::ApiError.new('Connection timed out'))
+
+          expect do
+            daytona.create(params, timeout: 10, on_snapshot_create_logs: proc { |_chunk| })
+          end.to raise_error(Daytona::Sdk::Error, /Failed to create sandbox: Connection timed out/) { |error|
+            expect(error).not_to be_a(Daytona::Sdk::TimeoutError)
+          }
+        end
+      end
+    end
+
     it 'falls through to the start wait when fetching build logs fails for a queue timed out sandbox' do
       build_response = build_sandbox_dto(id: 'sb-1', state: DaytonaApiClient::SandboxState::PENDING_BUILD)
       destroyed_response = build_sandbox_dto(
         id: 'sb-1', state: DaytonaApiClient::SandboxState::DESTROYED,
         queue_timeout: 1, queue_timed_out_at: '2026-09-29T10:00:00Z'
       )
-      destroyed_sandbox = instance_double(Daytona::Sandbox, state: DaytonaApiClient::SandboxState::DESTROYED)
+      destroyed_sandbox = instance_double(Daytona::Sandbox, id: 'sb-1', state: DaytonaApiClient::SandboxState::DESTROYED)
       queue_error = Daytona::Sdk::QueueTimeoutError.new('Sandbox sb-1 was destroyed after waiting for a runner')
 
       allow(sandbox_api).to receive(:create_sandbox).and_return(build_response)
@@ -489,6 +864,27 @@ RSpec.describe Daytona::Daytona do
           on_snapshot_create_logs: proc { |_chunk| }
         )
       end.to raise_error(Daytona::Sdk::QueueTimeoutError, /waiting for a runner/)
+    end
+
+    it 'names the created sandbox when fetching build logs times out' do
+      build_response = build_sandbox_dto(id: 'sb-1', state: DaytonaApiClient::SandboxState::PENDING_BUILD)
+      building_response = build_sandbox_dto(id: 'sb-1', state: DaytonaApiClient::SandboxState::BUILDING_SNAPSHOT)
+
+      allow(sandbox_api).to receive(:create_sandbox).and_return(build_response)
+      allow(sandbox_api).to receive(:get_sandbox).with('sb-1').and_return(building_response)
+      allow(sandbox_api).to receive(:get_build_logs_url).with('sb-1')
+                                                        .and_raise(DaytonaApiClient::ApiError.new(code: 504))
+      allow_any_instance_of(described_class).to receive(:sleep)
+
+      expect do
+        described_class.new(config).create(
+          Daytona::CreateSandboxFromSnapshotParams.new(snapshot: 'snap-1', language: :python),
+          on_snapshot_create_logs: proc { |_chunk| }
+        )
+      end.to raise_error(Daytona::Sdk::TimeoutError, /Sandbox sb-1 was created before the timeout/) { |error|
+        expect(error.sandbox_id).to eq('sb-1')
+        expect(error.status_code).to eq(504)
+      }
     end
 
     it 're-raises the build logs error when the sandbox is still alive' do
@@ -541,6 +937,17 @@ RSpec.describe Daytona::Daytona do
       result = described_class.new(config).list
 
       expect(result).to be_a(Enumerator)
+    end
+
+    it 'skips a deleted gang before creating a subscribed sandbox handle' do
+      allow(sandbox_dto).to receive(:gpu).and_return(16)
+      allow(sandbox_api).to receive(:list_sandboxes).and_return(single_page_response)
+      allow(sandbox_api).to receive(:get_sandbox).with(sandbox_dto.id)
+                                                 .and_raise(DaytonaApiClient::ApiError.new(code: 404,
+                                                                                           message: 'Not found'))
+
+      expect(described_class.new(config).list.to_a).to be_empty
+      expect(Daytona::Sandbox).not_to have_received(:new)
     end
 
     it 'yields sandboxes from a single page' do

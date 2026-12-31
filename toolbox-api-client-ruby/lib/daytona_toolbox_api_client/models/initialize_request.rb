@@ -15,11 +15,32 @@ require 'time'
 
 module DaytonaToolboxApiClient
   class InitializeRequest < ApiModelBase
+    attr_accessor :extra_labels
+
+    attr_accessor :organization_id
+
+    attr_accessor :otel_endpoint
+
+    attr_accessor :region_id
+
+    attr_accessor :sandbox_id
+
+    attr_accessor :service_name
+
+    attr_accessor :snapshot
+
     attr_accessor :token
 
     # Attribute mapping from ruby-style variable name to JSON key.
     def self.attribute_map
       {
+        :'extra_labels' => :'extraLabels',
+        :'organization_id' => :'organizationId',
+        :'otel_endpoint' => :'otelEndpoint',
+        :'region_id' => :'regionId',
+        :'sandbox_id' => :'sandboxId',
+        :'service_name' => :'serviceName',
+        :'snapshot' => :'snapshot',
         :'token' => :'token'
       }
     end
@@ -37,6 +58,13 @@ module DaytonaToolboxApiClient
     # Attribute type mapping.
     def self.openapi_types
       {
+        :'extra_labels' => :'String',
+        :'organization_id' => :'String',
+        :'otel_endpoint' => :'String',
+        :'region_id' => :'String',
+        :'sandbox_id' => :'String',
+        :'service_name' => :'String',
+        :'snapshot' => :'String',
         :'token' => :'String'
       }
     end
@@ -63,6 +91,34 @@ module DaytonaToolboxApiClient
         h[k.to_sym] = v
       }
 
+      if attributes.key?(:'extra_labels')
+        self.extra_labels = attributes[:'extra_labels']
+      end
+
+      if attributes.key?(:'organization_id')
+        self.organization_id = attributes[:'organization_id']
+      end
+
+      if attributes.key?(:'otel_endpoint')
+        self.otel_endpoint = attributes[:'otel_endpoint']
+      end
+
+      if attributes.key?(:'region_id')
+        self.region_id = attributes[:'region_id']
+      end
+
+      if attributes.key?(:'sandbox_id')
+        self.sandbox_id = attributes[:'sandbox_id']
+      end
+
+      if attributes.key?(:'service_name')
+        self.service_name = attributes[:'service_name']
+      end
+
+      if attributes.key?(:'snapshot')
+        self.snapshot = attributes[:'snapshot']
+      end
+
       if attributes.key?(:'token')
         self.token = attributes[:'token']
       end
@@ -88,6 +144,13 @@ module DaytonaToolboxApiClient
     def ==(o)
       return true if self.equal?(o)
       self.class == o.class &&
+          extra_labels == o.extra_labels &&
+          organization_id == o.organization_id &&
+          otel_endpoint == o.otel_endpoint &&
+          region_id == o.region_id &&
+          sandbox_id == o.sandbox_id &&
+          service_name == o.service_name &&
+          snapshot == o.snapshot &&
           token == o.token
     end
 
@@ -100,7 +163,7 @@ module DaytonaToolboxApiClient
     # Calculates hash code according to all attributes.
     # @return [Integer] Hash code
     def hash
-      [token].hash
+      [extra_labels, organization_id, otel_endpoint, region_id, sandbox_id, service_name, snapshot, token].hash
     end
 
     # Builds the object from hash

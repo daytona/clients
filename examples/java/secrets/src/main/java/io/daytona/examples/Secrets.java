@@ -20,13 +20,14 @@ public class Secrets {
     public static void main(String[] args) {
         try (Daytona daytona = new Daytona()) {
             // Create an organization secret. The plaintext value is stored encrypted and is
-            // never returned by the API again. Use hosts to restrict where the value may be sent.
+            // never returned by the API again. Use hosts to restrict HTTPS header substitution.
+            // Omitted or empty hosts permit any HTTPS destination.
             String secretName = "example-api-key-" + System.currentTimeMillis();
             CreateSecretParams createParams = new CreateSecretParams();
             createParams.setName(secretName);
             createParams.setValue("sk-ant-example-secret-value");
             createParams.setDescription("Example secret created by the Daytona SDK");
-            createParams.setHosts(List.of("api.anthropic.com", "*.anthropic.com"));
+            createParams.setHosts(List.of("api.anthropic.com"));
             Secret secret = daytona.secret().create(createParams);
             System.out.println("Created secret '" + secret.getName() + "' (id: " + secret.getId() + ")");
             // The injected env var holds this opaque placeholder, never the plaintext value.
@@ -55,12 +56,17 @@ public class Secrets {
 
             try {
                 // Inside the sandbox the env var holds the opaque placeholder, never the plaintext.
-                // The real value is substituted transparently only on outbound requests to the
-                // secret's allowed hosts (here api.anthropic.com / *.anthropic.com).
+                // Keep Daytona client credentials on the trusted host, not in the sandbox.
+                // The egress proxy substitutes placeholders only in HTTPS request headers, including
+                // HTTP Basic credentials containing the placeholder, to allowed hosts (here api.anthropic.com).
+                // Bodies and WebSocket frames keep literal placeholders. Plain HTTP header or URL
+                // placeholders are refused: HTTP 502 through the explicit proxy, or a dropped
+                // connection through the transparent proxy. On proxy-terminated connections,
+                // URL/query placeholders and disallowed-secret header placeholders return HTTP 502.
                 ExecuteResponse result = sandbox.process.executeCommand("echo $ANTHROPIC_API_KEY");
                 System.out.println("ANTHROPIC_API_KEY inside sandbox: " + result.getResult().trim());
 
-                // Rotate the secret value and narrow its allowed hosts. Null fields are left unchanged.
+                // Rotate the secret value, keeping the same allowed host. Omitted fields are unchanged.
                 UpdateSecretParams updateParams = new UpdateSecretParams();
                 updateParams.setValue("sk-ant-rotated-value");
                 updateParams.setHosts(List.of("api.anthropic.com"));

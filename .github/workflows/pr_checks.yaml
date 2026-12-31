@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - 'release/**'
 
 permissions:
   contents: read
@@ -24,7 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.work
           cache: true
@@ -54,15 +55,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.work
           cache: true
           cache-dependency-path: '**/go.sum'
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6
         with:
-          version: v2.6.2
+          version: v2.14.0
           working-directory: ${{ matrix.working-directory }}
           args: --timeout=5m ./...
       - name: format
@@ -101,6 +102,12 @@ jobs:
         with:
           run-go-work-sync: 'false'
           install-swag: 'false'
+      - name: Check request media types in the vendored specs
+        run: |
+          node --test hack/check-request-media-types.test.mjs
+          out="$(node hack/check-request-media-types.mjs)"
+          echo "$out"
+          grep -q '^Request media types declared in .*openapi-specs/toolbox\.json' <<<"$out" || { echo "::error::the request media type check did not run on the vendored specs"; exit 1; }
       - name: Generate clients and docs
         run: |
           source "$(poetry env info --path)/bin/activate"
@@ -115,7 +122,7 @@ jobs:
           GONOSUMDB=github.com/daytona/clients go work sync
           git diff --exit-code || (echo "Generated clients, docs, formatting, or workspace files are out of date." && exit 1)
       - name: Upload SDK docs artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: sdk-docs
           path: artifacts/sdk-docs
@@ -128,7 +135,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
       - run: corepack enable
@@ -167,6 +174,54 @@ jobs:
       - name: Run tests
         run: yarn test
 
+  # The Python SDK and API clients on the oldest (lowest-direct: every direct
+  # dependency at its floor) and the newest dependency releases their ranges
+  # allow, so neither end of a range is untested. Python 3.14 is left out: the
+  # pydantic floor (2.8) has no wheels there, and Image.debian_slim() refuses
+  # 3.14 as its default Python version. The test tools stay at their floors
+  # too: pytest-asyncio 1.x needs a newer typing-extensions than its floor.
+  python-dependency-ranges:
+    name: Python (${{ matrix.python }}, ${{ matrix.resolution }} dependencies)
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: '3.10', resolution: lowest-direct }
+          - { python: '3.12', resolution: lowest-direct }
+          - { python: '3.13', resolution: lowest-direct }
+          - { python: '3.10', resolution: highest }
+          - { python: '3.12', resolution: highest }
+          - { python: '3.13', resolution: highest }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # Pinned: the lowest-direct resolution should not change with uv releases.
+          version: '0.13.6'
+      - name: Install the SDK and API clients
+        env:
+          RESOLUTION: ${{ matrix.resolution }}
+        run: |
+          set -euo pipefail
+          uv venv --python "$(command -v python)" .venv-deps
+          VIRTUAL_ENV=.venv-deps uv pip install --resolution "$RESOLUTION" \
+            -e ./sdk-python -e ./api-client-python -e ./api-client-python-async \
+            -e ./toolbox-api-client-python -e ./toolbox-api-client-python-async \
+            -e ./analytics-api-client-python -e ./analytics-api-client-python-async \
+            "pytest>=8" "pytest-asyncio>=0.24" "pytest-timeout>=2" "packaging>=24"
+          VIRTUAL_ENV=.venv-deps uv pip list
+      - name: Every requirement is at its floor
+        if: matrix.resolution == 'lowest-direct'
+        run: .venv-deps/bin/python hack/python-floors-check.py
+      - name: SDK unit tests
+        run: .venv-deps/bin/python -m pytest sdk-python/tests/ -q --ignore=sdk-python/tests/test_e2e.py --ignore=sdk-python/tests/test_async_e2e.py
+
   build:
     name: Build clients
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -179,6 +234,36 @@ jobs:
         run: |
           source "$(poetry env info --path)/bin/activate"
           VERSION=v0.0.0-dev yarn build --nxBail=true
+
+  release-scripts:
+    name: Release scripts
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - name: npm latest guard
+        run: bash hack/npm-latest-guard.test.sh
+      - name: npm publish skips published versions
+        run: bash hack/npm-publish.test.sh
+      - name: Stable 2.x release check
+        run: bash hack/stable-v2-release.test.sh
+      - name: Homebrew tap dispatch
+        run: bash hack/homebrew-tap-dispatch.test.sh
+      - name: Release jobs run behind the approval
+        run: bash hack/release-approval.test.sh
+      - name: CLI release assets and the install-v0 scripts
+        run: bash cli/hack/stage-release-assets.test.sh
+      - name: Ruby client path parameter postprocess
+        run: bash hack/ruby-client/postprocess.test.sh
+      - name: Generated clients follow no redirects
+        run: |
+          bash hack/ruby-client/no-redirects.test.sh
+          bash hack/python-client/no-redirects.test.sh
+          bash hack/java-client/no-redirects.test.sh
 
   license-check:
     name: License headers

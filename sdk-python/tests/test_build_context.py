@@ -70,9 +70,7 @@ def access(bucket="customer-bucket"):
 def context_image(tmp_path):
     source = tmp_path / "context.txt"
     source.write_text("offline build context")
-    image = Image.base("alpine:3.21")
-    image._context_list = [SimpleNamespace(source_path=str(source), archive_path="context.txt")]
-    return image
+    return Image.base("alpine:3.21").dockerfile_commands(["COPY context.txt /context.txt"], tmp_path)
 
 
 @pytest.fixture
@@ -157,8 +155,8 @@ async def test_snapshot_region_capture_and_credential_free_metadata(mode, contex
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("target", ["custom", None])
-async def test_sandbox_from_image_uses_captured_target(mode, context_image, transport, monkeypatch, target):
+@pytest.mark.parametrize("target,override", [("custom", None), ("custom", "override"), (None, None)])
+async def test_sandbox_from_image_uses_captured_target(mode, context_image, transport, monkeypatch, target, override):
     monkeypatch.delenv("DAYTONA_TARGET", raising=False)
     with patch("daytona._utils.env.dotenv_values", return_value={}):
         client = (_make_async_daytona if mode.asynchronous else _make_daytona)(
@@ -176,10 +174,10 @@ async def test_sandbox_from_image_uses_captured_target(mode, context_image, tran
     api.get_push_access.side_effect = get_access
     sandbox_api.create_sandbox.side_effect = RuntimeError("metadata boundary reached")
     with pytest.raises(DaytonaError, match="metadata boundary reached"):
-        await result(client.create(CreateSandboxFromImageParams(image=context_image)))
-    api.get_push_access.assert_called_once_with(region_id=target)
+        await result(client.create(CreateSandboxFromImageParams(image=context_image, target=override)))
+    api.get_push_access.assert_called_once_with(region_id=override or target)
     payload = sandbox_api.create_sandbox.call_args.args[0]
-    assert payload.target == target
+    assert payload.target == (override or target)
     assert payload.build_info.context_hashes
     for secret in [MARKER, "fake-key", "fake-session", "customer-bucket", "storage_url"]:
         assert secret not in payload.model_dump_json()

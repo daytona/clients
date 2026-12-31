@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from pydantic import TypeAdapter
 from typing import Optional, Set
@@ -29,9 +29,16 @@ class InitializeRequest(BaseModel):
     """
     InitializeRequest
     """ # noqa: E501
+    extra_labels: Optional[StrictStr] = Field(default=None, serialization_alias="extraLabels")
+    organization_id: Optional[StrictStr] = Field(default=None, serialization_alias="organizationId")
+    otel_endpoint: Optional[StrictStr] = Field(default=None, serialization_alias="otelEndpoint")
+    region_id: Optional[StrictStr] = Field(default=None, serialization_alias="regionId")
+    sandbox_id: Optional[StrictStr] = Field(default=None, serialization_alias="sandboxId")
+    service_name: Optional[StrictStr] = Field(default=None, serialization_alias="serviceName")
+    snapshot: Optional[StrictStr] = None
     token: Optional[StrictStr] = None
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["token"]
+    __properties: ClassVar[List[str]] = ["extraLabels", "organizationId", "otelEndpoint", "regionId", "sandboxId", "serviceName", "snapshot", "token"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -90,6 +97,13 @@ class InitializeRequest(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
+            "extra_labels": obj.get("extraLabels"),
+            "organization_id": obj.get("organizationId"),
+            "otel_endpoint": obj.get("otelEndpoint"),
+            "region_id": obj.get("regionId"),
+            "sandbox_id": obj.get("sandboxId"),
+            "service_name": obj.get("serviceName"),
+            "snapshot": obj.get("snapshot"),
             "token": obj.get("token")
         })
         # store additional fields in additional_properties

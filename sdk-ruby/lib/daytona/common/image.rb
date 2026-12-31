@@ -13,12 +13,18 @@ module Daytona
   class Context
     attr_reader :source_path
     attr_reader :archive_path
+    # @return [String, nil] The `.dockerignore` of the build context the source belongs to. Entries
+    #   it excludes are not uploaded.
+    attr_reader :dockerignore_path
 
     # @param source_path [String] The path to the source file or directory
     # @param archive_path [String, nil] The path inside the archive file in object storage
-    def initialize(source_path:, archive_path: nil)
+    # @param dockerignore_path [String, nil] The `.dockerignore` of the build context the source
+    #   belongs to
+    def initialize(source_path:, archive_path: nil, dockerignore_path: nil)
       @source_path = source_path
       @archive_path = archive_path
+      @dockerignore_path = dockerignore_path
     end
   end
 
@@ -60,7 +66,10 @@ module Daytona
       return self if pkgs.empty?
 
       extra_args = format_pip_install_args(find_links:, index_url:, extra_index_urls:, pre:, extra_options:)
-      @dockerfile += "RUN python -m pip install #{Shellwords.join(pkgs.sort)}#{extra_args}\n"
+      # pip reads an argument beginning with `-` as an option, and shell quoting does not
+      # change that — the escaping covers shell metacharacters, not a leading dash. `--`
+      # closes the option list, so every package is parsed as a requirement.
+      @dockerfile += "RUN python -m pip install#{extra_args} -- #{Shellwords.join(pkgs.sort)}\n"
 
       self
     end
@@ -174,7 +183,7 @@ module Daytona
     def run_commands(*commands)
       commands.each do |command|
         if command.is_a?(Array)
-          escaped = command.map { |c| c.gsub('"', '\\"').gsub("'", "\\'") }
+          escaped = command.map { |c| c.gsub('"', '\\"') }
           @dockerfile += "RUN #{escaped.map { |c| "\"#{c}\"" }.join(' ')}\n"
         else
           @dockerfile += "RUN #{command}\n"
@@ -227,8 +236,7 @@ module Daytona
       end
 
       args_str = flatten_str_args('entrypoint', 'entrypoint_commands', entrypoint_commands)
-      args_str = args_str.map { |arg| "\"#{arg}\"" }.join(', ') if args_str.any?
-      @dockerfile += "ENTRYPOINT [#{args_str}]\n"
+      @dockerfile += "ENTRYPOINT [#{dockerfile_json_array(args_str)}]\n"
 
       self
     end
@@ -246,15 +254,17 @@ module Daytona
       end
 
       cmd_str = flatten_str_args('cmd', 'cmd', cmd)
-      cmd_str = cmd_str.map { |arg| "\"#{arg}\"" }.join(', ') if cmd_str.any?
-      @dockerfile += "CMD [#{cmd_str}]\n"
+      @dockerfile += "CMD [#{dockerfile_json_array(cmd_str)}]\n"
       self
     end
 
     # Adds arbitrary Dockerfile-like commands to the image
     #
     # @param dockerfile_commands [Array<String>] The commands to add to the Dockerfile
-    # @param context_dir [String, nil] The path to the context directory
+    # @param context_dir [String, nil] The path to the context directory. Files excluded by its
+    #   `.dockerignore` are not uploaded. A COPY source reached through a linked directory is matched
+    #   by the path it resolves to in the context as well. When the rules exclude it, it is left out
+    #   without an error, just as excluded entries of a directory are left out
     # @param strict_context [Boolean] When true, a COPY source that resolves outside context_dir is
     #   rejected instead of read. Requires context_dir, so that the boundary is explicit rather than
     #   taken from the working directory. Sources that legitimately live elsewhere belong in
@@ -263,17 +273,18 @@ module Daytona
     #
     # @example
     #   image = Image.debian_slim("3.12").dockerfile_commands(["RUN echo 'Hello, world!'"])
-    def dockerfile_commands(dockerfile_commands, context_dir: nil, strict_context: false) # rubocop:disable Metrics/MethodLength
+    def dockerfile_commands(dockerfile_commands, context_dir: nil, strict_context: false) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
       context_dir = self.class.send(:validate_context_dir, context_dir, strict_context)
       root, real_root = self.class.send(:context_boundary, context_dir, strict_context)
       commands = dockerfile_commands.join("\n")
 
       # Extract copy sources from dockerfile commands (class-level helper)
       copy_sources = self.class.send(:extract_copy_sources, commands, context_dir || '', real_root)
+      dockerignore_path = context_dir && File.join(context_dir, '.dockerignore')
       copy_sources.each do |context_path, original_path|
         archive_base_path = context_path
         archive_base_path = context_path.delete_prefix(root) unless original_path.start_with?(root)
-        @context_list << Context.new(source_path: context_path, archive_path: archive_base_path)
+        @context_list << Context.new(source_path: context_path, archive_path: archive_base_path, dockerignore_path:)
       end
 
       @dockerfile += "#{commands}\n"
@@ -283,27 +294,39 @@ module Daytona
     class << self
       # Creates an Image from an existing Dockerfile
       #
+      # The Dockerfile's directory is the build context. Like Docker, files excluded by
+      # `<Dockerfile name>.dockerignore` next to the Dockerfile, or else by `.dockerignore` in the
+      # context, are not uploaded. A COPY source reached through a linked directory is matched by the
+      # path it resolves to in the context as well. When the rules exclude it, it is left out without
+      # an error, just as excluded entries of a directory are left out.
+      #
       # @param path [String] The path to the Dockerfile
       # @param strict_context [Boolean] When true, a COPY source that resolves outside the
       #   Dockerfile's directory is rejected instead of read. Sources that legitimately live
-      #   elsewhere belong in add_local_file or add_local_dir
+      #   elsewhere belong in add_local_file or add_local_dir. The Dockerfile itself is covered
+      #   too: a Dockerfile that resolves outside its own directory, for example a symbolic link
+      #   to a file elsewhere, is rejected before it is read
       # @return [Image] The image with the Dockerfile added
       #
       # @example
       #   image = Image.from_dockerfile("Dockerfile")
       def from_dockerfile(path, strict_context: false) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
         path = Pathname.new(File.expand_path(path))
-        dockerfile = path.read
-        img = new(dockerfile: dockerfile)
 
         # Remove dockerfile filename from path
         path_prefix = path.to_s.delete_suffix(path.basename.to_s)
         real_root = strict_root(path_prefix, strict_context)
+        ensure_within_build_context(real_root, path.to_s)
+
+        dockerfile = path.read
+        img = new(dockerfile: dockerfile)
+        dockerignore_path = dockerignore_for(path)
 
         extract_copy_sources(dockerfile, path_prefix, real_root).each do |context_path, original_path|
           archive_base_path = context_path
           archive_base_path = context_path.delete_prefix(path_prefix) unless original_path.start_with?(path_prefix)
-          img.context_list << Context.new(source_path: context_path, archive_path: archive_base_path)
+          img.context_list << Context.new(source_path: context_path, archive_path: archive_base_path,
+                                          dockerignore_path:)
         end
 
         img
@@ -345,6 +368,15 @@ module Daytona
       end
 
       private
+
+      # Like Docker, a Dockerfile-specific ignore file takes precedence over the context's one
+      #
+      # @param dockerfile_path [Pathname] The expanded Dockerfile path
+      # @return [String] The `.dockerignore` that applies to the Dockerfile's build context
+      def dockerignore_for(dockerfile_path)
+        specific = "#{dockerfile_path}.dockerignore"
+        File.file?(specific) ? specific : File.join(dockerfile_path.dirname.to_s, '.dockerignore')
+      end
 
       # Processes the Python version
       #
@@ -519,9 +551,12 @@ module Daytona
       # @return [Boolean]
       def within?(real_root, resolved)
         relative = Pathname.new(resolved).relative_path_from(Pathname.new(real_root)).to_s
-        relative != '..' && !relative.start_with?("..#{File::SEPARATOR}")
+        return true if relative != '..' && !relative.start_with?("..#{File::SEPARATOR}")
+
+        # A case-insensitive file system may spell the context in another case in the two paths.
+        !Utils::DockerIgnore.relative_by_same_file(resolved, real_root).nil?
       rescue ArgumentError
-        false
+        !Utils::DockerIgnore.relative_by_same_file(resolved, real_root).nil?
       end
 
       # Resolves a path to its real location, or nil when it cannot be resolved
@@ -597,6 +632,19 @@ module Daytona
     end
 
     private
+
+    def dockerfile_json_array(args)
+      legacy = args.map { |arg| "\"#{arg}\"" }.join(', ')
+      begin
+        parsed = JSON.parse("[#{legacy}]")
+        if parsed.is_a?(Array) && parsed.length == args.length && parsed.all? { |item| item.is_a?(String) }
+          return legacy
+        end
+      rescue JSON::ParserError
+        nil
+      end
+      args.map { |arg| JSON.generate(arg) }.join(', ')
+    end
 
     # Flattens a list of strings and arrays of strings into a single array of strings
     #

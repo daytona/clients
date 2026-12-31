@@ -66,6 +66,7 @@ opts := options.Apply(
 - [func WithFindLinks\(links ...string\) func\(\*PipInstall\)](<#WithFindLinks>)
 - [func WithForce\(force bool\) func\(\*GitDeleteBranch\)](<#WithForce>)
 - [func WithGroup\(group string\) func\(\*SetFilePermissions\)](<#WithGroup>)
+- [func WithIncludeMemory\(includeMemory bool\) func\(\*CreateSnapshot\)](<#WithIncludeMemory>)
 - [func WithIndexURL\(url string\) func\(\*PipInstall\)](<#WithIndexURL>)
 - [func WithInitialBranch\(initialBranch string\) func\(\*GitInit\)](<#WithInitialBranch>)
 - [func WithInsecureSkipTLS\(insecureSkipTLS bool\) func\(\*GitClone\)](<#WithInsecureSkipTLS>)
@@ -95,6 +96,7 @@ opts := options.Apply(
 - [func WithRestoreStaged\(staged bool\) func\(\*GitRestore\)](<#WithRestoreStaged>)
 - [func WithRestoreWorktree\(worktree bool\) func\(\*GitRestore\)](<#WithRestoreWorktree>)
 - [func WithSetUpstream\(setUpstream bool\) func\(\*GitPush\)](<#WithSetUpstream>)
+- [func WithStrictContext\(\) func\(\*FromDockerfilePath\)](<#WithStrictContext>)
 - [func WithTimeout\(timeout time.Duration\) func\(\*CreateSandbox\)](<#WithTimeout>)
 - [func WithUsername\(username string\) func\(\*GitClone\)](<#WithUsername>)
 - [func WithWaitForStart\(waitForStart bool\) func\(\*CreateSandbox\)](<#WithWaitForStart>)
@@ -102,7 +104,9 @@ opts := options.Apply(
 - [type CreateFolder](<#CreateFolder>)
 - [type CreatePty](<#CreatePty>)
 - [type CreateSandbox](<#CreateSandbox>)
+- [type CreateSnapshot](<#CreateSnapshot>)
 - [type ExecuteCommand](<#ExecuteCommand>)
+- [type FromDockerfilePath](<#FromDockerfilePath>)
 - [type GitAuthenticate](<#GitAuthenticate>)
 - [type GitClone](<#GitClone>)
 - [type GitCommit](<#GitCommit>)
@@ -410,8 +414,8 @@ These variables are available to the code during execution.
 Example:
 
 ```
-channels, err := sandbox.CodeInterpreter.RunCode(ctx, "import os; print(os.environ['API_KEY'])",
-    options.WithEnv(map[string]string{"API_KEY": "secret"}),
+channels, err := sandbox.CodeInterpreter.RunCode(ctx, "import os; print(os.environ['APP_MODE'])",
+    options.WithEnv(map[string]string{"APP_MODE": "development"}),
 )
 ```
 
@@ -531,6 +535,15 @@ err := sandbox.FileSystem.SetFilePermissions(ctx, "/home/user/file.txt",
     options.WithGroup("users"),
 )
 ```
+
+<a name="WithIncludeMemory"></a>
+## func WithIncludeMemory
+
+```go
+func WithIncludeMemory(includeMemory bool) func(*CreateSnapshot)
+```
+
+WithIncludeMemory controls whether the snapshot also captures the Sandbox's memory. Memory snapshots require a running Windows or Linux VM Sandbox without a GPU. It defaults to false: a filesystem\-only snapshot, for which a VM Sandbox generally has to be stopped first.
 
 <a name="WithIndexURL"></a>
 ## func WithIndexURL
@@ -940,6 +953,23 @@ func WithSetUpstream(setUpstream bool) func(*GitPush)
 
 WithSetUpstream records the pushed branch as the upstream tracking branch \(git push \-\-set\-upstream\).
 
+<a name="WithStrictContext"></a>
+## func WithStrictContext
+
+```go
+func WithStrictContext() func(*FromDockerfilePath)
+```
+
+WithStrictContext rejects a COPY source that resolves outside the Dockerfile's directory instead of reading it. The Dockerfile itself is covered too: a Dockerfile that resolves outside its own directory, for example a symbolic link to a file elsewhere, is rejected before it is read.
+
+Sources that legitimately live elsewhere belong in \[daytona.DockerImage.AddLocalFile\] or \[daytona.DockerImage.AddLocalDir\].
+
+Example:
+
+```
+image, err := daytona.FromDockerfilePath("./Dockerfile", options.WithStrictContext())
+```
+
 <a name="WithTimeout"></a>
 ## func WithTimeout
 
@@ -1048,6 +1078,17 @@ type CreateSandbox struct {
 }
 ```
 
+<a name="CreateSnapshot"></a>
+## type CreateSnapshot
+
+CreateSnapshot holds optional parameters for \[daytona.Sandbox.CreateSnapshot\] and \[daytona.Sandbox.CreateSnapshotWithTimeout\].
+
+```go
+type CreateSnapshot struct {
+    IncludeMemory bool
+}
+```
+
 <a name="ExecuteCommand"></a>
 ## type ExecuteCommand
 
@@ -1058,6 +1099,17 @@ type ExecuteCommand struct {
     Cwd     *string           // Working directory for command execution
     Env     map[string]string // Environment variables
     Timeout *time.Duration    // Command execution timeout
+}
+```
+
+<a name="FromDockerfilePath"></a>
+## type FromDockerfilePath
+
+FromDockerfilePath holds optional parameters for \[daytona.FromDockerfilePath\].
+
+```go
+type FromDockerfilePath struct {
+    StrictContext bool // Reject COPY sources, and the Dockerfile itself, when they resolve outside the build context
 }
 ```
 

@@ -21,7 +21,7 @@
 //   - DAYTONA_JWT_TOKEN: JWT token for authentication (alternative to API key)
 //   - DAYTONA_ORGANIZATION_ID: Organization ID (required when using JWT token)
 //   - DAYTONA_API_URL: API URL (defaults to https://app.daytona.io/api)
-//   - DAYTONA_TARGET: Target environment
+//   - DAYTONA_TARGET: Default region for sandboxes and snapshots (a per-call Target / RegionID overrides it)
 //
 // Or provide configuration explicitly:
 //
@@ -144,7 +144,7 @@ type Client struct {
 //   - DAYTONA_API_KEY or DAYTONA_JWT_TOKEN for authentication (one is required)
 //   - DAYTONA_ORGANIZATION_ID (required when using JWT token)
 //   - DAYTONA_API_URL for custom API endpoint
-//   - DAYTONA_TARGET for target environment
+//   - DAYTONA_TARGET for the default region of sandboxes and snapshots
 //
 // For explicit configuration, use [NewClientWithConfig] instead.
 func NewClient() (*Client, error) {
@@ -260,7 +260,7 @@ func NewClientWithConfig(config *types.DaytonaConfig) (*Client, error) {
 	if otelEnabled {
 		otelState, err := initOtel(context.Background())
 		if err != nil {
-			return nil, errors.NewDaytonaError(fmt.Sprintf("failed to initialize OpenTelemetry: %v", err), 0, nil)
+			return nil, errors.WrapDaytonaError(err, fmt.Sprintf("failed to initialize OpenTelemetry: %v", err), 0, nil)
 		}
 		client.Otel = otelState
 
@@ -285,8 +285,8 @@ func NewClientWithConfig(config *types.DaytonaConfig) (*Client, error) {
 	}
 	if token != "" && !useDeprecatedPolling(config) {
 		client.eventDispatcher = common.NewEventDispatcher(client.apiURL, token, client.organizationID, sdkSource, Version)
+		// The dispatcher connects lazily, when a wait first subscribes to events.
 		client.subscriptionManager = common.NewEventSubscriptionManager(client.eventDispatcher)
-		client.eventDispatcher.EnsureConnected()
 	}
 
 	return client, nil
@@ -344,15 +344,17 @@ func (c *Client) getAnalyticsAPIURL(ctx context.Context) (string, error) {
 
 // buildHTTPClient resolves the HTTP client from DaytonaConfig. A caller-provided
 // client is shallow-copied (Transport shared) so the SDK's later otel Transport
-// wrapping never mutates the caller's instance.
+// wrapping never mutates the caller's instance; the copy follows no redirect.
 func buildHTTPClient(config *types.DaytonaConfig) *http.Client {
-	httpClient := &http.Client{Timeout: defaultTimeout}
+	// Every request carries the caller's credential, so no redirect is followed.
+	httpClient := &http.Client{Timeout: defaultTimeout, CheckRedirect: noRedirects}
 	if config == nil {
 		return httpClient
 	}
 
 	if config.HTTPClient != nil {
 		clientCopy := *config.HTTPClient
+		clientCopy.CheckRedirect = noRedirects
 		httpClient = &clientCopy
 	}
 	if config.Timeout != nil {
@@ -377,7 +379,9 @@ func (c *Client) createToolboxClient(proxyURL string, sandboxID string) (*toolbo
 	cfg := toolbox.NewConfiguration()
 	cfg.Host = common.ExtractHost(toolboxURL)
 	cfg.Scheme = common.ExtractScheme(toolboxURL)
-	cfg.HTTPClient = c.httpClient
+	// A toolbox URL that is not https (plain http only for a loopback host or
+	// under an http API URL) fails every toolbox call before it is sent.
+	cfg.HTTPClient = c.toolboxHTTPClient(proxyURL)
 
 	// Set base path
 	basePath := common.ExtractPath(toolboxURL)
@@ -404,8 +408,10 @@ func (c *Client) createToolboxClient(proxyURL string, sandboxID string) (*toolbo
 
 // Create creates a new sandbox with the specified parameters.
 //
-// The params argument accepts either [types.SnapshotParams] to create from a snapshot,
-// or [types.ImageParams] to create from a Docker image:
+// The params argument accepts [types.SnapshotParams], [types.ImageParams], and
+// [types.MultiNodeImageParams] as values or pointers. To create a multi-node GPU
+// sandbox, set GPU on ImageParams.Resources to request at least two whole 8-GPU
+// nodes and specify at least one GpuType.
 //
 //	// Create from a snapshot
 //	sandbox, err := client.Create(ctx, types.SnapshotParams{
@@ -463,6 +469,29 @@ func (c *Client) doCreate(ctx context.Context, params any, opts ...func(*options
 	var snapshot string
 	var image any
 	var resources *types.Resources
+	var multiNode *types.MultiNodeImageParams
+
+	switch p := params.(type) {
+	case *types.SnapshotParams:
+		if p != nil {
+			params = *p
+		}
+	case *types.ImageParams:
+		if p != nil {
+			params = *p
+		}
+	case *types.MultiNodeImageParams:
+		if p != nil {
+			params = *p
+		} else {
+			return nil, errors.NewDaytonaError("Multi-node image parameters are required", 0, nil)
+		}
+	}
+
+	if p, ok := params.(types.MultiNodeImageParams); ok {
+		multiNode = &p
+		params = p.ImageParams
+	}
 
 	switch p := params.(type) {
 	case types.SnapshotParams:
@@ -529,6 +558,11 @@ func (c *Client) doCreate(ctx context.Context, params any, opts ...func(*options
 
 	// Build CreateSandbox request using api-client-go
 	createReq := apiclient.NewCreateSandbox()
+	if multiNode != nil {
+		if err := setMultiNodeResources(createReq, multiNode); err != nil {
+			return nil, err
+		}
+	}
 
 	// Set base parameters
 	if baseParams.Name != "" {
@@ -547,8 +581,12 @@ func (c *Client) doCreate(ctx context.Context, params any, opts ...func(*options
 	if len(baseParams.Labels) > 0 {
 		createReq.SetLabels(baseParams.Labels)
 	}
-	if c.region != "" {
-		createReq.SetTarget(c.region)
+	target := baseParams.Target
+	if target == "" {
+		target = c.region
+	}
+	if target != "" {
+		createReq.SetTarget(target)
 	}
 	if baseParams.AutoStopInterval != nil {
 		createReq.SetAutoStopInterval(int32(*baseParams.AutoStopInterval))
@@ -580,9 +618,7 @@ func (c *Client) doCreate(ctx context.Context, params any, opts ...func(*options
 		createReq.SetVolumes(apiVolumes)
 	}
 	// Convert SDK secrets map (env var name -> secret name) to the API shape:
-	// an array of single-key maps. Each injected env var holds the secret's
-	// opaque placeholder, resolved to the real value only for the secret's
-	// allowed hosts.
+	// an array of single-key maps.
 	if len(baseParams.Secrets) > 0 {
 		apiSecrets := make([]map[string]string, 0, len(baseParams.Secrets))
 		for envVar, secretName := range baseParams.Secrets {
@@ -1050,7 +1086,9 @@ func (c *Client) processImageContext(ctx context.Context, image *DockerImage) ([
 	// Upload each context
 	contextHashes := make([]string, 0, len(contexts))
 	for _, context := range contexts {
-		hash, err := objStorage.Upload(ctx, context.SourcePath, creds.OrganizationID, context.ArchivePath)
+		hash, err := objStorage.uploadContext(
+			ctx, context.SourcePath, creds.OrganizationID, context.ArchivePath, context.DockerignorePath,
+		)
 		if err != nil {
 			return nil, err
 		}

@@ -4,10 +4,16 @@
 package daytona
 
 import (
+	"bytes"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/daytona/clients/sdk-go/pkg/errors"
 	"github.com/daytona/clients/sdk-go/pkg/options"
 )
 
@@ -43,6 +49,10 @@ type DockerImage struct {
 type DockerImageContext struct {
 	SourcePath  string // Local path to the file or directory
 	ArchivePath string // Path within the build context archive
+	// DockerignorePath is the .dockerignore of the build context the source belongs to. Entries
+	// it excludes are not uploaded. It is empty for [DockerImage.AddLocalFile] and
+	// [DockerImage.AddLocalDir], which upload everything.
+	DockerignorePath string
 }
 
 // Base creates a new Image from a base Docker image.
@@ -96,6 +106,85 @@ func FromDockerfile(dockerfile string) *DockerImage {
 	return &DockerImage{
 		instructions: strings.Split(dockerfile, "\n"),
 	}
+}
+
+// FromDockerfilePath creates an Image from the Dockerfile at path.
+//
+// Unlike [FromDockerfile], which takes Dockerfile text, this reads the file and uploads the
+// sources of its COPY instructions as the build context. The Dockerfile's directory is the
+// build context. Like Docker, files excluded by "<Dockerfile name>.dockerignore" next to the
+// Dockerfile, or else by ".dockerignore" in the context, are not uploaded. A COPY source reached
+// through a linked directory is matched by the path it resolves to in the context as well. When
+// the rules exclude it, it is left out without an error, just as excluded entries of a directory
+// are left out.
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithStrictContext]: Reject COPY sources, and the Dockerfile itself, when they
+//     resolve outside the build context
+//
+// Example:
+//
+//	image, err := daytona.FromDockerfilePath("./Dockerfile")
+//	if err != nil {
+//	    return err
+//	}
+func FromDockerfilePath(path string, opts ...func(*options.FromDockerfilePath)) (*DockerImage, error) {
+	fromOpts := options.Apply(opts...)
+
+	expanded, err := expandUserHome(path)
+	if err != nil {
+		return nil, err
+	}
+	absPath, err := filepath.Abs(expanded)
+	if err != nil {
+		return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to get absolute path: %v", err), 0, nil)
+	}
+	info, err := os.Stat(absPath)
+	if err != nil {
+		if stderrors.Is(err, fs.ErrNotExist) {
+			return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Dockerfile %s does not exist", path), 0, nil)
+		}
+		return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to stat Dockerfile %s: %v", path, err), 0, nil)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.NewDaytonaError(fmt.Sprintf("Dockerfile path %s exists but is not a file", path), 0, nil)
+	}
+	contextDir := filepath.Dir(absPath)
+	realRoot := ""
+	if fromOpts.StrictContext {
+		realRoot, err = realPath(contextDir)
+		if err != nil {
+			return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to resolve build context %s: %v", contextDir, err), 0, nil)
+		}
+		if err := ensureWithinBuildContext(realRoot, absPath); err != nil {
+			return nil, err
+		}
+	}
+
+	content, err := os.ReadFile(absPath)
+	if err != nil {
+		return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to read Dockerfile %s: %v", path, err), 0, nil)
+	}
+
+	img := FromDockerfile(string(content))
+	// Like Docker, a Dockerfile-specific ignore file takes precedence over the context's one.
+	dockerignorePath := absPath + ".dockerignore"
+	if ignoreInfo, err := os.Stat(dockerignorePath); err != nil || !ignoreInfo.Mode().IsRegular() {
+		dockerignorePath = filepath.Join(contextDir, ".dockerignore")
+	}
+
+	sources, err := extractCopySources(string(content), contextDir, realRoot)
+	if err != nil {
+		return nil, err
+	}
+	for _, source := range sources {
+		img.contexts = append(img.contexts, DockerImageContext{
+			SourcePath:       source.localPath,
+			ArchivePath:      source.archivePath,
+			DockerignorePath: dockerignorePath,
+		})
+	}
+	return img, nil
 }
 
 // PipInstall adds a pip install instruction for Python packages.
@@ -230,9 +319,33 @@ func (img *DockerImage) Entrypoint(cmd []string) *DockerImage {
 //	image := daytona.Base("python:3.11").
 //	    Cmd([]string{"python", "app.py"})
 func (img *DockerImage) Cmd(cmd []string) *DockerImage {
-	cmdStr := strings.Join(cmd, "\", \"")
-	img.instructions = append(img.instructions, fmt.Sprintf("CMD [\"%s\"]", cmdStr))
+	img.instructions = append(img.instructions, fmt.Sprintf("CMD %s", dockerfileJSONArray(cmd)))
 	return img
+}
+
+// dockerfileJSONArray encodes a CMD argv as a JSON array with a space after each comma.
+// A legacy line that already parses as a JSON array of the same length is kept, so
+// callers who escaped quotes by hand keep the same Dockerfile bytes. Empty input
+// stays [""]. The fallback encoder does not escape &, <, or >.
+func dockerfileJSONArray(args []string) string {
+	if len(args) == 0 {
+		return `[""]`
+	}
+	legacy := `["` + strings.Join(args, `", "`) + `"]`
+	var parsed []string
+	if err := json.Unmarshal([]byte(legacy), &parsed); err == nil && len(parsed) == len(args) {
+		return legacy
+	}
+	parts := make([]string, len(args))
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	for i, arg := range args {
+		buf.Reset()
+		_ = enc.Encode(arg)
+		parts[i] = strings.TrimSuffix(buf.String(), "\n")
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
 }
 
 // User sets the user for subsequent instructions and container runtime.

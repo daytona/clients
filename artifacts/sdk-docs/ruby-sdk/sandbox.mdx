@@ -535,6 +535,50 @@ def process()
 
 - `Daytona:Process`
 
+#### nodes()
+
+```ruby
+def nodes()
+
+```
+
+**Returns**:
+
+- `Daytona:SandboxNodes` - Rank-ordered node handles. A gang head includes all ranks. A direct worker lookup includes only that worker.
+
+#### node_count()
+
+```ruby
+def node_count()
+
+```
+
+**Returns**:
+
+- `Integer` - Number of nodes reported by the last refresh
+
+#### topology_generation()
+
+```ruby
+def topology_generation()
+
+```
+
+**Returns**:
+
+- `Integer, nil` - Current topology generation
+
+#### degraded()
+
+```ruby
+def degraded()
+
+```
+
+**Returns**:
+
+- `Boolean, nil` - Whether the API reports a degraded gang
+
 #### fs()
 
 ```ruby
@@ -643,43 +687,26 @@ The Sandbox will automatically delete after being continuously stopped for the s
 #### update_network_settings()
 
 ```ruby
-def update_network_settings(network_block_all: nil, network_allow_list: nil, domain_allow_list: nil)
+def update_network_settings(network_block_all: nil, network_allow_list: nil, domain_allow_list: nil, outbound_proxy_url: nil)
 
 ```
 
-Updates outbound network policy on the runner (block all, restore access, or CIDR allow list).
+Updates outbound network policy on the runner (block all, restore access, or CIDR allow list),
+and/or replaces or removes the Sandbox's outbound proxy URL.
 
 **Parameters**:
 
 - `network_block_all` _Boolean, nil_ -
 - `network_allow_list` _String, nil_ -
 - `domain_allow_list` _String, nil_ -
-
-**Returns**:
-
-- `void`
-
-**Raises**:
-
-- `Daytona:Sdk:Error` -
-
-#### update_secrets()
-
-```ruby
-def update_secrets(secrets)
-
-```
-
-Replaces the set of organization vault secrets mounted in the Sandbox. Pass an empty
-hash to detach all secrets. Rotated, attached or detached secrets take effect for
-outbound requests within seconds. New environment variables are only visible to
-processes spawned after the update; a Sandbox created without any secrets must be
-restarted for newly attached secrets to work.
-
-**Parameters**:
-
-- `secrets` _Hash\<String, String\>_ - Mapping of environment variable name to
-organization vault secret name
+- `outbound_proxy_url` _String, nil_ - New outbound proxy URL for a Sandbox created with one, for
+example to rotate its credentials. An empty string removes the proxy, and the Sandbox then egresses
+directly; removal is permanent for the Sandbox, so to switch proxies pass the new URL instead. A proxy
+cannot be added to a Sandbox created without one. On supported runners a running Sandbox switches
+without a restart; otherwise, and for a stopped or archived Sandbox, the new URL is used from the next
+start. Can be combined with the other settings; such a call is not atomic: if it fails, the other
+settings may or may not have been applied. Retrying the same call is safe. A blank (whitespace-only) value is refused. While
+the runner applies the new URL, other changes to the Sandbox may be refused with a conflict; retry them.
 
 **Returns**:
 
@@ -692,7 +719,46 @@ organization vault secret name
 **Examples:**
 
 ```ruby
-sandbox.update_secrets({ 'API_KEY' => 'my-vault-secret' })
+sandbox.update_network_settings(outbound_proxy_url: 'http://user:new-pass@proxy.example.com:3128')
+
+```
+
+#### update_secrets()
+
+```ruby
+def update_secrets(secrets)
+
+```
+
+Replaces the set of organization vault secrets mounted in the Sandbox. Pass an empty
+hash to detach all secrets. The Sandbox receives placeholders, substituted only in HTTPS
+request headers to allowed hosts. Secrets created with omitted or empty `hosts` permit any
+HTTPS destination. Set a narrow list of exact provider hostnames for every Secret. See
+`Daytona::Secret` for supported transports and restrictions. Provision Secrets from a trusted
+host or the dashboard before mounting their names.
+
+Live environment updates are best-effort. If the runner cannot apply an update, restart
+the Sandbox to apply the persisted changes.
+New environment variables are only visible to processes spawned after the update; a Sandbox
+created without any secrets must be restarted for newly attached secrets to work.
+
+**Parameters**:
+
+- `secrets` _Hash\<String, String\>_ - Mapping of environment variable name to
+organization vault secret name. Every referenced Secret name must already exist in the organization.
+
+**Returns**:
+
+- `void`
+
+**Raises**:
+
+- `Daytona:Sdk:Error` -
+
+**Examples:**
+
+```ruby
+sandbox.update_secrets({ 'ANTHROPIC_API_KEY' => 'anthropic-prod' })
 
 ```
 
@@ -821,11 +887,11 @@ def delete(timeout = DEFAULT_TIMEOUT, wait: false)
 
 ```
 
-Deletes the Sandbox.
+Requests deletion of the Sandbox and returns without waiting for it to be destroyed, unless +wait+ is true.
 
-By default returns as soon as the deletion request is accepted (matching
-origin/main behavior). Pass +wait: true+ to block until the Sandbox
-reaches the +destroyed+ state.
+By default returns as soon as the deletion request is accepted, so the Sandbox can
+still be returned by +get+ and +list+ for a short time. Pass +wait: true+ to block
+until the Sandbox reaches the +destroyed+ state.
 
 **Parameters**:
 
@@ -836,6 +902,18 @@ Only meaningful when +wait+ is true.
 **Returns**:
 
 - `void`
+
+**Examples:**
+
+```ruby
+daytona = Daytona::Daytona.new
+sandbox = daytona.create
+# ... use sandbox ...
+sandbox.delete # Returns once the deletion request is accepted
+# Or, to return once the Sandbox is destroyed:
+# sandbox.delete(wait: true)
+
+```
 
 #### get_user_home_dir()
 
@@ -920,7 +998,8 @@ def get_metrics_latest()
 Gets the most recent resource usage sample directly from the Sandbox daemon.
 
 Unlike #get_metrics, which returns aggregated historical samples, this returns the
-single current reading without going through the telemetry backend.
+single current reading without going through the telemetry backend, so it is the
+reliable call for the current CPU, memory and disk usage of a running Sandbox.
 
 **Returns**:
 
@@ -942,6 +1021,17 @@ def get_metrics(start_time = nil, end_time = nil)
 ```
 
 Gets historical time-series resource usage metrics for the Sandbox.
+
+When the deployment runs a dedicated Analytics API, metrics are fetched from it
+directly; otherwise they are fetched through the control-plane telemetry proxy.
+For the current usage of a running Sandbox, use #get_metrics_latest, which reads
+the live sample from the Sandbox daemon and does not go through the Analytics API.
+
+Raises Sdk::NotFoundError when the Sandbox was not found, for example because it
+has been deleted (retrying does not help); Sdk::RateLimitError when the request was
+rate limited, for example its access check on a burst of first calls across many
+Sandboxes (retry after the delay in the Retry-After header, error.headers); and
+Sdk::AuthenticationError when the API key or token was not accepted.
 
 **Parameters**:
 
@@ -989,9 +1079,9 @@ to the URL.
 
 For a private sandbox, requests to the URL must authenticate, otherwise they are answered
 with 401 Unauthorized. Send the returned token in the X-Daytona-Preview-Token header, or
-send your Daytona API key as "Authorization: Bearer <api key>". To get a URL that works
+send your Daytona API key as `Authorization: Bearer <api key>`. To get a URL that works
 without extra headers (for example to open it in a browser or share it), use
-{#create_signed_preview_url} instead. Public sandboxes need no credentials.
+[`create_signed_preview_url`](#create_signed_preview_url) instead. Public sandboxes need no credentials.
 
 **Parameters**:
 
@@ -1120,7 +1210,7 @@ Creates a signed preview URL for the sandbox at the specified port.
 
 The access token is embedded in the returned URL, so it can be used without any headers,
 for example in a browser or by another service. The URL stops working when it expires or
-when it is expired with {#expire_signed_preview_url}.
+when it is expired with [`expire_signed_preview_url`](#expire_signed_preview_url).
 
 **Parameters**:
 
@@ -1229,6 +1319,9 @@ def start(timeout = DEFAULT_TIMEOUT)
 
 Starts the Sandbox and waits for it to be ready.
 
+Resuming a Windows or Linux VM Sandbox can take minutes, longer than the default 60 seconds.
+Pass a longer timeout for VM Sandboxes.
+
 **Parameters**:
 
 - `timeout` _Numeric_ - Maximum wait time in seconds (defaults to 60 s).
@@ -1236,6 +1329,13 @@ Starts the Sandbox and waits for it to be ready.
 **Returns**:
 
 - `void`
+
+**Examples:**
+
+```ruby
+sandbox.start(300)  # VM Sandboxes can take minutes to resume
+
+```
 
 #### recover()
 
@@ -1436,21 +1536,41 @@ with the same disk contents but operates independently from that point on.
 #### create_snapshot()
 
 ```ruby
-def create_snapshot(name:, timeout: DEFAULT_TIMEOUT)
+def create_snapshot(name:, timeout: DEFAULT_TIMEOUT, include_memory: false)
 
 ```
 
 Creates a snapshot from the current state of the Sandbox.
+
+The snapshot captures the Sandbox's filesystem and can be used to create new Sandboxes.
+With +include_memory+, it also captures the Sandbox's memory.
 The Sandbox will temporarily enter a 'snapshotting' state and return to its previous state when complete.
+
+Memory snapshots require a running Windows or Linux VM Sandbox without a GPU.
+Container Sandboxes do not support memory snapshots. For a filesystem-only snapshot
+(the default), a VM Sandbox generally has to be stopped first.
 
 **Parameters**:
 
 - `name` _String_ - Name for the new snapshot
 - `timeout` _Numeric_ - Maximum wait time in seconds (defaults to 60 s)
+- `include_memory` _Boolean_ - Whether to also capture the Sandbox's memory (defaults to false)
 
 **Returns**:
 
 - `void`
+
+**Examples:**
+
+```ruby
+sandbox.create_snapshot(name: 'my-snapshot')
+
+```
+
+```ruby
+sandbox.create_snapshot(name: 'my-vm-snapshot', timeout: 300, include_memory: true)
+
+```
 
 #### experimental_fork()
 

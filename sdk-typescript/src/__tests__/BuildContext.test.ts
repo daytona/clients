@@ -229,15 +229,17 @@ describe('region-aware build-context uploads', () => {
     delete process.env.DAYTONA_TARGET
   })
 
-  it('captures the sandbox target before upload, even if the client is mutated', async () => {
+  it.each([undefined, 'override'])('captures the sandbox target before upload with override %s', async (target) => {
     const daytona = client('original')
+    const params = { image: image(), target }
     mockAccessApi.getPushAccess.mockImplementation(async () => {
       Object.assign(daytona, { target: 'mutated' })
+      params.target = 'mutated'
       return { data: access() }
     })
-    await daytona.create({ image: image() })
-    expect(mockAccessApi.getPushAccess).toHaveBeenCalledWith(undefined, 'original')
-    expect(mockSandboxApi.createSandbox.mock.calls[0][0].target).toBe('original')
+    await daytona.create(params)
+    expect(mockAccessApi.getPushAccess).toHaveBeenCalledWith(undefined, target ?? 'original')
+    expect(mockSandboxApi.createSandbox.mock.calls[0][0].target).toBe(target ?? 'original')
   })
 
   it('probes each selected bucket for identical hashes instead of using a global hash cache', async () => {

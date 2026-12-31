@@ -39,7 +39,7 @@ class ServerApi:
         self.api_client = api_client
 
 
-    @validate_call
+    @validate_call(config={"defer_build": True})
     async def initialize(
         self,
         request: Annotated[InitializeRequest, Field(description="Initialization request")],
@@ -106,7 +106,7 @@ class ServerApi:
         ).data
 
 
-    @validate_call
+    @validate_call(config={"defer_build": True})
     async def initialize_with_http_info(
         self,
         request: Annotated[InitializeRequest, Field(description="Initialization request")],
@@ -173,7 +173,7 @@ class ServerApi:
         )
 
 
-    @validate_call
+    @validate_call(config={"defer_build": True})
     async def initialize_without_preload_content(
         self,
         request: Annotated[InitializeRequest, Field(description="Initialization request")],
@@ -276,6 +276,19 @@ class ServerApi:
                 ]
             )
 
+        # set the HTTP header `Content-Type`
+        if _content_type:
+            _header_params['Content-Type'] = _content_type
+        else:
+            _default_content_type = (
+                self.api_client.select_header_content_type(
+                    [
+                        'application/json'
+                    ]
+                )
+            )
+            if _default_content_type is not None:
+                _header_params['Content-Type'] = _default_content_type
 
         # authentication setting
         _auth_settings: List[str] = [
@@ -299,7 +312,7 @@ class ServerApi:
 
 
 
-    @validate_call
+    @validate_call(config={"defer_build": True})
     async def update_env(
         self,
         request: Annotated[UpdateEnvRequest, Field(description="Environment update request")],
@@ -368,7 +381,7 @@ class ServerApi:
         ).data
 
 
-    @validate_call
+    @validate_call(config={"defer_build": True})
     async def update_env_with_http_info(
         self,
         request: Annotated[UpdateEnvRequest, Field(description="Environment update request")],
@@ -437,7 +450,7 @@ class ServerApi:
         )
 
 
-    @validate_call
+    @validate_call(config={"defer_build": True})
     async def update_env_without_preload_content(
         self,
         request: Annotated[UpdateEnvRequest, Field(description="Environment update request")],
@@ -542,6 +555,19 @@ class ServerApi:
                 ]
             )
 
+        # set the HTTP header `Content-Type`
+        if _content_type:
+            _header_params['Content-Type'] = _content_type
+        else:
+            _default_content_type = (
+                self.api_client.select_header_content_type(
+                    [
+                        'application/json'
+                    ]
+                )
+            )
+            if _default_content_type is not None:
+                _header_params['Content-Type'] = _default_content_type
 
         # authentication setting
         _auth_settings: List[str] = [

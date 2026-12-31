@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import warnings
+from dataclasses import dataclass
 
 from dotenv import dotenv_values
 
@@ -16,7 +17,8 @@ class DaytonaEnvReader:
 
     `get` applies the precedence runtime env → .env.local → .env. That precedence must NOT
     be used for values that decide where a credential is sent, because the dotenv files come
-    from the working directory; use `get_from_process_env` for those.
+    from the working directory; use `get_from_process_env` for those. Credentials are resolved
+    with `resolve_credentials`, which never lets a file value replace one the caller set.
     """
 
     def __init__(self) -> None:
@@ -57,8 +59,66 @@ class DaytonaEnvReader:
 
     @staticmethod
     def _load(path: str) -> dict[str, str]:
+        # An empty value counts as unset, so an empty line in .env.local does not hide .env.
         parsed = dotenv_values(path)
-        return {k: v for k, v in parsed.items() if k.startswith("DAYTONA_") and v is not None}
+        return {k: v for k, v in parsed.items() if k.startswith("DAYTONA_") and v}
+
+
+@dataclass(frozen=True)
+class ResolvedCredentials:
+    """The credential a client authenticates with. At most one of `api_key` / `jwt_token` is set."""
+
+    api_key: str | None
+    jwt_token: str | None
+    organization_id: str | None
+
+
+def resolve_credentials(
+    api_key: str | None,
+    jwt_token: str | None,
+    organization_id: str | None,
+    env_reader: DaytonaEnvReader | None,
+) -> ResolvedCredentials:
+    """Resolve the credential as one unit from the first source that supplies one.
+
+    Sources, in order: the given arguments (`DaytonaConfig`), the process environment, then
+    .env.local / .env. A source supplies a credential when it sets an API key or a JWT; within
+    that source the API key is preferred. The dotenv files are consulted only when neither of
+    the first two supplies a credential, so a file never replaces a credential set by the
+    caller, and the two credential variables are never taken from different sources.
+
+    The organization ID comes from the arguments, then the process environment, and from the
+    files only when the credential came from the files too.
+
+    Args:
+        api_key: API key passed in code.
+        jwt_token: JWT passed in code.
+        organization_id: Organization ID passed in code.
+        env_reader: Reader for the process environment and dotenv files; `None` restricts
+            resolution to the arguments.
+
+    Returns:
+        ResolvedCredentials: The credential to authenticate with.
+    """
+    from_files = False
+    if not (api_key or jwt_token) and env_reader is not None:
+        api_key = env_reader.get_from_process_env("DAYTONA_API_KEY")
+        jwt_token = env_reader.get_from_process_env("DAYTONA_JWT_TOKEN")
+        if not (api_key or jwt_token):
+            api_key = env_reader.get_from_file("DAYTONA_API_KEY")
+            jwt_token = env_reader.get_from_file("DAYTONA_JWT_TOKEN")
+            from_files = True
+
+    if not organization_id and env_reader is not None:
+        organization_id = env_reader.get_from_process_env("DAYTONA_ORGANIZATION_ID") or (
+            env_reader.get_from_file("DAYTONA_ORGANIZATION_ID") if from_files else None
+        )
+
+    return ResolvedCredentials(
+        api_key=api_key or None,
+        jwt_token=None if api_key else (jwt_token or None),
+        organization_id=organization_id or None,
+    )
 
 
 def warn_if_dotenv_api_url_ignored(env_reader: DaytonaEnvReader, api_url: str) -> None:

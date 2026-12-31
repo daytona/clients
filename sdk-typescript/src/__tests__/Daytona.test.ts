@@ -1,6 +1,7 @@
 // Copyright Daytona Platforms Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import type { CreateSandboxFromImageParams } from '../Daytona'
 import { createApiResponse } from './helpers'
 
 const mockAxiosCreate = jest.fn()
@@ -168,6 +169,13 @@ jest.mock('../Sandbox', () => ({
 }))
 
 describe('Daytona', () => {
+  it('preserves scalar image parameter annotations and accepts per-node resources at create', () => {
+    const cpuBudget = (params: CreateSandboxFromImageParams): number => params.resources?.cpu ?? 1
+    expect(cpuBudget({ image: 'alpine', resources: { cpu: 2 } })).toBe(2)
+    const gang: CreateSandboxFromImageParams = { image: 'alpine', resources: { cpuPerNode: [2, 4] } }
+    expect(gang.resources?.cpuPerNode).toEqual([2, 4])
+  })
+
   beforeEach(() => {
     jest.resetModules()
     jest.clearAllMocks()
@@ -207,14 +215,17 @@ describe('Daytona', () => {
     expect(mockSnapshotServiceCtor).toHaveBeenCalledTimes(1)
   })
 
-  it('creates and connects an EventDispatcher by default (event streaming mode)', async () => {
+  it('creates an EventDispatcher by default (event streaming mode) without connecting it', async () => {
     const { Daytona } = await import('../Daytona')
     const { EventDispatcher } = await import('../utils/EventDispatcher')
 
     const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api', target: 'us' })
 
     expect(EventDispatcher).toHaveBeenCalledTimes(1)
-    expect((instance as unknown as { eventDispatcher?: unknown }).eventDispatcher).toBeDefined()
+    const dispatcher = (instance as unknown as { eventDispatcher?: { ensureConnected: jest.Mock } }).eventDispatcher
+    expect(dispatcher).toBeDefined()
+    // The connection is opened lazily by the first sandbox wait, not by the client constructor.
+    expect(dispatcher?.ensureConnected).not.toHaveBeenCalled()
   })
 
   it('does not create an EventDispatcher when useDeprecatedPolling is enabled', async () => {
@@ -595,6 +606,36 @@ describe('Daytona', () => {
     expect(payload.kvm).toBeUndefined()
   })
 
+  it('forwards rank-ordered per-node resources', async () => {
+    const { Daytona } = await import('../Daytona')
+    const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api', target: 'us' })
+
+    mockSandboxApi.createSandbox.mockResolvedValue(
+      createApiResponse({ id: 'gang-1', gpu: 32, state: 'started', labels: { 'code-toolbox-language': 'python' } }),
+    )
+
+    await instance.create({
+      image: 'ubuntu:24.04',
+      resources: {
+        gpu: 32,
+        gpuType: 'H100',
+        cpuPerNode: [16, 16, 32, 32],
+        memory: 256,
+        diskPerNode: [180, 180, 300, 300],
+      },
+    })
+
+    expect(mockSandboxApi.createSandbox).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cpuPerNode: [16, 16, 32, 32],
+        memory: 256,
+        diskPerNode: [180, 180, 300, 300],
+      }),
+      undefined,
+      { timeout: 60000 },
+    )
+  })
+
   it('creates sandboxes from image names using buildInfo dockerfile content', async () => {
     const { Daytona } = await import('../Daytona')
     const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api', target: 'us' })
@@ -713,12 +754,80 @@ describe('Daytona', () => {
       _experimental_fork: jest.fn(),
     }))
 
-    await expect(instance.create({ language: 'python' }, { timeout: 7 })).rejects.toMatchObject({
+    const error = await instance
+      .create({ language: 'python' }, { timeout: 7 })
+      .then(() => {
+        throw new Error('create() should have timed out')
+      })
+      .catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(DaytonaTimeoutError)
+    expect(error).toMatchObject({
       code: 'PROCESS_EXECUTION_TIMEOUT',
-      message: 'Failed to create and start sandbox within 7 seconds. Operation timed out.',
       source: 'DAYTONA_DAEMON',
       statusCode: 504,
+      sandboxId: 'sb-timeout',
     })
+    expect((error as { message: string }).message).toContain(
+      'Failed to create and start sandbox within 7 seconds. Operation timed out.',
+    )
+    expect((error as { message: string }).message).toContain(
+      "Sandbox sb-timeout was created before the timeout and may still be starting. Use get('sb-timeout') to check on it, and pass the returned Sandbox to delete() to remove it.",
+    )
+  })
+
+  it('does not name a sandbox when create times out before the sandbox exists', async () => {
+    const { Daytona } = await import('../Daytona')
+    const { DaytonaTimeoutError } = await import('../errors/DaytonaError')
+    const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api', target: 'us' })
+
+    mockSandboxApi.createSandbox.mockRejectedValue(new DaytonaTimeoutError('post timed out'))
+
+    const error = await instance
+      .create({ language: 'python' }, { timeout: 7 })
+      .then(() => {
+        throw new Error('create() should have timed out')
+      })
+      .catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(DaytonaTimeoutError)
+    expect((error as { sandboxId?: string; message: string }).sandboxId).toBeUndefined()
+    expect((error as { sandboxId?: string; message: string }).message).toBe(
+      'Failed to create and start sandbox within 7 seconds. Operation timed out.',
+    )
+    expect((error as { sandboxId?: string; message: string }).message).not.toContain('was created')
+  })
+
+  it('names the sandbox when a connection timeout happens after create', async () => {
+    const { Daytona } = await import('../Daytona')
+    const { Sandbox } = await import('../Sandbox')
+    const { DaytonaConnectionTimeoutError, DaytonaTimeoutError } = await import('../errors/DaytonaError')
+    const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api', target: 'us' })
+
+    mockSandboxApi.createSandbox.mockResolvedValue(
+      createApiResponse({ id: 'sb-conn', state: 'starting', labels: { 'code-toolbox-language': 'python' } }),
+    )
+    ;(Sandbox as jest.Mock).mockImplementationOnce((dto: { id: string; state?: string }, ..._args: unknown[]) => ({
+      ...dto,
+      start: jest.fn(),
+      stop: jest.fn(),
+      delete: jest.fn(),
+      waitUntilStarted: jest.fn().mockRejectedValue(new DaytonaConnectionTimeoutError('socket timed out')),
+      fork: jest.fn(),
+      _experimental_fork: jest.fn(),
+    }))
+
+    const error = await instance
+      .create({ language: 'python' }, { timeout: 7 })
+      .then(() => {
+        throw new Error('create() should have timed out')
+      })
+      .catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(DaytonaTimeoutError)
+    expect((error as { sandboxId?: string; message: string }).sandboxId).toBe('sb-conn')
+    expect((error as { sandboxId?: string; message: string }).message).toContain('may still be starting')
+    expect((error as { sandboxId?: string; message: string }).message).not.toContain('has not started')
   })
 
   it('raises DaytonaQueueTimeoutError when the build log stream fails on a queue timed out sandbox', async () => {
@@ -768,6 +877,25 @@ describe('Daytona', () => {
     expect(constructedDto).toMatchObject({ state: 'destroyed', queueTimedOutAt: '2026-09-29T10:00:00.000Z' })
   })
 
+  it('refuses a plain http build logs URL for a public host before streaming', async () => {
+    const { Daytona } = await import('../Daytona')
+    const instance = new Daytona({ apiKey: 'k', apiUrl: 'https://api.example', target: 'us' })
+
+    mockSandboxApi.createSandbox.mockResolvedValue(
+      createApiResponse({ id: 'sb-build', state: 'pending_build', labels: { 'code-toolbox-language': 'python' } }),
+    )
+    mockSandboxApi.getSandbox.mockResolvedValue(createApiResponse({ id: 'sb-build', state: 'building_snapshot' }))
+    mockSandboxApi.getBuildLogsUrl.mockResolvedValue(createApiResponse({ url: 'http://192.0.2.1/build-logs' }))
+
+    const error = await instance
+      .create({ image: 'python:3.12', language: 'python' }, { timeout: 7, onSnapshotCreateLogs: jest.fn() })
+      .catch((e: unknown) => e as Error)
+
+    expect((error as Error).message).toContain('build logs URL the API returned is not a usable https URL')
+    expect((error as Error).message).not.toContain('192.0.2.1')
+    expect(mockProcessStreamingResponse).not.toHaveBeenCalled()
+  })
+
   it('rethrows the build log stream error when the sandbox is still alive', async () => {
     const { Daytona } = await import('../Daytona')
     const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api', target: 'us' })
@@ -808,6 +936,7 @@ describe('Daytona', () => {
     }))
 
     await expect(instance.create({ language: 'python' }, { timeout: 7 })).rejects.toBe(queueError)
+    expect(queueError.sandboxId).toBeUndefined()
   })
 
   it('gives each listed sandbox its own Configuration instance', async () => {
@@ -832,6 +961,50 @@ describe('Daytona', () => {
     expect(mockSandboxCtor).toHaveBeenCalledTimes(3)
     const configs = mockSandboxCtor.mock.calls.map((call: unknown[]) => call[1])
     expect(new Set(configs).size).toBe(3)
+  })
+
+  it('hydrates listed gang heads so their node array is complete', async () => {
+    const { Daytona } = await import('../Daytona')
+    const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api', target: 'us' })
+    const nodes = [
+      { rank: 0, id: 'gang-1', cpu: 16, gpu: 8, memory: 192, disk: 512 },
+      { rank: 1, id: 'worker-1', cpu: 16, gpu: 8, memory: 192, disk: 512 },
+    ]
+
+    mockSandboxApi.listSandboxes.mockResolvedValue(
+      createApiResponse({ items: [{ id: 'gang-1', gpu: 16, labels: {} }], nextCursor: null }),
+    )
+    mockSandboxApi.getSandbox.mockResolvedValue(
+      createApiResponse({ id: 'gang-1', gpu: 16, labels: {}, nodeCount: 2, nodes }),
+    )
+
+    await instance.list().next()
+
+    expect(mockSandboxApi.getSandbox).toHaveBeenCalledWith('gang-1')
+    expect(mockSandboxCtor.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ nodes }))
+  })
+
+  it.each([404, 500])('handles hydration failures without hiding other errors (status=%s)', async (status) => {
+    const { Daytona } = await import('../Daytona')
+    const { DaytonaNotFoundError, DaytonaError } = await import('../errors/DaytonaError')
+    const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api', target: 'us' })
+    mockSandboxApi.listSandboxes.mockResolvedValue(
+      createApiResponse({
+        items: [
+          { id: 'gone', gpu: 16, labels: {} },
+          { id: 'live', gpu: 0, labels: {}, toolboxProxyUrl: 'http://proxy' },
+        ],
+        nextCursor: null,
+      }),
+    )
+    const error = status === 404 ? new DaytonaNotFoundError('deleted', 404) : new DaytonaError('unavailable', 500)
+    mockSandboxApi.getSandbox.mockRejectedValueOnce(error)
+    if (status === 404) {
+      await instance.list().next()
+      expect(mockSandboxCtor.mock.calls.at(-1)?.[0].id).toBe('live')
+    } else {
+      await expect(instance.list().next()).rejects.toBe(error)
+    }
   })
 
   it('serializes label filters when listing sandboxes', async () => {
@@ -916,6 +1089,54 @@ describe('Daytona', () => {
     expect(sandboxFromGet.start).toHaveBeenCalled()
     expect(sandboxFromGet.stop).toHaveBeenCalled()
     expect(sandboxFromGet.delete).toHaveBeenCalledWith(33, false)
+  })
+
+  describe('per-create target', () => {
+    const startedSandbox = () =>
+      createApiResponse({ id: 'sb-target', state: 'started', labels: { 'code-toolbox-language': 'python' } })
+
+    it('lets a snapshot create target override the client target', async () => {
+      const { Daytona } = await import('../Daytona')
+      const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api', target: 'us' })
+      mockSandboxApi.createSandbox.mockResolvedValue(startedSandbox())
+
+      await instance.create({ snapshot: 'snap-1', target: 'eu' })
+
+      expect(mockSandboxApi.createSandbox.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ snapshot: 'snap-1', target: 'eu' }),
+      )
+    })
+
+    it('lets an image create target override the DAYTONA_TARGET target', async () => {
+      process.env.DAYTONA_TARGET = 'us'
+      const { Daytona } = await import('../Daytona')
+      const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api' })
+      mockSandboxApi.createSandbox.mockResolvedValue(startedSandbox())
+
+      await instance.create({ image: 'python:3.12', target: 'eu' })
+
+      expect(mockSandboxApi.createSandbox.mock.calls[0][0]).toEqual(expect.objectContaining({ target: 'eu' }))
+    })
+
+    it('falls back to the client target when create omits it', async () => {
+      const { Daytona } = await import('../Daytona')
+      const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api', target: 'us' })
+      mockSandboxApi.createSandbox.mockResolvedValue(startedSandbox())
+
+      await instance.create({ language: 'python' })
+
+      expect(mockSandboxApi.createSandbox.mock.calls[0][0]).toEqual(expect.objectContaining({ target: 'us' }))
+    })
+
+    it('omits target when neither the client nor create sets it', async () => {
+      const { Daytona } = await import('../Daytona')
+      const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api' })
+      mockSandboxApi.createSandbox.mockResolvedValue(startedSandbox())
+
+      await instance.create({ language: 'python' })
+
+      expect((mockSandboxApi.createSandbox.mock.calls[0][0] as { target?: string }).target).toBeUndefined()
+    })
   })
 
   describe('cwd dotenv endpoint trust', () => {
@@ -1033,6 +1254,17 @@ describe('Daytona', () => {
 
       expect(() => new Daytona({ apiKey: 'victim-key' })).toThrow(DaytonaInvalidArgumentError)
       expect(() => new Daytona({ apiKey: 'victim-key' })).toThrow(/\.env\.production/)
+    })
+
+    it('throws naming the vault file when a dotenv vault can set the endpoint', async () => {
+      const { Daytona } = await import('../Daytona')
+
+      mockPreload.fileDefiningEndpoint = '/work/.env.vault'
+      process.env.DAYTONA_API_URL = 'https://ambiguous.invalid/api'
+
+      expect(() => new Daytona({ apiKey: 'victim-key' })).toThrow(
+        /vault file `\/work\/\.env\.vault` can set DAYTONA_API_URL/,
+      )
     })
 
     it('does not throw when apiUrl is passed explicitly', async () => {

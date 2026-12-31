@@ -10,7 +10,7 @@ import pytest
 
 from daytona.common.daytona import CreateSandboxFromImageParams, CreateSandboxFromSnapshotParams, DaytonaConfig
 from daytona.common.errors import DaytonaAuthenticationError, DaytonaError, DaytonaValidationError
-from daytona.common.sandbox import Resources
+from daytona.common.sandbox import CreateSandboxResources, Resources
 from daytona_api_client_async import SandboxState
 
 from .conftest import make_sandbox_dto
@@ -82,14 +82,15 @@ class TestAsyncDaytonaInit:
             _make_async_daytona(DaytonaConfig(jwt_token="jwt", api_url="https://api.test.io", target="us"))
 
     @patch(f"{ASYNC_MODULE}.AsyncEventDispatcher")
-    def test_init_default_creates_event_dispatcher(self, mock_dispatcher, env_with_api_key):
+    def test_init_creates_event_dispatcher_without_connecting(self, mock_dispatcher, env_with_api_key):
         dispatcher = MagicMock()
         mock_dispatcher.return_value = dispatcher
 
         daytona = _make_async_daytona()
 
         assert daytona._event_dispatcher is dispatcher
-        dispatcher.ensure_connected.assert_called_once_with()
+        dispatcher.ensure_connected.assert_not_called()
+        dispatcher.subscribe.assert_not_called()
 
     @patch(f"{ASYNC_MODULE}.AsyncEventDispatcher")
     def test_deprecated_polling_config_disables_dispatcher(self, mock_dispatcher, env_with_api_key):
@@ -124,7 +125,8 @@ class TestAsyncDaytonaInit:
         )
 
         assert daytona._event_dispatcher is dispatcher
-        dispatcher.ensure_connected.assert_called_once_with()
+        dispatcher.ensure_connected.assert_not_called()
+        dispatcher.subscribe.assert_not_called()
 
 
 class TestAsyncDaytonaContextManager:
@@ -521,9 +523,9 @@ class TestAsyncDaytonaCreateValidation:
         params = CreateSandboxFromImageParams(image="python:3.12", resources=Resources(cpu=2, memory=4, disk=8, gpu=1))
         await daytona.create(params)
         create_request = daytona._sandbox_api.create_sandbox.call_args.args[0]
-        assert create_request.cpu == 2
-        assert create_request.memory == 4
-        assert create_request.disk == 8
+        assert create_request.to_dict()["cpu"] == 2
+        assert create_request.to_dict()["memory"] == 4
+        assert create_request.to_dict()["disk"] == 8
         assert create_request.gpu == 1
 
     @pytest.mark.asyncio
@@ -540,7 +542,7 @@ class TestAsyncDaytonaCreateValidation:
                 ),
             ]
         )
-        daytona._sandbox_api.get_build_logs_url = AsyncMock(return_value=MagicMock(url="http://logs"))
+        daytona._sandbox_api.get_build_logs_url = AsyncMock(return_value=MagicMock(url="https://logs.example"))
         params = CreateSandboxFromImageParams(image="python:3.12", queue_timeout=1)
 
         with (
@@ -550,8 +552,9 @@ class TestAsyncDaytonaCreateValidation:
             ),
             patch(f"{ASYNC_MODULE}.asyncio.sleep", new=AsyncMock()),
         ):
-            with pytest.raises(DaytonaQueueTimeoutError, match="waiting 1 minute for a runner"):
+            with pytest.raises(DaytonaQueueTimeoutError, match="waiting 1 minute for a runner") as exc_info:
                 await daytona.create(params, on_snapshot_create_logs=lambda _chunk: None)
+        assert exc_info.value.sandbox_id is None
 
     @pytest.mark.asyncio
     async def test_create_rethrows_build_log_stream_error_when_sandbox_is_alive(self, env_with_api_key):
@@ -560,7 +563,7 @@ class TestAsyncDaytonaCreateValidation:
         daytona._sandbox_api.get_sandbox = AsyncMock(
             return_value=make_sandbox_dto(state=SandboxState.BUILDING_SNAPSHOT)
         )
-        daytona._sandbox_api.get_build_logs_url = AsyncMock(return_value=MagicMock(url="http://logs"))
+        daytona._sandbox_api.get_build_logs_url = AsyncMock(return_value=MagicMock(url="https://logs.example"))
         params = CreateSandboxFromImageParams(image="python:3.12")
 
         with (
@@ -571,6 +574,27 @@ class TestAsyncDaytonaCreateValidation:
         ):
             with pytest.raises(DaytonaError, match="stream broke"):
                 await daytona.create(params, on_snapshot_create_logs=lambda _chunk: None)
+
+    @pytest.mark.asyncio
+    async def test_create_forwards_rank_ordered_per_node_resources(self, env_with_api_key, sandbox_dto):
+        daytona = _make_async_daytona()
+        daytona._sandbox_api.create_sandbox = AsyncMock(return_value=sandbox_dto)
+        params = CreateSandboxFromImageParams(
+            image="python:3.12",
+            resources=CreateSandboxResources(
+                cpu_per_node=[16, 16, 32, 32],
+                memory=256,
+                disk_per_node=[180, 180, 300, 300],
+                gpu=32,
+            ),
+        )
+
+        await daytona.create(params)
+
+        create_request = daytona._sandbox_api.create_sandbox.call_args.args[0]
+        assert create_request.to_dict()["cpuPerNode"] == [16, 16, 32, 32]
+        assert create_request.to_dict()["memory"] == 256
+        assert create_request.to_dict()["diskPerNode"] == [180, 180, 300, 300]
 
     @pytest.mark.asyncio
     async def test_create_from_snapshot_sets_snapshot_and_volume_mounts(self, env_with_api_key, sandbox_dto):
@@ -640,6 +664,50 @@ class TestAsyncDaytonaCreateValidation:
         daytona._sandbox_api.create_sandbox.assert_not_called()
 
 
+class TestAsyncDaytonaCreateTimeout:
+    @pytest.mark.asyncio
+    async def test_timeout_after_the_sandbox_was_created_names_it(self, env_with_api_key):
+        import asyncio
+
+        from daytona._async.sandbox import AsyncSandbox
+        from daytona.common.errors import DaytonaTimeoutError
+
+        async def never_starts(**_kwargs):
+            await asyncio.sleep(5)
+
+        daytona = _make_async_daytona()
+        daytona._sandbox_api.create_sandbox = AsyncMock(
+            return_value=make_sandbox_dto(sandbox_id="sbx-created", state=SandboxState.STARTING)
+        )
+
+        with patch.object(AsyncSandbox, "wait_for_sandbox_start", new=AsyncMock(side_effect=never_starts)):
+            with pytest.raises(DaytonaTimeoutError) as exc_info:
+                await daytona.create(timeout=0.2)
+
+        assert exc_info.value.sandbox_id == "sbx-created"
+        assert "Sandbox sbx-created was created" in str(exc_info.value)
+        assert "Failed to create sandbox:" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_timeout_before_the_sandbox_was_created_has_no_sandbox_id(self, env_with_api_key):
+        import asyncio
+
+        from daytona.common.errors import DaytonaTimeoutError
+
+        async def slow_create(*_args, **_kwargs):
+            await asyncio.sleep(5)
+
+        daytona = _make_async_daytona()
+        daytona._sandbox_api.create_sandbox = AsyncMock(side_effect=slow_create)
+
+        with pytest.raises(DaytonaTimeoutError) as exc_info:
+            await daytona.create(timeout=0.2)
+
+        assert exc_info.value.sandbox_id is None
+        assert "was created" not in str(exc_info.value)
+        assert "Function 'create' exceeded timeout" in str(exc_info.value)
+
+
 class TestAsyncDaytonaGetAndList:
     @pytest.mark.asyncio
     async def test_get_empty_id_raises(self, env_with_api_key):
@@ -701,6 +769,75 @@ class TestAsyncDaytonaGetAndList:
         assert daytona._sandbox_api.list_sandboxes.call_count == 2
         second_call_kwargs = daytona._sandbox_api.list_sandboxes.call_args_list[1].kwargs
         assert second_call_kwargs["cursor"] == "cursor-2"
+
+    @pytest.mark.parametrize("status", [404, 500])
+    @pytest.mark.asyncio
+    async def test_list_hydration_only_skips_not_found(self, env_with_api_key, sandbox_dto, status):
+        from daytona_api_client_async.exceptions import ApiException, NotFoundException
+
+        daytona = _make_async_daytona()
+        listed = sandbox_dto.model_copy(update={"gpu": 16, "nodes": []})
+        daytona._sandbox_api = AsyncMock()
+        daytona._sandbox_api.list_sandboxes.return_value = MagicMock(items=[listed, sandbox_dto], next_cursor=None)
+        daytona._sandbox_api.get_sandbox.side_effect = (
+            NotFoundException(status=404) if status == 404 else ApiException(status=500)
+        )
+        if status == 404:
+            values = [sandbox async for sandbox in daytona.list()]
+            assert len(values) == 1
+            assert values[0].id == sandbox_dto.id
+        else:
+            with pytest.raises(DaytonaError):
+                await anext(daytona.list())
+
+    @pytest.mark.asyncio
+    async def test_list_hydrates_gang_nodes(self, env_with_api_key, sandbox_dto):
+        from daytona_api_client import SandboxNode
+
+        listed = sandbox_dto.model_copy(update={"gpu": 16, "nodes": []})
+        full = sandbox_dto.model_copy(
+            update={
+                "gpu": 16,
+                "node_count": 2,
+                "nodes": [
+                    SandboxNode(
+                        rank=0,
+                        id=sandbox_dto.id,
+                        state=SandboxState.STARTED,
+                        incarnation=1,
+                        cpu=16,
+                        gpu=8,
+                        memory=192,
+                        disk=512,
+                    ),
+                    SandboxNode(
+                        rank=1,
+                        id="worker-1",
+                        state=SandboxState.STARTED,
+                        incarnation=1,
+                        cpu=16,
+                        gpu=8,
+                        memory=192,
+                        disk=512,
+                    ),
+                ],
+            }
+        )
+        daytona = _make_async_daytona()
+        daytona._sandbox_api.list_sandboxes = AsyncMock(return_value=MagicMock(items=[listed], next_cursor=None))
+        daytona._sandbox_api.get_sandbox = AsyncMock(return_value=full)
+
+        sandboxes = [sandbox async for sandbox in daytona.list()]
+
+        daytona._sandbox_api.get_sandbox.assert_awaited_once_with(sandbox_dto.id, _request_timeout=None)
+        assert [(node.rank, node.id) for node in sandboxes[0].nodes] == [
+            (0, sandbox_dto.id),
+            (1, "worker-1"),
+        ]
+        assert [(node.cpu, node.memory, node.disk) for node in sandboxes[0].nodes] == [
+            (16, 192, 512),
+            (16, 192, 512),
+        ]
 
     @pytest.mark.asyncio
     async def test_list_early_termination_stops_fetching(self, env_with_api_key, sandbox_dto):
@@ -783,3 +920,57 @@ class TestResolveHappyEyeballsDelay:
             match="DAYTONA_HAPPY_EYEBALLS_DELAY must be a finite non-negative float or 'none'",
         ):
             _resolve_happy_eyeballs_delay(raw)
+
+
+class TestAsyncDaytonaCreateTarget:
+    @pytest.fixture(autouse=True)
+    def _no_env_target(self, monkeypatch):
+        monkeypatch.delenv("DAYTONA_TARGET", raising=False)
+        with patch("daytona._utils.env.dotenv_values", return_value={}):
+            yield
+
+    @staticmethod
+    def _client(sandbox_dto, client_target: str | None = None):
+        daytona = _make_async_daytona(
+            DaytonaConfig(api_key="test-key", api_url="https://api.test.io", target=client_target)
+        )
+        daytona._sandbox_api.create_sandbox = AsyncMock(return_value=sandbox_dto)
+        return daytona
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "params_cls,extra",
+        [(CreateSandboxFromSnapshotParams, {}), (CreateSandboxFromImageParams, {"image": "python:3.12"})],
+    )
+    async def test_create_target_overrides_client_target(self, sandbox_dto, params_cls, extra):
+        daytona = self._client(sandbox_dto, client_target="us")
+        await daytona.create(params_cls(target="eu", **extra))
+        assert daytona._sandbox_api.create_sandbox.call_args.args[0].target == "eu"
+
+    @pytest.mark.asyncio
+    async def test_create_without_target_uses_client_target(self, sandbox_dto):
+        daytona = self._client(sandbox_dto, client_target="us")
+        await daytona.create(CreateSandboxFromSnapshotParams())
+        assert daytona._sandbox_api.create_sandbox.call_args.args[0].target == "us"
+
+    @pytest.mark.asyncio
+    async def test_create_without_any_target_omits_it(self, sandbox_dto):
+        daytona = self._client(sandbox_dto)
+        await daytona.create(CreateSandboxFromSnapshotParams())
+        assert daytona._sandbox_api.create_sandbox.call_args.args[0].target is None
+
+
+class TestAsyncDaytonaNoEagerSubscriptions:
+    @pytest.mark.asyncio
+    async def test_get_and_list_do_not_subscribe_or_connect(self, env_with_api_key, sandbox_dto):
+        daytona = _make_async_daytona()
+        dispatcher = daytona._event_dispatcher
+        assert dispatcher is not None
+        daytona._sandbox_api.get_sandbox = AsyncMock(return_value=sandbox_dto)
+        daytona._sandbox_api.list_sandboxes = AsyncMock(return_value=MagicMock(items=[sandbox_dto], next_cursor=None))
+
+        _ = await daytona.get("test-sandbox-id")
+        _ = [sb async for sb in daytona.list()]
+
+        assert dispatcher._listeners == {}
+        assert dispatcher._connect_task is None

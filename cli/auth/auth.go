@@ -6,87 +6,20 @@ package auth
 import (
 	"context"
 	"crypto/rand"
-	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/daytona/clients/cli/config"
-	log "github.com/sirupsen/logrus"
+	"github.com/daytona/clients/cli/internal"
 	"golang.org/x/oauth2"
 )
-
-//go:embed auth_success.html
-var successHTML []byte
-
-func StartCallbackServer(expectedState string) (string, error) {
-	var code string
-	var err error
-	var wg sync.WaitGroup
-	wg.Add(1)
-
-	mux := http.NewServeMux()
-	server := &http.Server{Addr: fmt.Sprintf(":%s", config.GetAuth0CallbackPort()), Handler: mux}
-
-	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("state") != expectedState {
-			err = fmt.Errorf("invalid state parameter")
-			http.Error(w, "State invalid", http.StatusBadRequest)
-			wg.Done()
-			return
-		}
-
-		// An identity provider that refuses the login (e.g. an Auth0 post-login deny)
-		// redirects back with an error and no code; show its reason instead of "no code".
-		if providerError := r.URL.Query().Get("error"); providerError != "" {
-			description := r.URL.Query().Get("error_description")
-			err = fmt.Errorf("%s: %s", providerError, description)
-			http.Error(w, description, http.StatusUnauthorized)
-			wg.Done()
-			return
-		}
-
-		code = r.URL.Query().Get("code")
-		if code == "" {
-			err = fmt.Errorf("no code in callback")
-			http.Error(w, "No code", http.StatusBadRequest)
-			wg.Done()
-			return
-		}
-
-		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write(successHTML)
-
-		// Delay server close to ensure browser receives the success page
-		go func() {
-			time.Sleep(500 * time.Millisecond)
-			wg.Done()
-			server.Close()
-		}()
-	})
-
-	go func() {
-		if err := server.ListenAndServe(); err != http.ErrServerClosed {
-			log.Errorf("HTTP server error: %v", err)
-		}
-	}()
-	wg.Wait()
-	// Release the port on the error paths too, so a retried login can bind it again.
-	_ = server.Close()
-
-	if err != nil {
-		return "", err
-	}
-	return code, nil
-}
 
 func GenerateRandomState() (string, error) {
 	b := make([]byte, 32)
@@ -219,7 +152,7 @@ func accessTokenExpiry(accessToken string) (time.Time, error) {
 func refreshError(err error) error {
 	var retrieveErr *oauth2.RetrieveError
 	if errors.As(err, &retrieveErr) && retrieveErr.ErrorCode == "invalid_grant" {
-		return fmt.Errorf("use 'daytona login' to reauthenticate: %w", err)
+		return fmt.Errorf("use '%s login' to reauthenticate: %w", internal.BinaryName, err)
 	}
 
 	return fmt.Errorf("failed to refresh the access token, please retry: %w", err)
@@ -263,7 +196,7 @@ func RefreshTokenIfNeeded(ctx context.Context) error {
 
 	storedToken := activeProfile.Api.Token
 	if storedToken == nil {
-		return fmt.Errorf("no valid token found, use 'daytona login' to reauthenticate")
+		return fmt.Errorf("no valid token found, use '%s login' to reauthenticate", internal.BinaryName)
 	}
 
 	// Check if token is about to expire (within 5 minutes)

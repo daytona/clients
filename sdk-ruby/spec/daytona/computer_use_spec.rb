@@ -818,6 +818,32 @@ RSpec.describe Daytona::ComputerUse do
     end
   end
 
+  describe Daytona::ComputerUse::Recording do
+    let(:recording) { described_class.new(sandbox_id: 'sandbox-123', toolbox_api: toolbox_api) }
+
+    it 'raises a ConflictError carrying RECORDING_CAPTURE_FAILED when the screen cannot be captured' do
+      body = '{"statusCode":409,"message":"screen capture failed to start: ffmpeg exited with code 251",' \
+             '"code":"RECORDING_CAPTURE_FAILED","source":"DAYTONA_DAEMON"}'
+      allow(toolbox_api).to receive(:start_recording)
+        .and_raise(DaytonaToolboxApiClient::ApiError.new(code: 409, response_body: body))
+
+      expect { recording.start(label: 'demo') }.to raise_error(Daytona::Sdk::ConflictError) { |error|
+        expect(error.status_code).to eq(409)
+        expect(error.code).to eq('RECORDING_CAPTURE_FAILED')
+        expect(error.message).to include('ffmpeg exited with code 251')
+      }
+    end
+
+    it 'returns a failed recording from stop' do
+      failed = DaytonaToolboxApiClient::Recording.new(id: 'rec-1', file_name: 'rec-1_demo.mp4',
+                                                      file_path: '/tmp/rec-1_demo.mp4',
+                                                      start_time: '2026-11-08T17:00:00Z', status: 'failed')
+      allow(toolbox_api).to receive(:stop_recording).and_return(failed)
+
+      expect(recording.stop(id: 'rec-1').status).to eq('failed')
+    end
+  end
+
   describe Daytona::ComputerUse::ScreenshotOptions do
     it 'stores options with defaults' do
       opts = described_class.new

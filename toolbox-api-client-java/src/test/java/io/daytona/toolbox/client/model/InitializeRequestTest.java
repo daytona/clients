@@ -38,6 +38,62 @@ public class InitializeRequestTest {
     }
 
     /**
+     * Test the property 'extraLabels'
+     */
+    @Test
+    public void extraLabelsTest() {
+        // TODO: test extraLabels
+    }
+
+    /**
+     * Test the property 'organizationId'
+     */
+    @Test
+    public void organizationIdTest() {
+        // TODO: test organizationId
+    }
+
+    /**
+     * Test the property 'otelEndpoint'
+     */
+    @Test
+    public void otelEndpointTest() {
+        // TODO: test otelEndpoint
+    }
+
+    /**
+     * Test the property 'regionId'
+     */
+    @Test
+    public void regionIdTest() {
+        // TODO: test regionId
+    }
+
+    /**
+     * Test the property 'sandboxId'
+     */
+    @Test
+    public void sandboxIdTest() {
+        // TODO: test sandboxId
+    }
+
+    /**
+     * Test the property 'serviceName'
+     */
+    @Test
+    public void serviceNameTest() {
+        // TODO: test serviceName
+    }
+
+    /**
+     * Test the property 'snapshot'
+     */
+    @Test
+    public void snapshotTest() {
+        // TODO: test snapshot
+    }
+
+    /**
      * Test the property 'token'
      */
     @Test

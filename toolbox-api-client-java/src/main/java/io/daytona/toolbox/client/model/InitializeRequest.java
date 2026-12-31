@@ -50,6 +50,41 @@ import io.daytona.toolbox.client.JSON;
  */
 @javax.annotation.Generated(value = "org.openapitools.codegen.languages.JavaClientCodegen", comments = "Generator version: 7.21.0")
 public class InitializeRequest {
+  public static final String SERIALIZED_NAME_EXTRA_LABELS = "extraLabels";
+  @SerializedName(SERIALIZED_NAME_EXTRA_LABELS)
+  @javax.annotation.Nullable
+  private String extraLabels;
+
+  public static final String SERIALIZED_NAME_ORGANIZATION_ID = "organizationId";
+  @SerializedName(SERIALIZED_NAME_ORGANIZATION_ID)
+  @javax.annotation.Nullable
+  private String organizationId;
+
+  public static final String SERIALIZED_NAME_OTEL_ENDPOINT = "otelEndpoint";
+  @SerializedName(SERIALIZED_NAME_OTEL_ENDPOINT)
+  @javax.annotation.Nullable
+  private String otelEndpoint;
+
+  public static final String SERIALIZED_NAME_REGION_ID = "regionId";
+  @SerializedName(SERIALIZED_NAME_REGION_ID)
+  @javax.annotation.Nullable
+  private String regionId;
+
+  public static final String SERIALIZED_NAME_SANDBOX_ID = "sandboxId";
+  @SerializedName(SERIALIZED_NAME_SANDBOX_ID)
+  @javax.annotation.Nullable
+  private String sandboxId;
+
+  public static final String SERIALIZED_NAME_SERVICE_NAME = "serviceName";
+  @SerializedName(SERIALIZED_NAME_SERVICE_NAME)
+  @javax.annotation.Nullable
+  private String serviceName;
+
+  public static final String SERIALIZED_NAME_SNAPSHOT = "snapshot";
+  @SerializedName(SERIALIZED_NAME_SNAPSHOT)
+  @javax.annotation.Nullable
+  private String snapshot;
+
   public static final String SERIALIZED_NAME_TOKEN = "token";
   @SerializedName(SERIALIZED_NAME_TOKEN)
   @javax.annotation.Nullable
@@ -57,6 +92,139 @@ public class InitializeRequest {
 
   public InitializeRequest() {
   }
+
+  public InitializeRequest extraLabels(@javax.annotation.Nullable String extraLabels) {
+    this.extraLabels = extraLabels;
+    return this;
+  }
+
+  /**
+   * Get extraLabels
+   * @return extraLabels
+   */
+  @javax.annotation.Nullable
+  public String getExtraLabels() {
+    return extraLabels;
+  }
+
+  public void setExtraLabels(@javax.annotation.Nullable String extraLabels) {
+    this.extraLabels = extraLabels;
+  }
+
+
+  public InitializeRequest organizationId(@javax.annotation.Nullable String organizationId) {
+    this.organizationId = organizationId;
+    return this;
+  }
+
+  /**
+   * Get organizationId
+   * @return organizationId
+   */
+  @javax.annotation.Nullable
+  public String getOrganizationId() {
+    return organizationId;
+  }
+
+  public void setOrganizationId(@javax.annotation.Nullable String organizationId) {
+    this.organizationId = organizationId;
+  }
+
+
+  public InitializeRequest otelEndpoint(@javax.annotation.Nullable String otelEndpoint) {
+    this.otelEndpoint = otelEndpoint;
+    return this;
+  }
+
+  /**
+   * Get otelEndpoint
+   * @return otelEndpoint
+   */
+  @javax.annotation.Nullable
+  public String getOtelEndpoint() {
+    return otelEndpoint;
+  }
+
+  public void setOtelEndpoint(@javax.annotation.Nullable String otelEndpoint) {
+    this.otelEndpoint = otelEndpoint;
+  }
+
+
+  public InitializeRequest regionId(@javax.annotation.Nullable String regionId) {
+    this.regionId = regionId;
+    return this;
+  }
+
+  /**
+   * Get regionId
+   * @return regionId
+   */
+  @javax.annotation.Nullable
+  public String getRegionId() {
+    return regionId;
+  }
+
+  public void setRegionId(@javax.annotation.Nullable String regionId) {
+    this.regionId = regionId;
+  }
+
+
+  public InitializeRequest sandboxId(@javax.annotation.Nullable String sandboxId) {
+    this.sandboxId = sandboxId;
+    return this;
+  }
+
+  /**
+   * Get sandboxId
+   * @return sandboxId
+   */
+  @javax.annotation.Nullable
+  public String getSandboxId() {
+    return sandboxId;
+  }
+
+  public void setSandboxId(@javax.annotation.Nullable String sandboxId) {
+    this.sandboxId = sandboxId;
+  }
+
+
+  public InitializeRequest serviceName(@javax.annotation.Nullable String serviceName) {
+    this.serviceName = serviceName;
+    return this;
+  }
+
+  /**
+   * Get serviceName
+   * @return serviceName
+   */
+  @javax.annotation.Nullable
+  public String getServiceName() {
+    return serviceName;
+  }
+
+  public void setServiceName(@javax.annotation.Nullable String serviceName) {
+    this.serviceName = serviceName;
+  }
+
+
+  public InitializeRequest snapshot(@javax.annotation.Nullable String snapshot) {
+    this.snapshot = snapshot;
+    return this;
+  }
+
+  /**
+   * Get snapshot
+   * @return snapshot
+   */
+  @javax.annotation.Nullable
+  public String getSnapshot() {
+    return snapshot;
+  }
+
+  public void setSnapshot(@javax.annotation.Nullable String snapshot) {
+    this.snapshot = snapshot;
+  }
+
 
   public InitializeRequest token(@javax.annotation.Nullable String token) {
     this.token = token;
@@ -131,19 +299,33 @@ public class InitializeRequest {
       return false;
     }
     InitializeRequest initializeRequest = (InitializeRequest) o;
-    return Objects.equals(this.token, initializeRequest.token)&&
+    return Objects.equals(this.extraLabels, initializeRequest.extraLabels) &&
+        Objects.equals(this.organizationId, initializeRequest.organizationId) &&
+        Objects.equals(this.otelEndpoint, initializeRequest.otelEndpoint) &&
+        Objects.equals(this.regionId, initializeRequest.regionId) &&
+        Objects.equals(this.sandboxId, initializeRequest.sandboxId) &&
+        Objects.equals(this.serviceName, initializeRequest.serviceName) &&
+        Objects.equals(this.snapshot, initializeRequest.snapshot) &&
+        Objects.equals(this.token, initializeRequest.token)&&
         Objects.equals(this.additionalProperties, initializeRequest.additionalProperties);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(token, additionalProperties);
+    return Objects.hash(extraLabels, organizationId, otelEndpoint, regionId, sandboxId, serviceName, snapshot, token, additionalProperties);
   }
 
   @Override
   public String toString() {
     StringBuilder sb = new StringBuilder();
     sb.append("class InitializeRequest {\n");
+    sb.append("    extraLabels: ").append(toIndentedString(extraLabels)).append("\n");
+    sb.append("    organizationId: ").append(toIndentedString(organizationId)).append("\n");
+    sb.append("    otelEndpoint: ").append(toIndentedString(otelEndpoint)).append("\n");
+    sb.append("    regionId: ").append(toIndentedString(regionId)).append("\n");
+    sb.append("    sandboxId: ").append(toIndentedString(sandboxId)).append("\n");
+    sb.append("    serviceName: ").append(toIndentedString(serviceName)).append("\n");
+    sb.append("    snapshot: ").append(toIndentedString(snapshot)).append("\n");
     sb.append("    token: ").append(toIndentedString(token)).append("\n");
     sb.append("    additionalProperties: ").append(toIndentedString(additionalProperties)).append("\n");
     sb.append("}");
@@ -164,7 +346,7 @@ public class InitializeRequest {
 
   static {
     // a set of all properties/fields (JSON key names)
-    openapiFields = new HashSet<String>(Arrays.asList("token"));
+    openapiFields = new HashSet<String>(Arrays.asList("extraLabels", "organizationId", "otelEndpoint", "regionId", "sandboxId", "serviceName", "snapshot", "token"));
 
     // a set of required properties/fields (JSON key names)
     openapiRequiredFields = new HashSet<String>(0);
@@ -183,6 +365,27 @@ public class InitializeRequest {
         }
       }
         JsonObject jsonObj = jsonElement.getAsJsonObject();
+      if ((jsonObj.get("extraLabels") != null && !jsonObj.get("extraLabels").isJsonNull()) && !jsonObj.get("extraLabels").isJsonPrimitive()) {
+        throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected the field `extraLabels` to be a primitive type in the JSON string but got `%s`", jsonObj.get("extraLabels").toString()));
+      }
+      if ((jsonObj.get("organizationId") != null && !jsonObj.get("organizationId").isJsonNull()) && !jsonObj.get("organizationId").isJsonPrimitive()) {
+        throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected the field `organizationId` to be a primitive type in the JSON string but got `%s`", jsonObj.get("organizationId").toString()));
+      }
+      if ((jsonObj.get("otelEndpoint") != null && !jsonObj.get("otelEndpoint").isJsonNull()) && !jsonObj.get("otelEndpoint").isJsonPrimitive()) {
+        throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected the field `otelEndpoint` to be a primitive type in the JSON string but got `%s`", jsonObj.get("otelEndpoint").toString()));
+      }
+      if ((jsonObj.get("regionId") != null && !jsonObj.get("regionId").isJsonNull()) && !jsonObj.get("regionId").isJsonPrimitive()) {
+        throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected the field `regionId` to be a primitive type in the JSON string but got `%s`", jsonObj.get("regionId").toString()));
+      }
+      if ((jsonObj.get("sandboxId") != null && !jsonObj.get("sandboxId").isJsonNull()) && !jsonObj.get("sandboxId").isJsonPrimitive()) {
+        throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected the field `sandboxId` to be a primitive type in the JSON string but got `%s`", jsonObj.get("sandboxId").toString()));
+      }
+      if ((jsonObj.get("serviceName") != null && !jsonObj.get("serviceName").isJsonNull()) && !jsonObj.get("serviceName").isJsonPrimitive()) {
+        throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected the field `serviceName` to be a primitive type in the JSON string but got `%s`", jsonObj.get("serviceName").toString()));
+      }
+      if ((jsonObj.get("snapshot") != null && !jsonObj.get("snapshot").isJsonNull()) && !jsonObj.get("snapshot").isJsonPrimitive()) {
+        throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected the field `snapshot` to be a primitive type in the JSON string but got `%s`", jsonObj.get("snapshot").toString()));
+      }
       if ((jsonObj.get("token") != null && !jsonObj.get("token").isJsonNull()) && !jsonObj.get("token").isJsonPrimitive()) {
         throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected the field `token` to be a primitive type in the JSON string but got `%s`", jsonObj.get("token").toString()));
       }

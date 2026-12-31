@@ -24,14 +24,15 @@ func main() {
 	ctx := context.Background()
 
 	// Create an organization secret. The plaintext value is stored encrypted and is
-	// never returned by the API again. Use Hosts to restrict where the value may be sent.
+	// never returned by the API again. Use Hosts to restrict HTTPS header substitution.
+	// Omitted or empty Hosts permit any HTTPS destination.
 	secretName := fmt.Sprintf("example-api-key-%d", time.Now().Unix())
 	description := "Example secret created by the Daytona SDK"
 	secret, err := client.Secret.Create(ctx, &types.CreateSecretParams{
 		Name:        secretName,
 		Value:       "sk-ant-example-secret-value",
 		Description: &description,
-		Hosts:       []string{"api.anthropic.com", "*.anthropic.com"},
+		Hosts:       []string{"api.anthropic.com"},
 	})
 	if err != nil {
 		log.Fatalf("Failed to create secret: %v", err)
@@ -72,15 +73,20 @@ func main() {
 	log.Printf("✓ Created sandbox: %s\n", sandbox.ID)
 
 	// Inside the sandbox the env var holds the opaque placeholder, never the plaintext.
-	// The real value is substituted transparently only on outbound requests to the
-	// secret's allowed hosts.
+	// Keep Daytona client credentials on the trusted host, not in the sandbox.
+	// The egress proxy substitutes placeholders only in HTTPS request headers, including
+	// HTTP Basic credentials containing the placeholder, to allowed hosts (here api.anthropic.com).
+	// Bodies and WebSocket frames keep literal placeholders. Plain HTTP header or URL
+	// placeholders are refused: HTTP 502 through the explicit proxy, or a dropped
+	// connection through the transparent proxy. On proxy-terminated connections,
+	// URL/query placeholders and disallowed-secret header placeholders return HTTP 502.
 	result, err := sandbox.Process.ExecuteCommand(ctx, "echo $ANTHROPIC_API_KEY")
 	if err != nil {
 		log.Fatalf("Failed to execute command: %v", err)
 	}
 	log.Printf("ANTHROPIC_API_KEY inside sandbox: %s\n", result.Result)
 
-	// Rotate the secret value and narrow its allowed hosts. Nil fields are left unchanged.
+	// Rotate the secret value, keeping the same allowed host. Nil fields are left unchanged.
 	newValue := "sk-ant-rotated-value"
 	updated, err := client.Secret.Update(ctx, secret.ID, &types.UpdateSecretParams{
 		Value: &newValue,

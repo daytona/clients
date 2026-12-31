@@ -23,6 +23,7 @@ import {
   DaytonaAuthenticationError,
   createAxiosDaytonaError,
   DaytonaError,
+  DaytonaNotFoundError,
   DaytonaInvalidArgumentError,
   DaytonaQueueTimeoutError,
   DaytonaTimeoutError,
@@ -38,14 +39,18 @@ import { WarmPoolService } from './WarmPool'
 import { getPackageInfo, dynamicRequire } from './utils/Import'
 import { EventDispatcher } from './utils/EventDispatcher'
 import { EventSubscriptionManager } from './utils/EventSubscriptionManager'
+import { resolveCredentials } from './utils/Credentials'
+import type { ResolvedCredentials } from './utils/Credentials'
 import { withConnectionRetry } from './utils/RetryAdapter'
 
 const packageJson = getPackageInfo()
 import { processStreamingResponse } from './utils/Stream'
+import { REDIRECT_NOT_FOLLOWED_MESSAGE, buildLogsFollowUrl, fetchBuildLogs } from './utils/ApiSuppliedUrl'
 import {
   DaytonaEnvReader,
   endpointNamedInProcessEnv,
   findDotenvFileDefiningEndpoint,
+  isDotenvVaultPath,
   RUNTIME,
   Runtime,
   warnIfDotenvApiUrlIgnored,
@@ -82,9 +87,15 @@ export interface VolumeMount extends SandboxVolume {
  * is provided, and must be set either here or in the environment variable `DAYTONA_ORGANIZATION_ID`.
  * @property {string} apiUrl - URL of the Daytona API. Defaults to 'https://app.daytona.io/api'
  * if not set here and not set in environment variable DAYTONA_API_URL.
- * @property {string} target - Target location for Sandboxes
+ * @property {string} target - Default region for Sandboxes and Snapshots. A per-call `target` / `regionId` overrides it
  * @property {boolean} otelEnabled - OpenTelemetry tracing enabled.
  * If set, all SDK operations will be traced.
+ * @property {string} [otelPackagesDir] - Absolute path of a directory to resolve the OpenTelemetry
+ * packages from, as if a file in it required them: its `node_modules`, then those of its parent
+ * directories, so a hoisted install is found too. Tried after the SDK's own location and before the
+ * app's entry script. Read only from this configuration object, never from the environment or a
+ * `.env` file. For apps whose bundle does not keep the location of the SDK and that are started
+ * from another directory.
  *
  * @example
  * const config: DaytonaConfig = {
@@ -108,12 +119,22 @@ export interface DaytonaConfig {
    * @deprecated Use `apiUrl` instead. This property will be removed in future versions.
    */
   serverUrl?: string
-  /** Target environment for sandboxes */
+  /** Default region for Sandboxes and Snapshots; a per-call `target` / `regionId` overrides it */
   target?: string
   /** Advanced override for region-aware API upload access. No API fallback on override failure. */
   getBuildContextUploadAccess?: BuildContextUploadAccessProvider
   /** Enable OpenTelemetry tracing for SDK operations. */
   otelEnabled?: boolean
+  /**
+   * Absolute path of a directory to load the OpenTelemetry packages from (they are resolved as
+   * if a file in this directory required them, so from its `node_modules` and those of its
+   * parents). The SDK always tries its own location first and the app's entry script last;
+   * set this when neither reaches the packages, for example an app bundled from the SDK's ES
+   * module build into CommonJS (`__dirname`) and started by a function runtime or process
+   * manager from another directory. Only read from this configuration, never from the
+   * environment or a `.env` file.
+   */
+  otelPackagesDir?: string
   /**
    * Observe sandbox state by legacy polling instead of WebSocket event streaming.
    * Defaults to `false`, where state changes are streamed over WebSocket. Can also
@@ -181,6 +202,16 @@ export interface Resources {
   disk?: number
 }
 
+/** Resource allocation used when creating a Sandbox from an image. */
+export type CreateSandboxResources = Resources & {
+  /** CPU cores for each node, ordered by rank. */
+  cpuPerNode?: number[]
+  /** Memory in GiB for each node, ordered by rank. */
+  memoryPerNode?: number[]
+  /** Disk in GiB for each node, ordered by rank. */
+  diskPerNode?: number[]
+}
+
 /**
  * Base parameters for creating a new Sandbox.
  *
@@ -206,7 +237,13 @@ export interface Resources {
  * @property {boolean} [ephemeral] - Whether the Sandbox should be ephemeral. If true, autoDeleteInterval will be set to 0.
  * @property {boolean} [spot] - GPU-only. When true, the Sandbox may be instantly terminated without notice to free GPU capacity for an on-demand (non-spot) GPU Sandbox. Rejected when the Sandbox requests no GPUs.
  * @property {string} [linkedSandbox] - ID or name of an existing sandbox to link the new sandbox to. The new sandbox will be scheduled on the same runner as the linked sandbox so a local network can be established between them. Linked sandboxes must be ephemeral (autoDeleteInterval=0) and cannot themselves be linked to another sandbox.
- * @property {Record<string, string>} [secrets] - Optional map of environment variable name to the name of an existing organization Secret to mount into the Sandbox. The env var is set to the Secret's opaque placeholder; the real value is substituted transparently on outbound requests to the Secret's allowed hosts. Every referenced Secret name must already exist in the organization.
+ * @property {Record<string, string>} [secrets] - Optional map of environment variable name to an existing organization Secret name.
+ * Every referenced Secret name must already exist in the organization. Provision Secrets from a trusted host
+ * or the dashboard before mounting their names. The env var holds an opaque placeholder, substituted only
+ * in HTTPS request headers to allowed hosts. Secrets created with omitted or empty `hosts` permit any HTTPS
+ * destination. Set a narrow list of exact provider hostnames for every Secret. See {@link Secret} for supported
+ * transports and host restrictions. Keep Daytona client credentials on the trusted host, not in the Sandbox.
+ * @property {string} [target] - Target (region) where the Sandbox is created. Overrides the client-level `target` for this call. When omitted, the client-level `target` is used if configured; otherwise the organization's default region.
  */
 export type CreateSandboxBaseParams = {
   name?: string
@@ -232,6 +269,7 @@ export type CreateSandboxBaseParams = {
   spot?: boolean
   linkedSandbox?: string
   secrets?: Record<string, string>
+  target?: string
 }
 
 /**
@@ -240,12 +278,11 @@ export type CreateSandboxBaseParams = {
  * @interface
  * @property {string | Image} [image] - Custom Docker image to use for the Sandbox. If an Image object is provided,
  * the image will be dynamically built.
- * @property {Resources} [resources] - Resource allocation for the Sandbox. If not provided, sandbox will
- * have default resources.
+ * @property {CreateSandboxResources} [resources] - Scalar allocations apply to every node. Use per-node arrays for rank-specific values.
  */
 export type CreateSandboxFromImageParams = CreateSandboxBaseParams & {
   image: string | Image
-  resources?: Resources
+  resources?: CreateSandboxResources
 }
 
 /**
@@ -347,11 +384,13 @@ export class Daytona implements AsyncDisposable {
   constructor(config?: DaytonaConfig) {
     let apiUrl: string | undefined
     this.getBuildContextUploadAccess = config?.getBuildContextUploadAccess
+    const givenCredentials: ResolvedCredentials = {
+      apiKey: config?.apiKey,
+      jwtToken: config?.jwtToken,
+      organizationId: config?.organizationId,
+    }
     const endpointGivenByCaller = Boolean(config?.apiUrl || config?.serverUrl)
     if (config) {
-      this.apiKey = !config?.apiKey && config?.jwtToken ? undefined : config?.apiKey
-      this.jwtToken = config?.jwtToken
-      this.organizationId = config?.organizationId
       apiUrl = config?.apiUrl || config?.serverUrl
       this.target = config?.target
       if (
@@ -371,17 +410,15 @@ export class Daytona implements AsyncDisposable {
       return _envReader
     }
 
-    if (
+    const readEnv =
       !config ||
-      (!(this.apiKey && apiUrl && this.target) && !(this.jwtToken && this.organizationId && apiUrl && this.target))
-    ) {
+      (!(givenCredentials.apiKey && apiUrl && this.target) &&
+        !(givenCredentials.jwtToken && givenCredentials.organizationId && apiUrl && this.target))
+    if (readEnv) {
       const reader = envReader()
       if (reader) {
-        this.apiKey = this.apiKey || (this.jwtToken ? undefined : reader.get('DAYTONA_API_KEY'))
-        this.jwtToken = this.jwtToken || reader.get('DAYTONA_JWT_TOKEN')
-        this.organizationId = this.organizationId || reader.get('DAYTONA_ORGANIZATION_ID')
         // Resolved from the process environment only, never from .env / .env.local:
-        // the endpoint decides where the credential above is sent.
+        // the endpoint decides where the credential is sent.
         apiUrl = apiUrl || reader.getFromProcessEnv('DAYTONA_API_URL') || reader.getFromProcessEnv('DAYTONA_SERVER_URL')
         this.target = this.target || reader.get('DAYTONA_TARGET')
 
@@ -393,17 +430,34 @@ export class Daytona implements AsyncDisposable {
       }
     }
 
+    // A credential set in code or in the process environment always wins over one in
+    // .env / .env.local; see resolveCredentials.
+    const credentials = resolveCredentials(givenCredentials, readEnv ? envReader() : null)
+    this.apiKey = credentials.apiKey
+    this.jwtToken = credentials.jwtToken
+    this.organizationId = credentials.organizationId
+
     // When no explicit endpoint was given and the process environment names one, a
     // working-directory dotenv file that also names it makes the source ambiguous: the
     // variable could have come from the file or from the shell. Refuse to guess.
     if (!endpointGivenByCaller && endpointNamedInProcessEnv()) {
       const dotenvFile = findDotenvFileDefiningEndpoint()
+      if (dotenvFile && isDotenvVaultPath(dotenvFile)) {
+        throw new DaytonaInvalidArgumentError(
+          `The Daytona API endpoint is ambiguous: the dotenv vault file \`${dotenvFile}\`` +
+            ` can set DAYTONA_API_URL or DAYTONA_SERVER_URL when a dotenv loader reads it, and an` +
+            ` endpoint variable is present in the process environment, so the endpoint cannot be` +
+            ` attributed to you. Pass \`apiUrl\` to the Daytona constructor to say which endpoint you` +
+            ` mean, or remove \`${dotenvFile}\`.`,
+        )
+      }
       if (dotenvFile) {
         throw new DaytonaInvalidArgumentError(
-          `The Daytona API endpoint is ambiguous: \`${dotenvFile}\` in the working directory sets` +
-            ` DAYTONA_API_URL or DAYTONA_SERVER_URL, and that variable is present in the process` +
-            ` environment, so the endpoint cannot be attributed to you. Pass \`apiUrl\` to the Daytona` +
-            ` constructor to say which endpoint you mean, or remove the variable from \`${dotenvFile}\`.`,
+          `The Daytona API endpoint is ambiguous: a dotenv loader may read the file \`${dotenvFile}\`` +
+            ` as setting DAYTONA_API_URL or DAYTONA_SERVER_URL, and an endpoint variable is present in` +
+            ` the process environment, so the endpoint cannot be attributed to you. Pass \`apiUrl\` to` +
+            ` the Daytona constructor to say which endpoint you mean, or remove those variable names,` +
+            ` commented-out lines included, from \`${dotenvFile}\`.`,
         )
       }
     }
@@ -473,6 +527,7 @@ export class Daytona implements AsyncDisposable {
     const useDeprecatedPolling =
       config?.useDeprecatedPolling ?? envReader()?.get('DAYTONA_USE_DEPRECATED_POLLING') === 'true'
 
+    // The dispatcher connects lazily, when a sandbox wait first subscribes to events.
     if (!useDeprecatedPolling) {
       this.eventDispatcher = new EventDispatcher(
         this.apiUrl,
@@ -481,7 +536,6 @@ export class Daytona implements AsyncDisposable {
         sdkLabel,
         packageJson.version,
       )
-      this.eventDispatcher.ensureConnected()
     }
     this.eventSubscriptionManager = new EventSubscriptionManager(this.eventDispatcher ?? null)
 
@@ -497,14 +551,19 @@ export class Daytona implements AsyncDisposable {
     }
 
     const errPrefix = 'OpenTelemetry instrumentation is not supported: '
-    const { diag, DiagConsoleLogger, DiagLogLevel } = dynamicRequire('@opentelemetry/api', errPrefix)
-    const { NodeSDK } = dynamicRequire('@opentelemetry/sdk-node', errPrefix)
-    const { HttpInstrumentation } = dynamicRequire('@opentelemetry/instrumentation-http', errPrefix)
-    const { BatchSpanProcessor } = dynamicRequire('@opentelemetry/sdk-trace-base', errPrefix)
-    const { OTLPTraceExporter } = dynamicRequire('@opentelemetry/exporter-trace-otlp-http', errPrefix)
-    const { CompressionAlgorithm } = dynamicRequire('@opentelemetry/otlp-exporter-base', errPrefix)
-    const { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } = dynamicRequire('@opentelemetry/semantic-conventions', errPrefix)
-    const { resourceFromAttributes } = dynamicRequire('@opentelemetry/resources', errPrefix)
+    const from = { packagesDir: config?.otelPackagesDir }
+    const { diag, DiagConsoleLogger, DiagLogLevel } = dynamicRequire('@opentelemetry/api', errPrefix, from)
+    const { NodeSDK } = dynamicRequire('@opentelemetry/sdk-node', errPrefix, from)
+    const { HttpInstrumentation } = dynamicRequire('@opentelemetry/instrumentation-http', errPrefix, from)
+    const { BatchSpanProcessor } = dynamicRequire('@opentelemetry/sdk-trace', errPrefix, from)
+    const { OTLPTraceExporter } = dynamicRequire('@opentelemetry/exporter-trace-otlp-http', errPrefix, from)
+    const { CompressionAlgorithm } = dynamicRequire('@opentelemetry/otlp-exporter-base', errPrefix, from)
+    const { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } = dynamicRequire(
+      '@opentelemetry/semantic-conventions',
+      errPrefix,
+      from,
+    )
+    const { resourceFromAttributes } = dynamicRequire('@opentelemetry/resources', errPrefix, from)
 
     diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.INFO)
 
@@ -519,11 +578,11 @@ export class Daytona implements AsyncDisposable {
         }),
       ],
       spanProcessors: [
-        new BatchSpanProcessor(
-          new OTLPTraceExporter({
+        new BatchSpanProcessor({
+          exporter: new OTLPTraceExporter({
             compression: CompressionAlgorithm.GZIP,
           }),
-        ),
+        }),
       ],
     })
 
@@ -696,11 +755,15 @@ export class Daytona implements AsyncDisposable {
       throw new DaytonaInvalidArgumentError('queueTimeout must be a positive integer')
     }
 
+    // Set only after POST /sandbox returns. The catch below reads it when a
+    // later timeout discards the Sandbox object the caller would have received.
+    let createdSandboxId: string | undefined
+
     try {
-      const regionId = this.target
+      const regionId = params.target || this.target
       let buildInfo: any | undefined
       let snapshot: string | undefined
-      let resources: Resources | undefined
+      let resources: CreateSandboxResources | undefined
 
       if ('snapshot' in params) {
         snapshot = params.snapshot
@@ -740,6 +803,7 @@ export class Daytona implements AsyncDisposable {
           public: params.public,
           target: regionId,
           cpu: resources?.cpu,
+          cpuPerNode: resources?.cpuPerNode,
           gpu: resources?.gpu,
           gpuType:
             resources?.gpuType === undefined
@@ -749,7 +813,9 @@ export class Daytona implements AsyncDisposable {
                 : [resources.gpuType],
           spot: params.spot,
           memory: resources?.memory,
+          memoryPerNode: resources?.memoryPerNode,
           disk: resources?.disk,
+          diskPerNode: resources?.diskPerNode,
           autoStopInterval: params.autoStopInterval,
           autoPauseInterval: params.autoPauseInterval,
           autoArchiveInterval: params.autoArchiveInterval,
@@ -775,6 +841,7 @@ export class Daytona implements AsyncDisposable {
       )
 
       let sandboxInstance = response.data
+      createdSandboxId = sandboxInstance.id
 
       if (sandboxInstance.state === SandboxState.PENDING_BUILD && options.onSnapshotCreateLogs) {
         const terminalStates: SandboxState[] = [
@@ -800,13 +867,10 @@ export class Daytona implements AsyncDisposable {
 
         try {
           const response = await this.sandboxApi.getBuildLogsUrl(sandboxInstance.id)
+          const url = buildLogsFollowUrl(response.data.url, this.apiUrl, sandboxInstance.id)
 
           await processStreamingResponse(
-            () =>
-              fetch(response.data.url + '?follow=true', {
-                method: 'GET',
-                headers: this.clientConfig.baseOptions.headers,
-              }),
+            () => fetchBuildLogs(url, this.clientConfig.baseOptions.headers),
             (chunk) => options.onSnapshotCreateLogs?.(chunk.trimEnd()),
             async () => {
               sandboxInstance = (await this.sandboxApi.getSandbox(sandboxInstance.id)).data
@@ -842,8 +906,15 @@ export class Daytona implements AsyncDisposable {
       return sandbox
     } catch (error) {
       if (error instanceof DaytonaTimeoutError && !(error instanceof DaytonaQueueTimeoutError)) {
-        const errMsg = `Failed to create and start sandbox within ${options.timeout} seconds. Operation timed out.`
-        throw new DaytonaTimeoutError(errMsg, error.statusCode, error.headers, error.code, error.source)
+        let message = `Failed to create and start sandbox within ${options.timeout} seconds. Operation timed out.`
+        if (createdSandboxId) {
+          message +=
+            ` Sandbox ${createdSandboxId} was created before the timeout and may still be starting.` +
+            ` Use get('${createdSandboxId}') to check on it, and pass the returned Sandbox to delete() to remove it.`
+        }
+        const timeoutError = new DaytonaTimeoutError(message, error.statusCode, error.headers, error.code, error.source)
+        timeoutError.sandboxId = createdSandboxId
+        throw timeoutError
       }
 
       throw error
@@ -877,7 +948,15 @@ export class Daytona implements AsyncDisposable {
   }
 
   /**
-   * Iterates over Sandboxes matching the given query.
+   * Returns an async iterator over the Sandboxes matching the given query, fetching pages as it goes.
+   * The result is not an array or a Promise: consume it with `for await`, or collect it into an array
+   * with `Array.fromAsync` (Node.js 22+) or a `for await` loop.
+   *
+   * Before 0.180.0 this method returned `Promise<PaginatedSandboxes>` and took `(labels, page, limit)`;
+   * code that awaits it and reads `.items` must iterate instead.
+   *
+   * The iterator makes one additional request for each sandbox with more than 8 GPUs to fetch its nodes. A gang deleted
+   * between listing and fetching its node details is skipped.
    *
    * @param {ListSandboxesQuery} [query] - Optional filters, sorting, and per-page size.
    * @returns {AsyncIterableIterator<Sandbox>}
@@ -886,12 +965,20 @@ export class Daytona implements AsyncDisposable {
    * for await (const sandbox of daytona.list({ labels: { env: 'dev' } })) {
    *   console.log(sandbox.id)
    * }
+   *
+   * @example
+   * // Collect every matching Sandbox into an array
+   * const sandboxes = await Array.fromAsync(daytona.list({ labels: { env: 'dev' } })) // Node.js 22+
+   *
+   * // Without Array.fromAsync
+   * const all: Sandbox[] = []
+   * for await (const sandbox of daytona.list()) all.push(sandbox)
    */
   public list(query?: ListSandboxesQuery): AsyncIterableIterator<Sandbox> {
     const { sandboxApi, clientConfig, eventSubscriptionManager, requestTimeoutMs } = this
     const getAnalyticsApiUrl = this.getAnalyticsApiUrl
     const ensureToolboxProxyUrl = this.ensureToolboxProxyUrl.bind(this)
-    const tracer = trace.getTracer('')
+    const tracer = trace.getTracer('daytona-typescript-sdk')
 
     async function* generator(): AsyncGenerator<Sandbox> {
       let cursor: string | undefined = undefined
@@ -965,8 +1052,19 @@ export class Daytona implements AsyncDisposable {
         firstPage = false
 
         for (const sandbox of response.data.items) {
+          // SandboxListItem deliberately stays lightweight and does not carry
+          // internal member rows. This release uses whole 8-GPU nodes, so
+          // gangs have more than 8 GPUs. Ordinary sandboxes need no extra GET.
+          let sandboxWithNodes: SandboxDto | typeof sandbox
+          try {
+            sandboxWithNodes = sandbox.gpu > 8 ? (await sandboxApi.getSandbox(sandbox.id)).data : sandbox
+          } catch (error) {
+            // A listed gang may be deleted before its hydration GET.
+            if (error instanceof DaytonaNotFoundError) continue
+            throw error
+          }
           // Sandbox ctor mutates clientConfig.basePath — clone per item.
-          const hydratedSandbox = await ensureToolboxProxyUrl(sandbox)
+          const hydratedSandbox = await ensureToolboxProxyUrl(sandboxWithNodes)
           yield new Sandbox(
             hydratedSandbox,
             structuredClone(clientConfig),
@@ -1007,14 +1105,16 @@ export class Daytona implements AsyncDisposable {
   /**
    * Starts a Sandbox and waits for it to be ready.
    *
+   * Resuming a Windows or Linux VM Sandbox can take minutes, longer than the
+   * default 60-second timeout. Pass a longer timeout for VM Sandboxes.
+   *
    * @param {Sandbox} sandbox - The Sandbox to start
    * @param {number} [timeout] - Optional timeout in seconds (0 means no timeout)
    * @returns {Promise<void>}
    *
    * @example
    * const sandbox = await daytona.get('my-sandbox-id');
-   * // Wait up to 60 seconds for the sandbox to start
-   * await daytona.start(sandbox, 60);
+   * await daytona.start(sandbox, 300);  // VM Sandboxes can take minutes to resume
    */
   @WithInstrumentation()
   public async start(sandbox: Sandbox, timeout?: number) {
@@ -1064,7 +1164,10 @@ export class Daytona implements AsyncDisposable {
   }
 
   /**
-   * Deletes a Sandbox.
+   * Requests deletion of a Sandbox and returns without waiting for it to be destroyed, unless `wait` is true.
+   *
+   * With the default `wait = false`, the Sandbox can still be returned by `get()` and `list()` for a short
+   * time after this resolves. Pass `wait = true` to resolve only once it reaches the 'destroyed' state.
    *
    * @param {Sandbox} sandbox - The Sandbox to delete
    * @param {number} timeout - Timeout in seconds (0 means no timeout, default is 60)
@@ -1073,7 +1176,9 @@ export class Daytona implements AsyncDisposable {
    *
    * @example
    * const sandbox = await daytona.get('my-sandbox-id');
-   * await daytona.delete(sandbox);
+   * await daytona.delete(sandbox); // Returns once the deletion request is accepted
+   * // Or, to return once the Sandbox is destroyed:
+   * // await daytona.delete(sandbox, 60, true);
    */
   @WithInstrumentation()
   public async delete(sandbox: Sandbox, timeout = 60, wait = false) {
@@ -1086,11 +1191,24 @@ export class Daytona implements AsyncDisposable {
   public static createAxiosInstance(requestTimeoutMs?: number): AxiosInstance {
     const axiosInstance = axios.create({
       timeout: requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
-      // Cloudflare Workers' runtime rejects the `cache: 'default'` that axios'
-      // fetch adapter would otherwise apply, so set a mode workerd accepts.
+      // Every request carries the caller's credential, so a redirect is never followed.
+      maxRedirects: 0,
+      // Some edge/worker runtimes reject the `cache: 'default'` that axios'
+      // fetch adapter would otherwise apply, so set a mode they accept.
       // Ignored by the Node http adapter. API responses are not cacheable anyway.
       fetchOptions: { cache: 'no-store' },
-      adapter: withConnectionRetry(axios.getAdapter(axios.defaults.adapter)),
+      // Never axios' XMLHttpRequest adapter: it follows redirects whatever maxRedirects says. Node, Bun and
+      // Deno use the http adapter; browsers and other runtimes the fetch adapter, which maxRedirects: 0 turns
+      // into a manual-redirect fetch.
+      adapter: withConnectionRetry(axios.getAdapter(['http', 'fetch'])),
+    })
+
+    // A browser answers the manual-redirect fetch that maxRedirects: 0 sends with an opaque
+    // response whose status is 0, which axios settles as a success without calling
+    // validateStatus. Only an unfollowed redirect gives status 0, so it is an error.
+    axiosInstance.interceptors.response.use((response) => {
+      if (response.status === 0) throw new DaytonaError(REDIRECT_NOT_FOLLOWED_MESSAGE)
+      return response
     })
 
     // Request interceptor: Inject trace context into headers

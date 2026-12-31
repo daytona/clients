@@ -266,3 +266,103 @@ func TestParseDockerfileAllowsSymlinksInsideContext(t *testing.T) {
 		t.Errorf("sources = %v, want %v", sources, []string{link})
 	}
 }
+
+func TestReadDockerfileRejectsADockerfileOutsideItsDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks requires elevated privileges on Windows")
+	}
+
+	targets := map[string]func(siblingDir string) string{
+		"relative link": func(string) string { return filepath.Join("..", "sibling", "outside.txt") },
+		"absolute link": func(siblingDir string) string { return filepath.Join(siblingDir, "outside.txt") },
+	}
+	for name, target := range targets {
+		t.Run(name, func(t *testing.T) {
+			contextDir, siblingDir := newBuildContext(t)
+			dockerfile := filepath.Join(contextDir, "Dockerfile")
+			if err := os.Symlink(target(siblingDir), dockerfile); err != nil {
+				t.Fatalf("failed to create symlink: %v", err)
+			}
+
+			_, content, err := readDockerfile(dockerfile)
+			if err == nil {
+				t.Fatalf("expected an error, got content %q", content)
+			}
+			if !strings.Contains(err.Error(), "forbidden path outside the build context") {
+				t.Errorf("error = %q, want it to mention the build context", err)
+			}
+
+			buildInfo, err := GetCreateBuildInfoDto(t.Context(), dockerfile, nil)
+			if err == nil || !strings.Contains(err.Error(), "forbidden path outside the build context") {
+				t.Fatalf("GetCreateBuildInfoDto = %v, %v; want the build context error", buildInfo, err)
+			}
+		})
+	}
+}
+
+func TestReadDockerfileAcceptsADockerfileInsideItsDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks requires elevated privileges on Windows")
+	}
+
+	contextDir, _ := newBuildContext(t)
+	if err := os.WriteFile(filepath.Join(contextDir, "build.Dockerfile"), []byte("FROM alpine\n"), 0o644); err != nil {
+		t.Fatalf("failed to write Dockerfile: %v", err)
+	}
+	if err := os.Symlink("build.Dockerfile", filepath.Join(contextDir, "Dockerfile")); err != nil {
+		t.Fatalf("failed to create symlink: %v", err)
+	}
+	contextLink := filepath.Join(filepath.Dir(contextDir), "context-link")
+	if err := os.Symlink(contextDir, contextLink); err != nil {
+		t.Fatalf("failed to create symlink: %v", err)
+	}
+
+	for _, dockerfile := range []string{
+		filepath.Join(contextDir, "build.Dockerfile"),
+		filepath.Join(contextDir, "Dockerfile"),
+		filepath.Join(contextLink, "Dockerfile"),
+	} {
+		dir, content, err := readDockerfile(dockerfile)
+		if err != nil {
+			t.Fatalf("readDockerfile(%s) returned an error: %v", dockerfile, err)
+		}
+		if string(content) != "FROM alpine\n" || dir != filepath.Dir(dockerfile) {
+			t.Errorf("readDockerfile(%s) = %q, %q", dockerfile, dir, content)
+		}
+	}
+}
+
+func TestParseDockerfileAcceptsLinksThatSpellTheContextInAnotherCase(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks requires elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	if dir := os.Getenv("CASE_INSENSITIVE_TEST_DIR"); dir != "" {
+		scratch, err := os.MkdirTemp(dir, "build-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(scratch) })
+		base = scratch
+	}
+	contextDir := filepath.Join(base, "Proj")
+	if err := os.MkdirAll(filepath.Join(contextDir, "secrets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(contextDir, "secrets", "token.txt"), []byte("token"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "PROJ")); err != nil {
+		t.Skip("no case-insensitive directory available")
+	}
+	if err := os.Symlink("../PROJ/secrets", filepath.Join(contextDir, "rel_upper")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, written := range []string{"Proj", "proj"} {
+		sources, err := parseDockerfileForSources("FROM alpine\nCOPY rel_upper/token.txt /app/\n", filepath.Join(base, written))
+		if err != nil || len(sources) != 1 {
+			t.Errorf("context %s: sources %v, error %v", written, sources, err)
+		}
+	}
+}

@@ -4,13 +4,15 @@
 package io.daytona.sdk.exception;
 
 /**
- * Raised when API credentials are missing or invalid (HTTP 401).
+ * Raised when a Daytona service does not accept the request's credentials (HTTP 401).
+ *
+ * <p>Usually the API key or token is missing, invalid or expired.
  *
  * <pre>{@code
  * try {
  *     daytona.sandbox().create();
  * } catch (DaytonaAuthenticationException e) {
- *     System.err.println("Invalid or missing API key");
+ *     System.err.println("Credentials not accepted: " + e.getMessage());
  * }
  * }</pre>
  */

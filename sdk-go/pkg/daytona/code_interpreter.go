@@ -105,8 +105,8 @@ type OutputChannels struct {
 //	}
 //
 //	// With options
-//	channels, err := sandbox.CodeInterpreter.RunCode(ctx, "import os; print(os.environ['API_KEY'])",
-//	    options.WithEnv(map[string]string{"API_KEY": "secret"}),
+//	channels, err := sandbox.CodeInterpreter.RunCode(ctx, "import os; print(os.environ['APP_MODE'])",
+//	    options.WithEnv(map[string]string{"APP_MODE": "development"}),
 //	    options.WithInterpreterTimeout(30*time.Second),
 //	)
 //
@@ -141,13 +141,17 @@ func (c *CodeInterpreterService) RunCode(ctx context.Context, code string, opts 
 			defer close(doneChan)
 
 			// Build WebSocket URL
-			baseURL := c.toolboxClient.GetConfig().Servers[0].URL
-			wsURL, err := c.buildWebSocketURL(baseURL, "/process/interpreter/execute")
+			baseURL, err := toolboxServerURL(c.toolboxClient.GetConfig())
+			wsURL := ""
+			if err == nil {
+				wsURL, err = c.buildWebSocketURL(baseURL, "/process/interpreter/execute")
+			}
 			if err != nil {
 				doneChan <- &types.ExecutionResult{
 					Error: &types.ExecutionError{
 						Name:  "ConnectionError",
 						Value: err.Error(),
+						Err:   err,
 					},
 				}
 				return
@@ -161,6 +165,7 @@ func (c *CodeInterpreterService) RunCode(ctx context.Context, code string, opts 
 					Error: &types.ExecutionError{
 						Name:  "ConnectionError",
 						Value: fmt.Sprintf("Failed to connect to WebSocket: %v", err),
+						Err:   err,
 					},
 				}
 				return
@@ -187,6 +192,7 @@ func (c *CodeInterpreterService) RunCode(ctx context.Context, code string, opts 
 					Error: &types.ExecutionError{
 						Name:  "ConnectionError",
 						Value: fmt.Sprintf("Failed to send execute request: %v", err),
+						Err:   err,
 					},
 				}
 				return
@@ -215,6 +221,7 @@ func (c *CodeInterpreterService) RunCode(ctx context.Context, code string, opts 
 					result.Error = &types.ExecutionError{
 						Name:  "ConnectionError",
 						Value: fmt.Sprintf("Failed to read message: %v", err),
+						Err:   err,
 					}
 					break
 				}

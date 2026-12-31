@@ -36,7 +36,7 @@ class Recording(BaseModel):
     id: StrictStr
     size_bytes: Optional[StrictInt] = Field(default=None, serialization_alias="sizeBytes")
     start_time: StrictStr = Field(serialization_alias="startTime")
-    status: StrictStr
+    status: StrictStr = Field(description="Status is recording, completed or failed. failed means the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); its file may be partial or unplayable.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["durationSeconds", "endTime", "fileName", "filePath", "id", "sizeBytes", "startTime", "status"]
 

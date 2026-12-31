@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	sdkerrors "github.com/daytona/clients/sdk-go/pkg/errors"
 	"github.com/daytona/clients/sdk-go/pkg/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -407,6 +409,43 @@ func TestRecordingServiceOperations(t *testing.T) {
 	assert.Equal(t, "video-data", string(data))
 	require.NoError(t, recording.Delete(ctx, "rec-1"))
 	assertNoTempLeak()
+}
+
+func TestRecordingServiceStartCaptureFailureIsAConflictWithItsCode(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/computeruse/recordings/start", r.URL.Path)
+		writeJSONResponse(t, w, http.StatusConflict, map[string]any{
+			"statusCode": http.StatusConflict,
+			"message":    "screen capture failed to start: ffmpeg exited with code 251",
+			"code":       "RECORDING_CAPTURE_FAILED",
+			"source":     sdkerrors.SourceDaemon,
+		})
+	}))
+	defer server.Close()
+
+	_, err := NewRecordingService(createTestToolboxClient(server)).Start(context.Background(), nil)
+	require.Error(t, err)
+	assert.True(t, stderrors.Is(err, sdkerrors.ErrConflict))
+	var de *sdkerrors.DaytonaError
+	require.True(t, stderrors.As(err, &de))
+	assert.Equal(t, http.StatusConflict, de.StatusCode)
+	assert.Equal(t, "RECORDING_CAPTURE_FAILED", de.Code)
+	assert.Contains(t, de.Message, "ffmpeg exited with code 251")
+}
+
+func TestRecordingServiceStopReturnsAFailedRecording(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/computeruse/recordings/stop", r.URL.Path)
+		writeJSONResponse(t, w, http.StatusOK, map[string]any{
+			"id": "rec-1", "fileName": "rec-1_demo.mp4", "filePath": "/tmp/rec-1_demo.mp4",
+			"startTime": "2026-11-08T17:00:00Z", "endTime": "2026-11-08T17:00:05Z", "status": "failed",
+		})
+	}))
+	defer server.Close()
+
+	result, err := NewRecordingService(createTestToolboxClient(server)).Stop(context.Background(), "rec-1")
+	require.NoError(t, err)
+	assert.Equal(t, "failed", result.GetStatus())
 }
 
 func newAccessibilityTestService(t *testing.T, handler http.HandlerFunc) (*AccessibilityService, func()) {

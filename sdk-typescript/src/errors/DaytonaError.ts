@@ -9,6 +9,7 @@
 
 import { AxiosHeaders } from 'axios'
 import type { AxiosError } from 'axios'
+import type { ExecuteResponse } from '../types/ExecuteResponse'
 
 export type ResponseHeaders = InstanceType<typeof AxiosHeaders>
 
@@ -27,6 +28,11 @@ export const SOURCE_PROXY = 'DAYTONA_PROXY'
  * unless the caller (or the translation layer) sets it.
  */
 export class DaytonaError extends Error {
+  /** Accepted membership operation to inspect if polling fails. */
+  public operationId?: string
+  /** Outcomes of an all-node command when one or more ranks failed. */
+  public nodeFailures?: Record<number, unknown>
+  public nodeResults?: Record<number, ExecuteResponse>
   public statusCode?: number
   public code?: string
   public readonly source?: string
@@ -57,7 +63,11 @@ export class DaytonaError extends Error {
 
 /** The request was malformed or invalid (HTTP 400). */
 export class DaytonaBadRequestError extends DaytonaError {}
-/** Authentication failed — missing or invalid credentials (HTTP 401). */
+/**
+ * A Daytona service did not accept the request's credentials (HTTP 401).
+ *
+ * Usually the API key or token is missing, invalid or expired.
+ */
 export class DaytonaAuthenticationError extends DaytonaError {}
 /** The authenticated caller lacks permission for the operation (HTTP 403). */
 export class DaytonaForbiddenError extends DaytonaError {}
@@ -74,6 +84,17 @@ export class DaytonaNotFoundError extends DaytonaError {}
  * — the same compatibility the Python SDK gets from inheriting both classes.
  */
 export class DaytonaTimeoutError extends DaytonaError {
+  /**
+   * Set only on the `DaytonaTimeoutError` from `Daytona.create()` after the
+   * sandbox already exists. Undefined on every other timeout, including
+   * process-execution timeouts and queue timeouts.
+   *
+   * When it is set, pass it to `get()` and pass the returned Sandbox to
+   * `delete()`. The sandbox may still be starting. `create()` does not
+   * delete it.
+   */
+  public sandboxId?: string
+
   static [Symbol.hasInstance](value: unknown): boolean {
     // Only the base class widens; subclasses (e.g. ProcessExecutionTimeout)
     // must keep exact prototype-chain semantics.
@@ -221,6 +242,55 @@ export class DaytonaA11yUnavailableError extends DaytonaServiceUnavailableError 
 export class DaytonaRecordingStillActiveError extends DaytonaConflictError {}
 /** ffmpeg is not available for recording (code `RECORDING_FFMPEG_NOT_FOUND`). */
 export class DaytonaRecordingFfmpegNotFoundError extends DaytonaServiceUnavailableError {}
+
+// Bundlers that minify rename classes, and the constructor reads
+// `new.target.name`, so each class gets its name as a literal here. A user
+// subclass keeps its own name.
+for (const [name, errorClass] of [
+  ['DaytonaError', DaytonaError],
+  ['DaytonaBadRequestError', DaytonaBadRequestError],
+  ['DaytonaAuthenticationError', DaytonaAuthenticationError],
+  ['DaytonaForbiddenError', DaytonaForbiddenError],
+  ['DaytonaNotFoundError', DaytonaNotFoundError],
+  ['DaytonaTimeoutError', DaytonaTimeoutError],
+  ['DaytonaConflictError', DaytonaConflictError],
+  ['DaytonaGoneError', DaytonaGoneError],
+  ['DaytonaUnprocessableEntityError', DaytonaUnprocessableEntityError],
+  ['DaytonaRateLimitError', DaytonaRateLimitError],
+  ['DaytonaInternalServerError', DaytonaInternalServerError],
+  ['DaytonaBadGatewayError', DaytonaBadGatewayError],
+  ['DaytonaServiceUnavailableError', DaytonaServiceUnavailableError],
+  ['DaytonaValidationError', DaytonaValidationError],
+  ['DaytonaAuthorizationError', DaytonaAuthorizationError],
+  ['DaytonaInvalidArgumentError', DaytonaInvalidArgumentError],
+  ['DaytonaConnectionError', DaytonaConnectionError],
+  ['DaytonaConnectionTimeoutError', DaytonaConnectionTimeoutError],
+  ['DaytonaQueueTimeoutError', DaytonaQueueTimeoutError],
+  ['DaytonaSpotEvictedError', DaytonaSpotEvictedError],
+  ['DaytonaGitAuthFailedError', DaytonaGitAuthFailedError],
+  ['DaytonaGitRepoNotFoundError', DaytonaGitRepoNotFoundError],
+  ['DaytonaGitBranchNotFoundError', DaytonaGitBranchNotFoundError],
+  ['DaytonaGitBranchExistsError', DaytonaGitBranchExistsError],
+  ['DaytonaGitPushRejectedError', DaytonaGitPushRejectedError],
+  ['DaytonaGitDirtyWorktreeError', DaytonaGitDirtyWorktreeError],
+  ['DaytonaGitMergeConflictError', DaytonaGitMergeConflictError],
+  ['DaytonaGitTransportFailedError', DaytonaGitTransportFailedError],
+  ['DaytonaGitRemoteRejectedError', DaytonaGitRemoteRejectedError],
+  ['DaytonaFileNotFoundError', DaytonaFileNotFoundError],
+  ['DaytonaFileAccessDeniedError', DaytonaFileAccessDeniedError],
+  ['DaytonaInvalidFilePathError', DaytonaInvalidFilePathError],
+  ['DaytonaFileReadFailedError', DaytonaFileReadFailedError],
+  ['DaytonaLspServerNotInitializedError', DaytonaLspServerNotInitializedError],
+  ['DaytonaProcessExecutionTimeoutError', DaytonaProcessExecutionTimeoutError],
+  ['DaytonaProcessNotFoundError', DaytonaProcessNotFoundError],
+  ['DaytonaSessionEndedError', DaytonaSessionEndedError],
+  ['DaytonaCommandAlreadyCompletedError', DaytonaCommandAlreadyCompletedError],
+  ['DaytonaA11yUnavailableError', DaytonaA11yUnavailableError],
+  ['DaytonaRecordingStillActiveError', DaytonaRecordingStillActiveError],
+  ['DaytonaRecordingFfmpegNotFoundError', DaytonaRecordingFfmpegNotFoundError],
+] as const) {
+  Object.defineProperty(errorClass, 'name', { value: name, configurable: true })
+}
 
 /**
  * (source, code) → precise DaytonaError subclass. Lookup runs before the

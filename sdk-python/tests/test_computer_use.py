@@ -6,6 +6,8 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from daytona.common.computer_use import ScreenshotOptions, ScreenshotRegion
 
 
@@ -336,3 +338,64 @@ class TestComputerUse:
         assert second_invoke.to_dict() == {"action": "click", "id": "node-2"}
         value_request = api_client.set_accessibility_node_value.call_args.kwargs["request"]
         assert value_request.to_dict() == {"id": "node-3", "value": "hello"}
+
+
+class TestRecordingWire:
+    """Recording responses read through the generated toolbox client."""
+
+    @staticmethod
+    def _recording_service(status: int, body: dict[str, object]):
+        import json
+
+        import urllib3
+
+        from daytona._sync.computer_use import ComputerUse
+        from daytona_toolbox_api_client import ApiClient, ComputerUseApi, Configuration
+        from daytona_toolbox_api_client.rest import RESTResponse
+
+        api_client = ApiClient(Configuration(host="http://toolbox.test"))
+        response = RESTResponse(
+            urllib3.HTTPResponse(
+                body=json.dumps(body).encode(),
+                status=status,
+                headers={"Content-Type": "application/json"},
+                preload_content=True,
+            )
+        )
+        api_client.rest_client.request = MagicMock(return_value=response)
+        return ComputerUse(ComputerUseApi(api_client), http_client=MagicMock()).recording
+
+    def test_start_capture_failure_is_a_conflict_with_its_code(self):
+        from daytona.common.errors import DaytonaConflictError
+
+        recording = self._recording_service(
+            409,
+            {
+                "statusCode": 409,
+                "message": "screen capture failed to start: ffmpeg exited with code 251",
+                "code": "RECORDING_CAPTURE_FAILED",
+                "source": "DAYTONA_DAEMON",
+            },
+        )
+
+        with pytest.raises(DaytonaConflictError) as exc_info:
+            recording.start("demo")
+
+        assert exc_info.value.status_code == 409
+        assert exc_info.value.code == "RECORDING_CAPTURE_FAILED"
+        assert "ffmpeg exited with code 251" in str(exc_info.value)
+
+    def test_stop_returns_a_failed_recording(self):
+        recording = self._recording_service(
+            200,
+            {
+                "id": "rec-1",
+                "fileName": "rec-1_demo.mp4",
+                "filePath": "/home/daytona/.daytona/recordings/rec-1_demo.mp4",
+                "startTime": "2026-11-08T17:00:00Z",
+                "endTime": "2026-11-08T17:00:05Z",
+                "status": "failed",
+            },
+        )
+
+        assert recording.stop("rec-1").status == "failed"

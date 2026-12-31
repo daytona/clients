@@ -56,6 +56,17 @@ class SnapshotServiceTest {
     private SnapshotService snapshotService;
     private List<String> uploadedContexts = Collections.emptyList();
 
+    @Test
+    void rejectsPerNodeResourcesBeforeUploadingContext() {
+        SnapshotService service = new SnapshotService(snapshotsApi, new OkHttpClient(), "test-key", image -> {
+            throw new AssertionError("Unexpected context upload");
+        });
+        Resources resources = new Resources();
+        resources.setDiskPerNode(Arrays.asList(10, 20));
+        assertThatThrownBy(() -> service.create("snapshot", Image.base("python:3.12"), resources, null))
+                .isInstanceOf(DaytonaException.class).hasMessageContaining("per-node");
+    }
+
     @BeforeEach
     void setUp() {
         snapshotService = new SnapshotService(snapshotsApi, new OkHttpClient(), "test-key", image -> uploadedContexts);
@@ -83,6 +94,65 @@ class SnapshotServiceTest {
         assertThat(captor.getValue().getName()).isEqualTo("snapshot");
         assertThat(captor.getValue().getImageName()).isEqualTo("python:3.12");
         assertThat(captor.getValue().getBuildInfo()).isNull();
+    }
+
+    @Test
+    void createFromImageNameSendsPerCallRegion() {
+        when(snapshotsApi.createSnapshot(any(), isNull())).thenReturn(snapshotDto("snap-1", "snapshot", SnapshotState.ACTIVE));
+        SnapshotService regional = new SnapshotService(snapshotsApi, new OkHttpClient(), "test-key", image -> uploadedContexts, "us");
+
+        regional.create("snapshot", "python:3.12", null, "eu");
+
+        ArgumentCaptor<CreateSnapshot> captor = ArgumentCaptor.forClass(CreateSnapshot.class);
+        verify(snapshotsApi).createSnapshot(captor.capture(), isNull());
+        assertThat(captor.getValue().getRegionId()).isEqualTo("eu");
+    }
+
+    @Test
+    void createFromImageNameFallsBackToClientTarget() {
+        when(snapshotsApi.createSnapshot(any(), isNull())).thenReturn(snapshotDto("snap-1", "snapshot", SnapshotState.ACTIVE));
+        SnapshotService regional = new SnapshotService(snapshotsApi, new OkHttpClient(), "test-key", image -> uploadedContexts, "us");
+
+        regional.create("snapshot", "python:3.12");
+
+        ArgumentCaptor<CreateSnapshot> captor = ArgumentCaptor.forClass(CreateSnapshot.class);
+        verify(snapshotsApi).createSnapshot(captor.capture(), isNull());
+        assertThat(captor.getValue().getRegionId()).isEqualTo("us");
+    }
+
+    @Test
+    void createFromImageNameOmitsRegionWhenNoneConfigured() {
+        when(snapshotsApi.createSnapshot(any(), isNull())).thenReturn(snapshotDto("snap-1", "snapshot", SnapshotState.ACTIVE));
+
+        snapshotService.create("snapshot", "python:3.12", null, "");
+
+        ArgumentCaptor<CreateSnapshot> captor = ArgumentCaptor.forClass(CreateSnapshot.class);
+        verify(snapshotsApi).createSnapshot(captor.capture(), isNull());
+        assertThat(captor.getValue().getRegionId()).isNull();
+    }
+
+    @Test
+    void createFromDeclarativeImageSendsPerCallRegion() {
+        when(snapshotsApi.createSnapshot(any(), isNull())).thenReturn(snapshotDto("snap-1", "snapshot", SnapshotState.ACTIVE));
+        SnapshotService regional = new SnapshotService(snapshotsApi, new OkHttpClient(), "test-key", image -> uploadedContexts, "us");
+
+        regional.create("snapshot", Image.base("python:3.12"), null, null, "eu", null);
+
+        ArgumentCaptor<CreateSnapshot> captor = ArgumentCaptor.forClass(CreateSnapshot.class);
+        verify(snapshotsApi).createSnapshot(captor.capture(), isNull());
+        assertThat(captor.getValue().getRegionId()).isEqualTo("eu");
+    }
+
+    @Test
+    void createFromDeclarativeImageFallsBackToClientTarget() {
+        when(snapshotsApi.createSnapshot(any(), isNull())).thenReturn(snapshotDto("snap-1", "snapshot", SnapshotState.ACTIVE));
+        SnapshotService regional = new SnapshotService(snapshotsApi, new OkHttpClient(), "test-key", image -> uploadedContexts, "us");
+
+        regional.create("snapshot", Image.base("python:3.12"), null);
+
+        ArgumentCaptor<CreateSnapshot> captor = ArgumentCaptor.forClass(CreateSnapshot.class);
+        verify(snapshotsApi).createSnapshot(captor.capture(), isNull());
+        assertThat(captor.getValue().getRegionId()).isEqualTo("us");
     }
 
     @Test

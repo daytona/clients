@@ -438,7 +438,7 @@ type ComputerUseAPI interface {
 	/*
 	StartRecording Start a new recording
 
-	Start a new screen recording session
+	Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ComputerUseAPIStartRecordingRequest
@@ -466,7 +466,7 @@ type ComputerUseAPI interface {
 	/*
 	StopRecording Stop a recording
 
-	Stop an active screen recording session
+	Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording's file may be partial or unplayable, so callers must check status.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ComputerUseAPIStopRecordingRequest
@@ -4227,7 +4227,7 @@ func (r ComputerUseAPIStartRecordingRequest) Execute() (*Recording, *http.Respon
 /*
 StartRecording Start a new recording
 
-Start a new screen recording session
+Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @return ComputerUseAPIStartRecordingRequest
@@ -4302,6 +4302,17 @@ func (a *ComputerUseAPIService) StartRecordingExecute(r ComputerUseAPIStartRecor
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+					newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+					newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -4455,7 +4466,7 @@ func (r ComputerUseAPIStopRecordingRequest) Execute() (*Recording, *http.Respons
 /*
 StopRecording Stop a recording
 
-Stop an active screen recording session
+Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording's file may be partial or unplayable, so callers must check status.
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
  @return ComputerUseAPIStopRecordingRequest

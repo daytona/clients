@@ -17,6 +17,7 @@ require_relative 'sdk/errors'
 require_relative 'sdk/deprecated'
 require_relative 'sdk/file_download_patch'
 require_relative 'config'
+require_relative 'api_supplied_url'
 require_relative 'otel'
 require_relative 'common/charts'
 require_relative 'common/code_interpreter'
@@ -51,6 +52,7 @@ require_relative 'volume_service'
 require_relative 'warm_pool'
 require_relative 'warm_pool_service'
 require_relative 'process'
+require_relative 'sandbox_nodes'
 
 module Daytona
   module Sdk

@@ -43,8 +43,12 @@ module Daytona
     attr_accessor :volumes
 
     # @return [Hash<String, String>, nil] Organization Secrets to expose in the Sandbox, as a mapping
-    #   of env var name to existing Secret name. The injected env var holds an opaque placeholder that
-    #   is resolved to the real value only for the Secret's allowed hosts.
+    #   of env var name to existing Secret name. The env var holds an opaque placeholder, substituted
+    #   only in HTTPS request headers to allowed hosts. Every referenced Secret name must already
+    #   exist in the organization. Provision Secrets from a trusted host or the dashboard before
+    #   mounting them. Secrets created with omitted or empty `hosts` permit any HTTPS destination.
+    #   Set a narrow list of exact provider hostnames for every Secret. See `Daytona::Secret` for
+    #   supported transports and restrictions.
     attr_accessor :secrets
 
     # @return [Boolean, nil] Whether to block all network access for the Sandbox
@@ -86,6 +90,11 @@ module Daytona
     #   ephemeral (auto_delete_interval=0) and cannot themselves be linked to another Sandbox.
     attr_accessor :linked_sandbox
 
+    # @return [String, nil] Target (region) where the Sandbox is created. Overrides the client-level
+    #   target for this call. If omitted, uses the client-level target when set; otherwise the
+    #   organization's default region.
+    attr_accessor :target
+
     # Initialize CreateSandboxBaseParams
     #
     # @param language [Symbol, nil] Programming language for the Sandbox
@@ -100,7 +109,10 @@ module Daytona
     # @param auto_delete_interval [Integer, nil] Auto-delete interval in minutes
     # @param volumes [Array<DaytonaApiClient::SandboxVolume>, nil] List of volumes mounts to attach to the Sandbox
     # @param secrets [Hash<String, String>, nil] Organization Secrets to expose in the Sandbox, as a
-    #   mapping of env var name to existing Secret name
+    #   mapping of env var name to existing Secret name. Every referenced Secret name must already
+    #   exist in the organization. Provision Secrets from a trusted host or the dashboard.
+    #   Secrets created with omitted or empty `hosts` permit any HTTPS destination; set a narrow
+    #   list of exact provider hostnames. See `Daytona::Secret` for HTTPS-header substitution and restrictions.
     # @param network_block_all [Boolean, nil] Whether to block all network access for the Sandbox
     # @param kvm [Boolean, nil] Expose KVM (/dev/kvm) inside the sandbox via nested virtualization.
     #   linux-vm snapshots only. Requires the sandbox_kvm feature for the organization.
@@ -118,6 +130,8 @@ module Daytona
     # @param spot [Boolean, nil] GPU-only. Whether the Sandbox may be instantly terminated to free GPU
     #   capacity for an on-demand GPU Sandbox
     # @param linked_sandbox [String, nil] ID or name of an existing Sandbox to link the new Sandbox to
+    # @param target [String, nil] Target (region) where the Sandbox is created. Overrides the client-level
+    #   target for this call.
     def initialize( # rubocop:disable Metrics/MethodLength, Metrics/ParameterLists
       language: nil,
       os_user: nil,
@@ -141,7 +155,8 @@ module Daytona
       otel_endpoint_override: nil,
       ephemeral: nil,
       spot: nil,
-      linked_sandbox: nil
+      linked_sandbox: nil,
+      target: nil
     )
       @language = language
       @os_user = os_user
@@ -166,6 +181,7 @@ module Daytona
       @ephemeral = ephemeral
       @spot = spot
       @linked_sandbox = linked_sandbox
+      @target = target
 
       # Handle ephemeral and auto_delete_interval conflict
       handle_ephemeral_auto_delete_conflict
@@ -198,7 +214,8 @@ module Daytona
         otel_endpoint_override:,
         ephemeral:,
         spot:,
-        linked_sandbox:
+        linked_sandbox:,
+        target:
       }.compact
     end
 
@@ -248,7 +265,10 @@ module Daytona
     # @param queue_timeout [Integer, nil] Minutes to wait for runner assignment before the API auto-destroys the sandbox
     # @param volumes [Array<DaytonaApiClient::SandboxVolume>, nil] List of volumes mounts to attach to the Sandbox
     # @param secrets [Hash<String, String>, nil] Organization Secrets to expose in the Sandbox, as a
-    #   mapping of env var name to existing Secret name
+    #   mapping of env var name to existing Secret name. Every referenced Secret name must already
+    #   exist in the organization. Provision Secrets from a trusted host or the dashboard.
+    #   Secrets created with omitted or empty `hosts` permit any HTTPS destination; set a narrow
+    #   list of exact provider hostnames. See `Daytona::Secret` for HTTPS-header substitution and restrictions.
     # @param network_block_all [Boolean, nil] Whether to block all network access for the Sandbox
     # @param kvm [Boolean, nil] Expose KVM (/dev/kvm) inside the sandbox via nested virtualization.
     #   linux-vm snapshots only. Requires the sandbox_kvm feature for the organization.
@@ -300,7 +320,10 @@ module Daytona
     # @param queue_timeout [Integer, nil] Minutes to wait for runner assignment before the API auto-destroys the sandbox
     # @param volumes [Array<DaytonaApiClient::SandboxVolume>, nil] List of volumes mounts to attach to the Sandbox
     # @param secrets [Hash<String, String>, nil] Organization Secrets to expose in the Sandbox, as a
-    #   mapping of env var name to existing Secret name
+    #   mapping of env var name to existing Secret name. Every referenced Secret name must already
+    #   exist in the organization. Provision Secrets from a trusted host or the dashboard.
+    #   Secrets created with omitted or empty `hosts` permit any HTTPS destination; set a narrow
+    #   list of exact provider hostnames. See `Daytona::Secret` for HTTPS-header substitution and restrictions.
     # @param network_block_all [Boolean, nil] Whether to block all network access for the Sandbox
     # @param kvm [Boolean, nil] Expose KVM (/dev/kvm) inside the sandbox via nested virtualization.
     #   linux-vm snapshots only. Requires the sandbox_kvm feature for the organization.

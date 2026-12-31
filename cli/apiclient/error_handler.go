@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+
+	"github.com/daytona/clients/cli/internal"
 )
 
 type ApiErrorResponse struct {
@@ -26,6 +28,10 @@ func HandleErrorResponse(res *http.Response, requestErr error) error {
 	// 2xx: error is client-side (e.g. decode failure), not a server error
 	if res.StatusCode >= 200 && res.StatusCode < 300 {
 		return requestErr
+	}
+
+	if res.StatusCode >= 300 && res.StatusCode < 400 {
+		return fmt.Errorf("the API answered with a redirect (%s), which is not followed", res.Status)
 	}
 
 	body, err := io.ReadAll(res.Body)
@@ -59,7 +65,7 @@ func HandleErrorResponse(res *http.Response, requestErr error) error {
 	}
 
 	if res.StatusCode == http.StatusUnauthorized {
-		errMessage += " - run 'daytona login' to reauthenticate"
+		errMessage += fmt.Sprintf(" - run '%s login' to reauthenticate", internal.BinaryName)
 	}
 
 	if res.StatusCode == http.StatusForbidden {

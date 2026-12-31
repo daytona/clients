@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"time"
 
+	apiclient_cli "github.com/daytona/clients/cli/apiclient"
 	"github.com/daytona/clients/cli/config"
 	log "github.com/sirupsen/logrus"
 )
@@ -57,7 +58,7 @@ func ReadBuildLogs(ctx context.Context, params ReadLogParams) {
 
 	req.Header.Add("Accept", "application/octet-stream")
 
-	client := &http.Client{}
+	client := &http.Client{CheckRedirect: apiclient_cli.RefuseRedirects}
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Errorf("Failed to connect to server: %v", err)
@@ -66,7 +67,7 @@ func ReadBuildLogs(ctx context.Context, params ReadLogParams) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		log.Errorf("Server returned a non-OK status while retrieving logs: %d", resp.StatusCode)
+		log.Errorf("Server returned a non-OK status while retrieving logs: %s", resp.Status)
 		return
 	}
 

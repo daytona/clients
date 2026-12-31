@@ -26,6 +26,8 @@ type UpdateSandboxNetworkSettings struct {
 	NetworkAllowList *string `json:"networkAllowList,omitempty"`
 	// Comma-separated list of allowed domains for the sandbox
 	DomainAllowList *string `json:"domainAllowList,omitempty"`
+	// Replaces the outbound proxy URL of a sandbox that was created with one (for example to rotate the proxy credentials), or removes it when an empty string (a blank value is refused): the sandbox then egresses directly; removing again stores nothing and re-sends the removal to a running sandbox. Removing is permanent for the sandbox: a proxy cannot be set on it again, so to switch proxies send the new URL rather than removing first. Cannot add a proxy to a sandbox created without one: its traffic does not go through the proxy chain, which is set up when a sandbox is created with a proxy. When sent with the other fields, the URL is checked first (a refused URL changes nothing), then the policy change is stored and sent to the runner, then the URL is stored and pushed; should storing the URL fail after that, retry with outboundProxyUrl alone (the policy change was already stored and sent). On supported runners a running sandbox switches to the new URL (or drops the proxy) without a restart, once its runner has finished any operation in progress on it (connections open through the previous proxy are closed). Otherwise, and for stopped or archived sandboxes, it is used from the next start. While the runner applies it (usually seconds), other changes to the sandbox (network settings, resize, snapshot) may be refused with 409; retry them.
+	OutboundProxyUrl *string `json:"outboundProxyUrl,omitempty"`
 	AdditionalProperties map[string]interface{}
 }
 
@@ -144,6 +146,38 @@ func (o *UpdateSandboxNetworkSettings) SetDomainAllowList(v string) {
 	o.DomainAllowList = &v
 }
 
+// GetOutboundProxyUrl returns the OutboundProxyUrl field value if set, zero value otherwise.
+func (o *UpdateSandboxNetworkSettings) GetOutboundProxyUrl() string {
+	if o == nil || IsNil(o.OutboundProxyUrl) {
+		var ret string
+		return ret
+	}
+	return *o.OutboundProxyUrl
+}
+
+// GetOutboundProxyUrlOk returns a tuple with the OutboundProxyUrl field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *UpdateSandboxNetworkSettings) GetOutboundProxyUrlOk() (*string, bool) {
+	if o == nil || IsNil(o.OutboundProxyUrl) {
+		return nil, false
+	}
+	return o.OutboundProxyUrl, true
+}
+
+// HasOutboundProxyUrl returns a boolean if a field has been set.
+func (o *UpdateSandboxNetworkSettings) HasOutboundProxyUrl() bool {
+	if o != nil && !IsNil(o.OutboundProxyUrl) {
+		return true
+	}
+
+	return false
+}
+
+// SetOutboundProxyUrl gets a reference to the given string and assigns it to the OutboundProxyUrl field.
+func (o *UpdateSandboxNetworkSettings) SetOutboundProxyUrl(v string) {
+	o.OutboundProxyUrl = &v
+}
+
 func (o UpdateSandboxNetworkSettings) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -162,6 +196,9 @@ func (o UpdateSandboxNetworkSettings) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.DomainAllowList) {
 		toSerialize["domainAllowList"] = o.DomainAllowList
+	}
+	if !IsNil(o.OutboundProxyUrl) {
+		toSerialize["outboundProxyUrl"] = o.OutboundProxyUrl
 	}
 
 	for key, value := range o.AdditionalProperties {
@@ -188,6 +225,7 @@ func (o *UpdateSandboxNetworkSettings) UnmarshalJSON(data []byte) (err error) {
 		delete(additionalProperties, "networkBlockAll")
 		delete(additionalProperties, "networkAllowList")
 		delete(additionalProperties, "domainAllowList")
+		delete(additionalProperties, "outboundProxyUrl")
 		o.AdditionalProperties = additionalProperties
 	}
 

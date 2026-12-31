@@ -65,6 +65,11 @@ public class UpdateSandboxNetworkSettings {
   @javax.annotation.Nullable
   private String domainAllowList;
 
+  public static final String SERIALIZED_NAME_OUTBOUND_PROXY_URL = "outboundProxyUrl";
+  @SerializedName(SERIALIZED_NAME_OUTBOUND_PROXY_URL)
+  @javax.annotation.Nullable
+  private String outboundProxyUrl;
+
   public UpdateSandboxNetworkSettings() {
   }
 
@@ -124,6 +129,25 @@ public class UpdateSandboxNetworkSettings {
     this.domainAllowList = domainAllowList;
   }
 
+
+  public UpdateSandboxNetworkSettings outboundProxyUrl(@javax.annotation.Nullable String outboundProxyUrl) {
+    this.outboundProxyUrl = outboundProxyUrl;
+    return this;
+  }
+
+  /**
+   * Replaces the outbound proxy URL of a sandbox that was created with one (for example to rotate the proxy credentials), or removes it when an empty string (a blank value is refused): the sandbox then egresses directly; removing again stores nothing and re-sends the removal to a running sandbox. Removing is permanent for the sandbox: a proxy cannot be set on it again, so to switch proxies send the new URL rather than removing first. Cannot add a proxy to a sandbox created without one: its traffic does not go through the proxy chain, which is set up when a sandbox is created with a proxy. When sent with the other fields, the URL is checked first (a refused URL changes nothing), then the policy change is stored and sent to the runner, then the URL is stored and pushed; should storing the URL fail after that, retry with outboundProxyUrl alone (the policy change was already stored and sent). On supported runners a running sandbox switches to the new URL (or drops the proxy) without a restart, once its runner has finished any operation in progress on it (connections open through the previous proxy are closed). Otherwise, and for stopped or archived sandboxes, it is used from the next start. While the runner applies it (usually seconds), other changes to the sandbox (network settings, resize, snapshot) may be refused with 409; retry them.
+   * @return outboundProxyUrl
+   */
+  @javax.annotation.Nullable
+  public String getOutboundProxyUrl() {
+    return outboundProxyUrl;
+  }
+
+  public void setOutboundProxyUrl(@javax.annotation.Nullable String outboundProxyUrl) {
+    this.outboundProxyUrl = outboundProxyUrl;
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with
@@ -181,13 +205,14 @@ public class UpdateSandboxNetworkSettings {
     UpdateSandboxNetworkSettings updateSandboxNetworkSettings = (UpdateSandboxNetworkSettings) o;
     return Objects.equals(this.networkBlockAll, updateSandboxNetworkSettings.networkBlockAll) &&
         Objects.equals(this.networkAllowList, updateSandboxNetworkSettings.networkAllowList) &&
-        Objects.equals(this.domainAllowList, updateSandboxNetworkSettings.domainAllowList)&&
+        Objects.equals(this.domainAllowList, updateSandboxNetworkSettings.domainAllowList) &&
+        Objects.equals(this.outboundProxyUrl, updateSandboxNetworkSettings.outboundProxyUrl)&&
         Objects.equals(this.additionalProperties, updateSandboxNetworkSettings.additionalProperties);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(networkBlockAll, networkAllowList, domainAllowList, additionalProperties);
+    return Objects.hash(networkBlockAll, networkAllowList, domainAllowList, outboundProxyUrl, additionalProperties);
   }
 
   @Override
@@ -197,6 +222,7 @@ public class UpdateSandboxNetworkSettings {
     sb.append("    networkBlockAll: ").append(toIndentedString(networkBlockAll)).append("\n");
     sb.append("    networkAllowList: ").append(toIndentedString(networkAllowList)).append("\n");
     sb.append("    domainAllowList: ").append(toIndentedString(domainAllowList)).append("\n");
+    sb.append("    outboundProxyUrl: ").append(toIndentedString(outboundProxyUrl)).append("\n");
     sb.append("    additionalProperties: ").append(toIndentedString(additionalProperties)).append("\n");
     sb.append("}");
     return sb.toString();
@@ -216,7 +242,7 @@ public class UpdateSandboxNetworkSettings {
 
   static {
     // a set of all properties/fields (JSON key names)
-    openapiFields = new HashSet<String>(Arrays.asList("networkBlockAll", "networkAllowList", "domainAllowList"));
+    openapiFields = new HashSet<String>(Arrays.asList("networkBlockAll", "networkAllowList", "domainAllowList", "outboundProxyUrl"));
 
     // a set of required properties/fields (JSON key names)
     openapiRequiredFields = new HashSet<String>(0);
@@ -240,6 +266,9 @@ public class UpdateSandboxNetworkSettings {
       }
       if ((jsonObj.get("domainAllowList") != null && !jsonObj.get("domainAllowList").isJsonNull()) && !jsonObj.get("domainAllowList").isJsonPrimitive()) {
         throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected the field `domainAllowList` to be a primitive type in the JSON string but got `%s`", jsonObj.get("domainAllowList").toString()));
+      }
+      if ((jsonObj.get("outboundProxyUrl") != null && !jsonObj.get("outboundProxyUrl").isJsonNull()) && !jsonObj.get("outboundProxyUrl").isJsonPrimitive()) {
+        throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected the field `outboundProxyUrl` to be a primitive type in the JSON string but got `%s`", jsonObj.get("outboundProxyUrl").toString()));
       }
   }
 

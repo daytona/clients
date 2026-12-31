@@ -7,20 +7,19 @@
  */
 
 import { DaytonaError } from '../errors/DaytonaError'
+import { nodeImporters, nodeLoaders } from './NodeLoaders'
 import { RUNTIME } from './Runtime'
+import { requireUntraced, type UntracedRequireOptions } from './UntracedRequire'
 
 const loaderMap = {
-  'fast-glob': async () => require('fast-glob'),
+  tinyglobby: async () => require('tinyglobby'),
   '@iarna/toml': async () => require('@iarna/toml'),
   stream: async () => require('stream'),
   tar: async () => require('tar'),
   'expand-tilde': async () => require('expand-tilde'),
-  // Stored in a variable + /* @vite-ignore */ so Vite/Rollup don't statically
-  // chunk this; otherwise apps bundling the SDK source (e.g. the dashboard)
-  // would pull @aws-sdk transitively. Node consumers resolve at runtime.
-  ObjectStorage: () => {
-    const path = '../ObjectStorage.js'
-    return import(/* @vite-ignore */ path)
+  // Node loads ObjectStorage through NodeLoaders; other runtimes have no object storage.
+  ObjectStorage: async (): Promise<typeof import('../ObjectStorage')> => {
+    throw new Error('object storage needs Node.js')
   },
   fs: async () => require('fs'),
   'form-data': async () => require('form-data'),
@@ -28,7 +27,7 @@ const loaderMap = {
 }
 
 const requireMap = {
-  'fast-glob': () => require('fast-glob'),
+  tinyglobby: () => require('tinyglobby'),
   '@iarna/toml': () => require('@iarna/toml'),
   stream: () => require('stream'),
   tar: () => require('tar'),
@@ -37,18 +36,25 @@ const requireMap = {
   'form-data': () => require('form-data'),
   buffer: () => require('buffer'),
   busboy: () => require('busboy'),
-  '@opentelemetry/api': () => require('@opentelemetry/api'),
-  '@opentelemetry/sdk-node': () => require('@opentelemetry/sdk-node'),
-  '@opentelemetry/instrumentation-http': () => require('@opentelemetry/instrumentation-http'),
-  '@opentelemetry/sdk-trace-base': () => require('@opentelemetry/sdk-trace-base'),
-  '@opentelemetry/exporter-trace-otlp-http': () => require('@opentelemetry/exporter-trace-otlp-http'),
-  '@opentelemetry/otlp-exporter-base': () => require('@opentelemetry/otlp-exporter-base'),
-  '@opentelemetry/semantic-conventions': () => require('@opentelemetry/semantic-conventions'),
-  '@opentelemetry/resources': () => require('@opentelemetry/resources'),
+  '@opentelemetry/api': (options?: UntracedRequireOptions): any => requireUntraced('@opentelemetry/api', options),
+  '@opentelemetry/sdk-node': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/sdk-node', options),
+  '@opentelemetry/instrumentation-http': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/instrumentation-http', options),
+  '@opentelemetry/sdk-trace': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/sdk-trace', options),
+  '@opentelemetry/exporter-trace-otlp-http': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/exporter-trace-otlp-http', options),
+  '@opentelemetry/otlp-exporter-base': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/otlp-exporter-base', options),
+  '@opentelemetry/semantic-conventions': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/semantic-conventions', options),
+  '@opentelemetry/resources': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/resources', options),
 }
 
 const validateMap: Record<string, (mod: any) => boolean> = {
-  'fast-glob': (mod: any) => typeof mod === 'function' && typeof mod?.sync === 'function',
+  tinyglobby: (mod: any) => typeof mod?.globSync === 'function' && typeof mod?.isDynamicPattern === 'function',
   '@iarna/toml': (mod: any) => typeof mod.parse === 'function' && typeof mod.stringify === 'function',
   stream: (mod: any) => typeof mod.Readable === 'function' && typeof mod.Writable === 'function',
   tar: (mod: any) => typeof mod.extract === 'function' && typeof mod.create === 'function',
@@ -59,6 +65,67 @@ const validateMap: Record<string, (mod: any) => boolean> = {
 }
 
 type ModuleMap = typeof loaderMap
+
+// Codes of Node loader errors that say nothing about the module itself, because the loader
+// never tried to resolve it: Node's createRequire rejecting an unusable module URL (e.g. an
+// empty `import.meta.url` in an ESM build re-bundled to CommonJS), or a module not loaded yet.
+const UNUSABLE_MODULE_URL_CODES = new Set([
+  'ERR_DAYTONA_NODE_LOADER_NOT_READY',
+  'ERR_INVALID_ARG_VALUE',
+  'ERR_INVALID_ARG_TYPE',
+  'ERR_INVALID_URL',
+  'ERR_INVALID_URL_SCHEME',
+  'ERR_INVALID_FILE_URL_PATH',
+  'ERR_INVALID_FILE_URL_HOST',
+])
+
+/**
+ * Picks the error to report when both the Node loader and the fallback failed: the Node
+ * loader's, unless it could not run at all, in which case the fallback's.
+ */
+function loadError(nodeLoaderError: unknown, fallbackError: unknown): unknown {
+  const code = (nodeLoaderError as { code?: unknown } | null)?.code
+  return typeof code === 'string' && UNUSABLE_MODULE_URL_CODES.has(code) ? fallbackError : nodeLoaderError
+}
+
+/**
+ * Loads `name` through its Node loader when there is one, so bundlers can see the module,
+ * and through `fallback` otherwise. The fallback also runs when the Node loader fails;
+ * if both fail, {@link loadError} picks the error to report.
+ */
+function loadWithNodeLoader(name: string, fallback: () => unknown): unknown {
+  const nodeLoader = nodeLoaders[name]
+  if (!nodeLoader) return fallback()
+
+  try {
+    return nodeLoader()
+  } catch (nodeLoaderError) {
+    try {
+      return fallback()
+    } catch (fallbackError) {
+      throw loadError(nodeLoaderError, fallbackError)
+    }
+  }
+}
+
+/**
+ * {@link loadWithNodeLoader} for dynamicImport, with the same error policy. It also uses the
+ * asynchronous Node loaders, which dynamicRequire must not: they return promises.
+ */
+async function loadWithNodeLoaderAsync(name: string, fallback: () => unknown): Promise<unknown> {
+  const nodeLoader = nodeImporters[name] ?? nodeLoaders[name]
+  if (!nodeLoader) return await fallback()
+
+  try {
+    return await nodeLoader()
+  } catch (nodeLoaderError) {
+    try {
+      return await fallback()
+    } catch (fallbackError) {
+      throw loadError(nodeLoaderError, fallbackError)
+    }
+  }
+}
 
 export async function dynamicImport<K extends keyof ModuleMap>(
   name: K,
@@ -71,7 +138,7 @@ export async function dynamicImport<K extends keyof ModuleMap>(
 
   let mod: any
   try {
-    mod = (await loader()) as any
+    mod = (await loadWithNodeLoaderAsync(name, loader)) as any
     mod = unwrapInterop(mod)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
@@ -96,17 +163,26 @@ function unwrapInterop(mod: any): any {
   return mod
 }
 
-export function dynamicRequire<K extends keyof RequireMap>(name: K, errorPrefix?: string): ReturnType<RequireMap[K]> {
-  const loader = requireMap[name]
+/**
+ * @param untracedOptions - Where the packages loaded through {@link requireUntraced} may also
+ * be resolved from; the other modules ignore it.
+ */
+export function dynamicRequire<K extends keyof RequireMap>(
+  name: K,
+  errorPrefix?: string,
+  untracedOptions?: UntracedRequireOptions,
+): ReturnType<RequireMap[K]> {
+  const loader: ((options?: UntracedRequireOptions) => unknown) | undefined = requireMap[name]
   if (!loader) {
     throw new DaytonaError(`${errorPrefix || ''} Unknown module "${name}"`)
   }
 
   let mod: any
   try {
-    mod = loader()
+    mod = loadWithNodeLoader(name, () => loader(untracedOptions))
     mod = unwrapInterop(mod)
   } catch (err) {
+    if (err instanceof DaytonaError) throw new DaytonaError(`${errorPrefix || ''}${err.message}`)
     const msg = err instanceof Error ? err.message : String(err)
     throw new DaytonaError(`${errorPrefix || ''} Module "${name}" is not available in the "${RUNTIME}" runtime: ${msg}`)
   }

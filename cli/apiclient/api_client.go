@@ -74,7 +74,7 @@ func checkVersionsMismatch(res *http.Response) {
 			return
 		}
 
-		log.Warn(fmt.Sprintf("Daytona CLI v%s is outdated, the latest version is v%s.\nUpgrade using 'brew upgrade daytonaio/cli/daytona' or by downloading the latest version from https://github.com/daytona/clients/releases.", cliVersion, latestVersion))
+		log.Warn(fmt.Sprintf("Daytona CLI v%s is outdated, the latest version is v%s.\nUpgrade using 'brew upgrade %s' or by downloading the latest version from https://github.com/daytona/clients/releases.", cliVersion, latestVersion, internal.HomebrewFormula))
 	})
 }
 
@@ -200,6 +200,7 @@ func GetApiClient(profile *config.Profile, defaultHeaders map[string]string) (*a
 	newApiClient = apiclient.NewAPIClient(clientConfig)
 
 	newApiClient.GetConfig().HTTPClient = &http.Client{
+		CheckRedirect: RefuseRedirects,
 		Transport: &versionCheckTransport{
 			transport: http.DefaultTransport,
 		},

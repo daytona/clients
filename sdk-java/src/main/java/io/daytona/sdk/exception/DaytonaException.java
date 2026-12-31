@@ -19,7 +19,7 @@ import java.util.Map;
  * } catch (DaytonaNotFoundException e) {
  *     // sandbox does not exist
  * } catch (DaytonaAuthenticationException e) {
- *     // invalid API key
+ *     // credentials not accepted (usually a missing, invalid or expired API key)
  * } catch (DaytonaException e) {
  *     // other SDK error
  * }
@@ -37,6 +37,12 @@ public class DaytonaException extends RuntimeException {
     public static final String SOURCE_PROXY = "DAYTONA_PROXY";
 
     private static final ThreadLocal<Map<String, String>> PENDING_HEADERS = new ThreadLocal<>();
+
+    private String operationId;
+
+    /** Accepted membership operation to inspect when polling fails. */
+    public String getOperationId() { return operationId; }
+    public void setOperationId(String id) { operationId = id; }
 
     private final int statusCode;
     private final Map<String, String> headers;

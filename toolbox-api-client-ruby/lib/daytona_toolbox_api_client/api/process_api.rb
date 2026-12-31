@@ -111,7 +111,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'session_id' when calling ProcessApi.connect_pty_session"
       end
       # resource path
-      local_var_path = '/process/pty/{sessionId}/connect'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s))
+      local_var_path = '/process/pty/{sessionId}/connect'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -310,7 +310,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'session_id' when calling ProcessApi.delete_pty_session"
       end
       # resource path
-      local_var_path = '/process/pty/{sessionId}'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s))
+      local_var_path = '/process/pty/{sessionId}'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -373,7 +373,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'session_id' when calling ProcessApi.delete_session"
       end
       # resource path
-      local_var_path = '/process/session/{sessionId}'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s))
+      local_var_path = '/process/session/{sessionId}'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -621,7 +621,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'session_id' when calling ProcessApi.get_pty_session"
       end
       # resource path
-      local_var_path = '/process/pty/{sessionId}'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s))
+      local_var_path = '/process/pty/{sessionId}'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -684,7 +684,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'session_id' when calling ProcessApi.get_session"
       end
       # resource path
-      local_var_path = '/process/session/{sessionId}'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s))
+      local_var_path = '/process/session/{sessionId}'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -753,7 +753,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'command_id' when calling ProcessApi.get_session_command"
       end
       # resource path
-      local_var_path = '/process/session/{sessionId}/command/{commandId}'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s)).sub('{' + 'commandId' + '}', CGI.escape(command_id.to_s))
+      local_var_path = '/process/session/{sessionId}/command/{commandId}'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s).gsub('+', '%20')).sub('{' + 'commandId' + '}', CGI.escape(command_id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -824,7 +824,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'command_id' when calling ProcessApi.get_session_command_logs"
       end
       # resource path
-      local_var_path = '/process/session/{sessionId}/command/{commandId}/logs'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s)).sub('{' + 'commandId' + '}', CGI.escape(command_id.to_s))
+      local_var_path = '/process/session/{sessionId}/command/{commandId}/logs'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s).gsub('+', '%20')).sub('{' + 'commandId' + '}', CGI.escape(command_id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -1008,7 +1008,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'request' when calling ProcessApi.resize_pty_session"
       end
       # resource path
-      local_var_path = '/process/pty/{sessionId}/resize'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s))
+      local_var_path = '/process/pty/{sessionId}/resize'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -1088,7 +1088,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'request' when calling ProcessApi.send_input"
       end
       # resource path
-      local_var_path = '/process/session/{sessionId}/command/{commandId}/input'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s)).sub('{' + 'commandId' + '}', CGI.escape(command_id.to_s))
+      local_var_path = '/process/session/{sessionId}/command/{commandId}/input'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s).gsub('+', '%20')).sub('{' + 'commandId' + '}', CGI.escape(command_id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -1162,7 +1162,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'request' when calling ProcessApi.session_execute_command"
       end
       # resource path
-      local_var_path = '/process/session/{sessionId}/exec'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s))
+      local_var_path = '/process/session/{sessionId}/exec'.sub('{' + 'sessionId' + '}', CGI.escape(session_id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}

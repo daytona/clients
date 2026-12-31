@@ -11,6 +11,7 @@ from datetime import timedelta
 
 from obstore.store import S3Store
 
+from .._utils.dockerignore import DockerIgnore, add_context_to_tar, hash_context_entries, walk_source_tree
 from .._utils.docs_ignore import docs_ignore
 from .._utils.environment import isolated_env
 from .._utils.errors import build_context_error
@@ -68,13 +69,22 @@ class ObjectStorage:
             )
 
     @with_instrumentation()
-    def upload(self, path: str, organization_id: str, archive_base_path: str | None = None) -> str:
+    def upload(
+        self,
+        path: str,
+        organization_id: str,
+        archive_base_path: str | None = None,
+        *,
+        dockerignore_path: str | None = None,
+    ) -> str:
         """Uploads a file to the object storage service.
 
         Args:
             path (str): The path to the file to upload.
             organization_id (str): The organization ID to use.
             archive_base_path (str): The base path to use for the archive.
+            dockerignore_path (str | None): The ``.dockerignore`` of the build context the path belongs
+                to. Entries it excludes are left out of the archive and its hash.
 
         Returns:
             str: The hash of the uploaded file.
@@ -82,13 +92,13 @@ class ObjectStorage:
         if not os.path.exists(path):
             raise FileNotFoundError(f"Path does not exist: {path}")
 
-        path_hash = self._compute_hash_for_path_md5(path, archive_base_path)
+        path_hash = self._compute_hash_for_path_md5(path, archive_base_path, dockerignore_path)
         s3_key = f"{organization_id}/{path_hash}/context.tar"
 
         try:
             if self._file_exists_in_s3(s3_key):
                 return path_hash
-            self._upload_as_tar(s3_key, path, archive_base_path)
+            self._upload_as_tar(s3_key, path, archive_base_path, dockerignore_path)
         except Exception as error:
             if isinstance(error, OSError) and getattr(error, "filename", None) is not None:
                 raise
@@ -115,12 +125,15 @@ class ObjectStorage:
         # Remove leading separators (both / and \)
         return path_without_drive.lstrip("/").lstrip("\\")
 
-    def _compute_hash_for_path_md5(self, path_str: str, archive_base_path: str | None = None) -> str:
+    def _compute_hash_for_path_md5(
+        self, path_str: str, archive_base_path: str | None = None, dockerignore_path: str | None = None
+    ) -> str:
         """Computes the MD5 hash for a given path.
 
         Args:
             path_str (str): The path to compute the hash for.
             archive_base_path (str): The base path to use for the archive.
+            dockerignore_path (str | None): The ``.dockerignore`` whose exclusions to leave out.
 
         Returns:
             str: The MD5 hash for the given path.
@@ -132,12 +145,17 @@ class ObjectStorage:
             archive_base_path = self.compute_archive_base_path(path_str)
         md5_hasher.update(archive_base_path.encode("utf-8"))
 
+        dockerignore = DockerIgnore.load(dockerignore_path)
+        if dockerignore is not None:
+            hash_context_entries(md5_hasher.update, abs_path_str, archive_base_path, dockerignore)
+            return md5_hasher.hexdigest()
+
         if os.path.isfile(abs_path_str):
             with open(abs_path_str, "rb") as f:
                 while chunk := f.read(8192):
                     md5_hasher.update(chunk)
         else:
-            for root, dirs, files in os.walk(abs_path_str):
+            for root, dirs, files in walk_source_tree(abs_path_str):
                 if not dirs and not files:
                     rel_dir = os.path.relpath(root, path_str)
                     md5_hasher.update(rel_dir.encode("utf-8"))
@@ -171,18 +189,27 @@ class ObjectStorage:
             return False
         return True
 
-    def _upload_as_tar(self, s3_key: str, source_path: str, archive_base_path: str | None = None) -> None:
+    def _upload_as_tar(
+        self,
+        s3_key: str,
+        source_path: str,
+        archive_base_path: str | None = None,
+        dockerignore_path: str | None = None,
+    ) -> None:
         """Uploads a file to the object storage service as a tar.
 
         Args:
             s3_key (str): The key to upload the file to.
             source_path (str): The path to the file to upload.
             archive_base_path (str | None): The base path to use for the archive.
+            dockerignore_path (str | None): The ``.dockerignore`` whose exclusions to leave out.
         """
         source_path = os.path.normpath(source_path)
 
         if archive_base_path is None:
             archive_base_path = self.compute_archive_base_path(source_path)
+
+        dockerignore = DockerIgnore.load(dockerignore_path)
 
         read_fd, write_fd = os.pipe()
         read_file = os.fdopen(read_fd, "rb")
@@ -190,7 +217,7 @@ class ObjectStorage:
 
         def tar_worker():
             with tarfile.open(fileobj=write_file, mode="w|") as tar:
-                tar.add(source_path, arcname=archive_base_path)
+                add_context_to_tar(tar, source_path, archive_base_path, dockerignore)
             write_file.close()
 
         thread = threading.Thread(target=tar_worker, daemon=True)

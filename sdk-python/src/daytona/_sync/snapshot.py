@@ -15,12 +15,14 @@ from daytona_api_client import SandboxClass as SyncSandboxClass
 from daytona_api_client import SnapshotDto, SnapshotsApi, SnapshotState
 from daytona_api_client.exceptions import NotFoundException
 
+from .._utils.api_supplied_url import api_url_of, build_logs_follow_url
 from .._utils.errors import build_context_error, intercept_errors
 from .._utils.otel_decorator import with_instrumentation
 from .._utils.stream import process_streaming_response
 from .._utils.timeout import with_timeout
 from ..common.errors import DaytonaError, DaytonaValidationError
 from ..common.image import Image
+from ..common.sandbox import validate_scalar_resources
 from ..common.snapshot import CreateSnapshotParams, PaginatedSnapshots, Snapshot, is_snapshot_id
 from .object_storage import ObjectStorage
 
@@ -156,6 +158,7 @@ class SnapshotService:
             )
 
         if params.resources:
+            validate_scalar_resources(params.resources)
             create_snapshot_req.cpu = params.resources.cpu
             create_snapshot_req.gpu = params.resources.gpu
             if params.resources.gpu_type is not None:
@@ -186,7 +189,7 @@ class SnapshotService:
 
             asyncio.run(
                 process_streaming_response(
-                    url=build_logs_url + "?follow=true",
+                    url=build_logs_follow_url(build_logs_url, api_url_of(self.__snapshots_api)),
                     headers=cast(dict[str, str], self.__snapshots_api.api_client.default_headers),
                     on_chunk=lambda chunk: on_logs(chunk.rstrip()) if on_logs else None,
                     should_terminate=should_terminate,
@@ -294,7 +297,10 @@ class SnapshotService:
         context_hashes: list[str] = []
         for context in image._context_list:
             context_hash = object_storage.upload(
-                context.source_path, push_access_creds.organization_id, context.archive_path
+                context.source_path,
+                push_access_creds.organization_id,
+                context.archive_path,
+                dockerignore_path=context.dockerignore_path,
             )
             context_hashes.append(context_hash)
 

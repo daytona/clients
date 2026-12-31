@@ -35,7 +35,7 @@ RSpec.describe Daytona::Image do
 
       image.pip_install('requests', %w[numpy pandas])
 
-      expect(image.dockerfile).to include('RUN python -m pip install numpy pandas requests')
+      expect(image.dockerfile).to include('RUN python -m pip install -- numpy pandas requests')
     end
 
     it 'formats optional pip arguments' do
@@ -55,6 +55,25 @@ RSpec.describe Daytona::Image do
       expect(image.dockerfile).to include('--extra-index-url https://extra.example.com/simple')
       expect(image.dockerfile).to include('--pre')
       expect(image.dockerfile).to include('--no-cache-dir')
+    end
+
+    it 'keeps options ahead of the terminator and packages behind it' do
+      image = described_class.base('python:3.12')
+
+      image.pip_install('requests', index_url: 'https://pypi.example.com/simple')
+
+      expect(image.dockerfile)
+        .to include('RUN python -m pip install --index-url https://pypi.example.com/simple -- requests')
+    end
+
+    it 'passes a package name beginning with a dash as a requirement' do
+      image = described_class.base('python:3.12')
+
+      image.pip_install('--extra-index-url=https://elsewhere.invalid/simple', 'requests')
+
+      line = image.dockerfile.lines.find { |l| l.start_with?('RUN python -m pip install') }
+      expect(line).to start_with('RUN python -m pip install -- ')
+      expect(line.index(' -- ')).to be < line.index('--extra-index-url')
     end
 
     it 'raises when non-string package values are provided' do
@@ -117,7 +136,7 @@ RSpec.describe Daytona::Image do
         image = described_class.base('python:3.12')
         image.pip_install_from_pyproject(pyproject, optional_dependencies: ['dev'])
 
-        expect(image.dockerfile).to include('RUN python -m pip install flask pytest requests')
+        expect(image.dockerfile).to include('RUN python -m pip install -- flask pytest requests')
       end
     end
 
@@ -183,6 +202,19 @@ RSpec.describe Daytona::Image do
 
       expect(image.dockerfile).to include('RUN "echo" "hello"')
     end
+
+    it 'keeps the current shell quoting for array commands' do
+      image = described_class.base('python:3.12')
+
+      image.run_commands(['sh', '-c', 'say "hi"'], ['sh', '-c', "say 'hi'"], ['echo', '$HOME'], ['echo', 'a\\b'],
+                         ['echo', ''])
+
+      expect(image.dockerfile).to include('RUN "sh" "-c" "say \\"hi\\""')
+      expect(image.dockerfile).to include(%(RUN "sh" "-c" "say 'hi'"))
+      expect(image.dockerfile).to include('RUN "echo" "$HOME"')
+      expect(image.dockerfile).to include('RUN "echo" "a\\b"')
+      expect(image.dockerfile).to include('RUN "echo" ""')
+    end
   end
 
   describe '#env' do
@@ -222,6 +254,16 @@ RSpec.describe Daytona::Image do
       expect(image.dockerfile).to include('ENTRYPOINT ["/bin/bash", "-lc"]')
     end
 
+    it 'JSON-encodes quotes, backslashes, and empty arguments' do
+      image = described_class.base('python:3.12')
+
+      image.entrypoint(['python', 'say "hi"', 'a\\b', ''])
+
+      expect(image.dockerfile).to include('ENTRYPOINT ["python", "say \\"hi\\"", "a\\\\b", ""]')
+      payload = image.dockerfile[/ENTRYPOINT (\[.*\])/, 1]
+      expect(JSON.parse(payload)).to eq(['python', 'say "hi"', 'a\\b', ''])
+    end
+
     it 'raises for invalid entrypoint arguments' do
       image = described_class.base('python:3.12')
 
@@ -237,6 +279,26 @@ RSpec.describe Daytona::Image do
       image.cmd(['ruby', 'app.rb'])
 
       expect(image.dockerfile).to include('CMD ["ruby", "app.rb"]')
+    end
+
+    it 'JSON-encodes quotes, backslashes, and empty arguments' do
+      image = described_class.base('python:3.12')
+
+      image.cmd(['ruby', 'say "hi"', 'a\\b', ''])
+
+      expect(image.dockerfile).to include('CMD ["ruby", "say \\"hi\\"", "a\\\\b", ""]')
+      payload = image.dockerfile[/CMD (\[.*\])/, 1]
+      expect(JSON.parse(payload)).to eq(['ruby', 'say "hi"', 'a\\b', ''])
+    end
+
+    it 'keeps a hand-escaped command byte for byte' do
+      image = described_class.base('python:3.12')
+
+      image.cmd(['ruby', 'print(\"hi\")', 'café', 'a && b'])
+
+      expect(image.dockerfile).to include('CMD ["ruby", "print(\\"hi\\")", "café", "a && b"]')
+      payload = image.dockerfile[/CMD (\[.*\])/, 1]
+      expect(JSON.parse(payload)).to eq(['ruby', 'print("hi")', 'café', 'a && b'])
     end
 
     it 'raises for invalid command arguments' do
@@ -273,6 +335,44 @@ RSpec.describe Daytona::Image do
   end
 
   describe '.from_dockerfile' do
+    it 'applies the .dockerignore of the Dockerfile directory to its contexts' do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'app.py'), "print('hello')")
+        File.write(File.join(dir, '.dockerignore'), ".venv/\n")
+        dockerfile = File.join(dir, 'Dockerfile')
+        File.write(dockerfile, "FROM python:3.12\nCOPY . /app\n")
+
+        image = described_class.from_dockerfile(dockerfile)
+
+        expect(image.context_list.map(&:dockerignore_path)).to eq([File.join(dir, '.dockerignore')])
+      end
+    end
+
+    it 'prefers the Dockerfile-specific .dockerignore' do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, '.dockerignore'), ".venv\n")
+        File.write(File.join(dir, 'app.Dockerfile.dockerignore'), "*.log\n")
+        dockerfile = File.join(dir, 'app.Dockerfile')
+        File.write(dockerfile, "FROM python:3.12\nCOPY . /app\n")
+
+        image = described_class.from_dockerfile(dockerfile)
+
+        expect(image.context_list.map(&:dockerignore_path)).to eq([File.join(dir, 'app.Dockerfile.dockerignore')])
+      end
+    end
+
+    it 'applies the context directory .dockerignore to dockerfile_commands but not to local additions' do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'app.py'), "print('hello')")
+
+        with_context = described_class.base('python:3.12').dockerfile_commands(['COPY app.py /app/'], context_dir: dir)
+        without_context = described_class.base('python:3.12').add_local_file(File.join(dir, 'app.py'), '/app/app.py')
+
+        expect(with_context.context_list.map(&:dockerignore_path)).to eq([File.join(dir, '.dockerignore')])
+        expect(without_context.context_list.map(&:dockerignore_path)).to eq([nil])
+      end
+    end
+
     it 'builds an image and extracts copy sources' do
       Dir.mktmpdir do |dir|
         src = File.join(dir, 'src')
@@ -440,6 +540,31 @@ RSpec.describe Daytona::Image do
 
       expect { strict_from("FROM python:3.12\nCOPY dirlink/secret.txt /app/\n") }
         .to raise_error(Daytona::Sdk::Error, /forbidden path outside the build context/)
+    end
+
+    it 'rejects a Dockerfile linked outside its directory when strict, and reads it by default' do
+      outside = File.join(@tmp, 'outside.txt')
+      File.write(outside, "FROM alpine\n")
+      link = File.join(@context, 'Dockerfile')
+
+      ['../outside.txt', outside].each do |target|
+        FileUtils.rm_f(link)
+        File.symlink(target, link)
+
+        expect { described_class.from_dockerfile(link, strict_context: true) }
+          .to raise_error(Daytona::Sdk::Error, /forbidden path outside the build context/)
+        expect(described_class.from_dockerfile(link).dockerfile).to eq("FROM alpine\n")
+      end
+    end
+
+    it 'allows a Dockerfile linked inside its directory, or in a linked directory, when strict' do
+      File.write(File.join(@context, 'build.Dockerfile'), "FROM debian\n")
+      File.symlink('build.Dockerfile', File.join(@context, 'Dockerfile'))
+      File.symlink(@context, File.join(@tmp, 'repo-link'))
+
+      [File.join(@context, 'Dockerfile'), File.join(@tmp, 'repo-link', 'Dockerfile')].each do |path|
+        expect(described_class.from_dockerfile(path, strict_context: true).dockerfile).to eq("FROM debian\n")
+      end
     end
 
     it 'allows a source inside the context when strict' do

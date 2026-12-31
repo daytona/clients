@@ -60,8 +60,9 @@ func main() {
 
     log.Printf("Output: %s\n", result.Result)
 
-    // Clean up
-    if err := sandbox.Delete(ctx); err != nil {
+    // Clean up. Delete returns once the deletion request is accepted;
+    // DeleteAndWait returns once the sandbox is destroyed.
+    if err := sandbox.DeleteAndWait(ctx, 60*time.Second); err != nil {
         log.Printf("Failed to delete: %v", err)
     }
 }
@@ -93,6 +94,36 @@ config := &types.DaytonaConfig{
 }
 
 client, err := daytona.NewClientWithConfig(config)
+```
+
+### Create a sandbox or snapshot in a specific region
+
+Set `Target` on the sandbox create params, or `RegionID` on `types.CreateSnapshotParams`, to choose the
+[region](https://www.daytona.io/docs/en/regions/) for that call. The region is resolved per call: the per-call
+value, then `DaytonaConfig.Target` (or `DAYTONA_TARGET`), then the organization's default region.
+
+```go
+sandbox, err := client.Create(ctx, types.SnapshotParams{
+    SandboxBaseParams: types.SandboxBaseParams{Target: "eu"},
+})
+if err != nil {
+    return err
+}
+fmt.Println("sandbox target:", sandbox.Target)
+
+region := "eu"
+snapshot, logs, err := client.Snapshot.Create(ctx, &types.CreateSnapshotParams{
+    Name:     "my-snapshot",
+    Image:    "python:3.12",
+    RegionID: &region,
+})
+if err != nil {
+    return err
+}
+for line := range logs {
+    fmt.Println(line)
+}
+fmt.Println("snapshot:", snapshot.Name)
 ```
 
 ## Usage Examples
@@ -224,8 +255,9 @@ result, err := sandbox.Process.ExecuteCommand(ctx, "long-running-command")
 - `StartWithTimeout(ctx, timeout time.Duration) error` - Start with custom timeout
 - `Stop(ctx) error` - Stop this sandbox (60s default timeout)
 - `StopWithTimeout(ctx, timeout time.Duration) error` - Stop with custom timeout
-- `Delete(ctx) error` - Delete this sandbox (60s default timeout)
-- `DeleteWithTimeout(ctx, timeout time.Duration) error` - Delete with custom timeout
+- `Delete(ctx) error` - Request deletion of this sandbox and return without waiting for it to be destroyed (60s default timeout for the request)
+- `DeleteAndWait(ctx, timeout time.Duration) error` - Delete this sandbox and wait until it is destroyed (0 means no timeout)
+- `DeleteWithTimeout(ctx, timeout time.Duration) error` - Request deletion with a custom timeout for the request, without waiting for the sandbox to be destroyed
 - `Archive(ctx) error` - Archive the sandbox to object storage
 - `WaitForStart(ctx, timeoutSec int) error` - Wait for sandbox to start
 - `WaitForStop(ctx, timeoutSec int) error` - Wait for sandbox to stop
@@ -321,6 +353,48 @@ for sandbox, err := range client.ListSeq(ctx, nil) {
     fmt.Println(sandbox.ID)
 }
 ```
+
+## Multi-node GPU sandboxes
+
+For an enabled organization and region, a request for 16 GPUs spans two 8-GPU
+nodes. Scalar CPU, memory and disk values apply to every node. Use
+`types.MultiNodeImageParams` to set a different value per rank.
+
+```go
+sandbox, err := client.Create(ctx, types.MultiNodeImageParams{
+    ImageParams: types.ImageParams{
+        Image: "ubuntu:24.04",
+        Resources: &types.Resources{
+            GPU: 16, GpuType: []types.GpuType{types.GpuTypeH100}, Memory: 192,
+        },
+    },
+    CPUPerNode: []int32{16, 32},
+})
+if err != nil {
+    return err
+}
+nodes, err := sandbox.Nodes(ctx)
+if err != nil {
+    return err
+}
+results, err := nodes.ExecuteCommand(ctx, "hostname")
+// If some ranks fail, results still contains successful ranks and err is a *daytona.NodeErrors.
+for rank, result := range results {
+    fmt.Println(rank, result.Result)
+}
+return err
+```
+
+`sandbox.Nodes(ctx)` fetches the current membership in one request. Use
+`nodes.Get(rank)` for a member's process, files, preview URL or SSH access.
+`nodes.UploadFile` streams a file to all ranks. All-node command output is
+buffered. Per-node sessions support live logs.
+
+`nodes.Add`, `nodes.Release`, and `nodes.Replace` use the topology generation
+in this snapshot. Fetch nodes again after a change or a generation conflict.
+Membership calls wait up to ten minutes by default. An optional duration of zero
+uses the caller's context. If polling fails after the server accepts a change,
+use the returned operation ID with `nodes.Operation(ctx, id)` to check its status.
 
 ## License
 

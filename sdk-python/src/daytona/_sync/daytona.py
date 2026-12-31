@@ -29,10 +29,12 @@ from daytona_api_client import Sandbox as SandboxDto
 from daytona_api_client import SandboxApi, SandboxState, SandboxVolume, SecretApi, SnapshotsApi
 from daytona_api_client import VolumesApi as VolumesApi
 from daytona_api_client import WarmPoolsApi
+from daytona_api_client.exceptions import NotFoundException
 from daytona_toolbox_api_client import ApiClient as ToolboxApiClient
 
+from .._utils.api_supplied_url import api_url_of, build_logs_follow_url
 from .._utils.enum import to_enum
-from .._utils.env import DaytonaEnvReader, warn_if_dotenv_api_url_ignored
+from .._utils.env import DaytonaEnvReader, resolve_credentials, warn_if_dotenv_api_url_ignored
 from .._utils.errors import intercept_errors
 from .._utils.otel_decorator import with_instrumentation
 from .._utils.stream import process_streaming_response
@@ -45,9 +47,15 @@ from ..common.daytona import (
     DaytonaConfig,
     resolve_bool_flag,
 )
-from ..common.errors import DaytonaAuthenticationError, DaytonaValidationError
+from ..common.errors import (
+    DaytonaAuthenticationError,
+    DaytonaNotFoundError,
+    DaytonaQueueTimeoutError,
+    DaytonaTimeoutError,
+    DaytonaValidationError,
+)
 from ..common.image import Image
-from ..common.sandbox import ListSandboxesQuery
+from ..common.sandbox import CreateSandboxResources, ListSandboxesQuery
 from ..internal.event_dispatcher import SyncEventDispatcher
 from ..internal.event_subscription_manager import SyncEventSubscriptionManager
 from ..internal.http_client import build_sync_http_client
@@ -120,7 +128,8 @@ class Daytona:
         If no config is provided, reads from environment variables:
         - `DAYTONA_API_KEY`: Required API key for authentication
         - `DAYTONA_API_URL`: Required api URL
-        - `DAYTONA_TARGET`: Optional target environment (if not provided, default region for the organization is used)
+        - `DAYTONA_TARGET`: Optional default region for Sandboxes and Snapshots (if not provided, default region
+          for the organization is used). A per-call `target` / `region_id` overrides it
 
         Args:
             config (DaytonaConfig | None): Object containing api_key, api_url, and target.
@@ -150,7 +159,7 @@ class Daytona:
         api_url = None
 
         if config:
-            self._api_key = None if (not config.api_key and config.jwt_token) else config.api_key
+            self._api_key = config.api_key
             self._jwt_token = config.jwt_token
             self._organization_id = config.organization_id
             api_url = config.api_url or config.server_url
@@ -170,11 +179,8 @@ class Daytona:
             )
         ):
             env_reader = DaytonaEnvReader()
-            self._api_key = self._api_key or (env_reader.get("DAYTONA_API_KEY") if not self._jwt_token else None)
-            self._jwt_token = self._jwt_token or env_reader.get("DAYTONA_JWT_TOKEN")
-            self._organization_id = self._organization_id or env_reader.get("DAYTONA_ORGANIZATION_ID")
             # Resolved from the process environment only, never from .env / .env.local:
-            # the endpoint decides where the credential above is sent.
+            # the endpoint decides where the credential is sent.
             api_url = (
                 api_url
                 or env_reader.get_from_process_env("DAYTONA_API_URL")
@@ -191,6 +197,13 @@ class Daytona:
                     DeprecationWarning,
                     stacklevel=2,
                 )
+
+        # A credential set in code or in the process environment always wins over one in
+        # .env / .env.local; see resolve_credentials.
+        credentials = resolve_credentials(self._api_key, self._jwt_token, self._organization_id, env_reader)
+        self._api_key = credentials.api_key
+        self._jwt_token = credentials.jwt_token
+        self._organization_id = credentials.organization_id
 
         self._api_url = api_url or default_api_url
 
@@ -291,7 +304,7 @@ class Daytona:
                 "sdk-python",
                 sdk_version,
             )
-            self._event_dispatcher.ensure_connected()
+            # The event connection opens lazily, when a wait for a sandbox state first needs it.
 
         self._subscription_manager: SyncEventSubscriptionManager = SyncEventSubscriptionManager(self._event_dispatcher)
 
@@ -437,8 +450,6 @@ class Daytona:
             ```
         """
 
-    @intercept_errors(message_prefix="Failed to create sandbox: ")
-    @with_timeout()
     @with_instrumentation()
     def create(
         self,
@@ -453,14 +464,26 @@ class Daytona:
         elif not params.language:
             params.language = self.default_language
 
-        return self._create(params, timeout=timeout, on_snapshot_create_logs=on_snapshot_create_logs)
+        created: list[str] = []
+        try:
+            return self._create(
+                params, timeout=timeout, on_snapshot_create_logs=on_snapshot_create_logs, created=created
+            )
+        except DaytonaTimeoutError as e:
+            # A queue timeout means the API already destroyed the sandbox.
+            if created and not isinstance(e, DaytonaQueueTimeoutError):
+                e._attach_sandbox_id(created[0])
+            raise
 
+    @intercept_errors(message_prefix="Failed to create sandbox: ")
+    @with_timeout(name="create")
     def _create(
         self,
         params: CreateSandboxFromSnapshotParams | CreateSandboxFromImageParams,
         *,
         timeout: float = 60,
         on_snapshot_create_logs: Callable[[str], None] | None = None,
+        created: list[str] | None = None,
     ) -> Sandbox:
         validated_language = self._validate_language_label(str(params.language) if params.language else None)
         params.labels = params.labels or {}
@@ -500,7 +523,7 @@ class Daytona:
         if params.queue_timeout is not None and (isinstance(params.queue_timeout, bool) or params.queue_timeout < 1):
             raise DaytonaValidationError("queue_timeout must be a positive integer")
 
-        target = self._target
+        target = params.target or self._target
 
         volumes = []
         if params.volumes:
@@ -560,6 +583,13 @@ class Daytona:
                 sandbox_data.cpu = params.resources.cpu
                 sandbox_data.memory = params.resources.memory
                 sandbox_data.disk = params.resources.disk
+                if isinstance(params.resources, CreateSandboxResources):
+                    if params.resources.cpu_per_node is not None:
+                        sandbox_data.cpu_per_node = params.resources.cpu_per_node
+                    if params.resources.memory_per_node is not None:
+                        sandbox_data.memory_per_node = params.resources.memory_per_node
+                    if params.resources.disk_per_node is not None:
+                        sandbox_data.disk_per_node = params.resources.disk_per_node
                 sandbox_data.gpu = params.resources.gpu
                 if params.resources.gpu_type is not None:
                     gpu_types = (
@@ -570,9 +600,14 @@ class Daytona:
                     sandbox_data.gpu_type = [SyncGpuType(t.value) for t in gpu_types]
 
         response = self._sandbox_api.create_sandbox(sandbox_data, _request_timeout=http_timeout(timeout))
+        if created is not None:
+            # The sandbox exists from here on, so a timeout must tell the caller which one it was.
+            created.append(response.id)
 
         if response.state == SandboxState.PENDING_BUILD and on_snapshot_create_logs:
             build_logs_url = (self._sandbox_api.get_build_logs_url(response.id)).url
+            # Checked before the build wait, and outside the stream's error handling below.
+            follow_url = build_logs_follow_url(build_logs_url, api_url_of(self._sandbox_api), response.id)
 
             response_ref = {"response": response}
 
@@ -593,7 +628,7 @@ class Daytona:
             try:
                 asyncio.run(
                     process_streaming_response(
-                        url=build_logs_url + "?follow=true",
+                        url=follow_url,
                         headers=cast(dict[str, str], self._sandbox_api.api_client.default_headers),
                         on_chunk=lambda chunk: on_snapshot_create_logs(chunk.rstrip()),
                         should_terminate=should_terminate,
@@ -628,10 +663,11 @@ class Daytona:
 
     @with_instrumentation()
     def delete(self, sandbox: Sandbox, timeout: float = 60, wait: bool = False) -> None:
-        """Deletes a Sandbox.
+        """Requests deletion of a Sandbox and returns without waiting for it to be destroyed, unless ``wait`` is True.
 
-        By default returns as soon as the deletion request is accepted (fire-and-forget).
-        Pass ``wait=True`` to block until the Sandbox reaches the 'destroyed' state.
+        By default returns as soon as the deletion request is accepted, so the Sandbox can still be
+        returned by ``get()`` and ``list()`` for a short time. Pass ``wait=True`` to block until the
+        Sandbox reaches the 'destroyed' state.
 
         Args:
             sandbox (Sandbox): The Sandbox instance to delete.
@@ -646,7 +682,9 @@ class Daytona:
             ```python
             sandbox = daytona.create()
             # ... use sandbox ...
-            daytona.delete(sandbox)  # Clean up when done
+            daytona.delete(sandbox)  # Returns once the deletion request is accepted
+            # Or, to return once the Sandbox is destroyed:
+            # daytona.delete(sandbox, wait=True)
             ```
         """
         return sandbox.delete(timeout, wait=wait)
@@ -702,6 +740,9 @@ class Daytona:
     ) -> Iterator[Sandbox]:
         """Iterates over Sandboxes matching the given query.
 
+        The iterator fetches each multi-node GPU sandbox’s node details in one additional request as it is yielded.
+        A gang deleted between listing and fetching its node details is skipped.
+
         Args:
             query: Optional filters, sorting, and per-page size.
             request_timeout (float | None): Optional client-side request timeout in seconds. Client-side
@@ -732,9 +773,26 @@ class Daytona:
             first_page = False
             response = self._fetch_sandbox_page(q, cursor, request_timeout)
             for sandbox in response.items:
-                language = self._validate_language_label(sandbox.labels.get(CODE_TOOLBOX_LANGUAGE_LABEL)).value
+                # SandboxListItem intentionally omits internal member rows.
+                # This release uses whole 8-GPU nodes, so gangs have more than 8 GPUs.
+                # Hydrate those heads without adding a GET for ordinary sandboxes.
+                try:
+                    sandbox_with_nodes = (
+                        self._sandbox_api.get_sandbox(
+                            sandbox.id,
+                            _request_timeout=http_timeout(request_timeout),
+                        )
+                        if sandbox.gpu > 8
+                        else sandbox
+                    )
+                except (NotFoundException, DaytonaNotFoundError):
+                    # A listed gang may be deleted before its hydration GET.
+                    continue
+                language = self._validate_language_label(
+                    sandbox_with_nodes.labels.get(CODE_TOOLBOX_LANGUAGE_LABEL)
+                ).value
                 yield Sandbox(
-                    sandbox,
+                    sandbox_with_nodes,
                     self._toolbox_api_client,
                     self._sandbox_api,
                     language,
@@ -799,6 +857,9 @@ class Daytona:
     def start(self, sandbox: Sandbox, timeout: float = 60) -> None:
         """Starts a Sandbox and waits for it to be ready.
 
+        Resuming a Windows or Linux VM Sandbox can take minutes, longer than the
+        default 60-second timeout. Pass a longer timeout for VM Sandboxes.
+
         Args:
             sandbox (Sandbox): The Sandbox to start.
             timeout (float): Optional timeout in seconds to wait for the Sandbox to start.
@@ -806,6 +867,12 @@ class Daytona:
 
         Raises:
             DaytonaError: If timeout is negative; If Sandbox fails to start or times out
+
+        Example:
+            ```python
+            sandbox = daytona.get("my-sandbox-id")
+            daytona.start(sandbox, timeout=300)  # VM Sandboxes can take minutes to resume
+            ```
         """
         sandbox.start(timeout)
 

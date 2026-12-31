@@ -14,6 +14,7 @@ import { DaytonaError, DaytonaInvalidArgumentError, DaytonaNotFoundError } from 
 import { Image } from './Image'
 import type { Resources } from './Daytona'
 import { processStreamingResponse } from './utils/Stream'
+import { buildLogsFollowUrl, fetchBuildLogs } from './utils/ApiSuppliedUrl'
 import { dynamicImport } from './utils/Import'
 import { WithInstrumentation } from './utils/otel.decorator'
 import { buildContextError } from './utils/BuildContextError'
@@ -60,7 +61,8 @@ export interface PaginatedSnapshots extends Omit<PaginatedSnapshotsDto, 'items'>
  * If an Image instance is provided, it will be used to create a new image in Daytona.
  * @property {Resources} resources - Resources of the snapshot.
  * @property {string[]} entrypoint - Entrypoint of the snapshot.
- * @property {string} regionId - ID of the region where the snapshot will be available. Defaults to the client target, then the organization default. Set explicitly for custom-default-region context uploads.
+ * @property {string} regionId - ID of the region where the snapshot will be available. When omitted, the client-level `target` is used if configured; otherwise the organization's default region.
+ * To upload build contexts to a custom bucket, set `target` or `regionId` explicitly, even for the default region.
  * @property {SandboxClass} sandboxClass - Target sandbox class. Determines which runners can host sandboxes created from this snapshot.
  */
 export type CreateSnapshotParams = {
@@ -263,13 +265,16 @@ export class SnapshotService {
       if (!streamPromise) {
         const response = await this.snapshotsApi.getSnapshotBuildLogsUrl(createdSnapshot.id)
 
-        const url = `${response.data.url}?follow=true`
+        const url = buildLogsFollowUrl(response.data.url, this.clientConfig.basePath)
 
         streamPromise = processStreamingResponse(
-          () => fetch(url, { method: 'GET', headers: this.clientConfig.baseOptions.headers }),
+          () => fetchBuildLogs(url, this.clientConfig.baseOptions.headers),
           (chunk) => onChunk(chunk.trimEnd()),
           async () => terminalStates.includes(snapshotRef.createdSnapshot.state),
         )
+        // Handled here so a failure while the state poll below sleeps is not an unhandled rejection;
+        // `await streamPromise` after the poll still rethrows it.
+        streamPromise.catch(() => undefined)
       }
     }
 
@@ -421,6 +426,7 @@ export class SnapshotService {
         context.sourcePath,
         pushAccessCreds.organizationId,
         context.archivePath,
+        context.dockerignorePath,
       )
       contextHashes.push(contextHash)
     }

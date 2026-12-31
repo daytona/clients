@@ -52,8 +52,8 @@ import java.util.stream.Stream;
  * expects in {@code contextHashes}; contexts whose archive already exists are not re-uploaded.
  *
  * <p>Used internally by {@link SnapshotService} and {@link Daytona} when an {@link Image} carries
- * contexts added via {@link Image#addLocalFile(String, String)} or
- * {@link Image#addLocalDir(String, String)}.
+ * contexts added via {@link Image#fromDockerfile(String)}, {@link Image#addLocalFile(String, String)}
+ * or {@link Image#addLocalDir(String, String)}.
  */
 final class ObjectStorage implements AutoCloseable {
     static final String DEFAULT_BUCKET = "daytona-volume-builds";
@@ -128,7 +128,9 @@ final class ObjectStorage implements AutoCloseable {
         List<String> hashes = new ArrayList<>(contexts.size());
         try (ObjectStorage storage = new ObjectStorage(access)) {
             for (Image.Context context : contexts) {
-                hashes.add(storage.upload(Paths.get(context.getSourcePath()), access.getOrganizationId(), context.getArchivePath()));
+                String dockerignore = context.getDockerignorePath();
+                hashes.add(storage.upload(Paths.get(context.getSourcePath()), access.getOrganizationId(),
+                        context.getArchivePath(), dockerignore == null ? null : Paths.get(dockerignore)));
             }
         }
         return hashes;
@@ -144,12 +146,31 @@ final class ObjectStorage implements AutoCloseable {
      * @throws DaytonaException if the path does not exist or the upload fails
      */
     String upload(Path path, String organizationId, String archiveBasePath) {
+        return upload(path, organizationId, archiveBasePath, null);
+    }
+
+    /**
+     * Uploads a local file or directory as a tar archive, leaving out the entries the build
+     * context's {@code .dockerignore} excludes, and returns its content hash.
+     *
+     * <p>Without a {@code .dockerignore}, or with one that has no rules, the archive and hash are
+     * exactly those of {@link #upload(Path, String, String)}.
+     *
+     * @param dockerignorePath {@code .dockerignore} of the build context, or {@code null}
+     * @throws DaytonaException if the path does not exist, the {@code .dockerignore} holds a pattern
+     *     Docker rejects, or the upload fails
+     */
+    String upload(Path path, String organizationId, String archiveBasePath, Path dockerignorePath) {
         if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
             throw new DaytonaException("Path does not exist: " + path);
         }
+        if (!DockerIgnore.isContextFileType(path)) {
+            throw new DaytonaException("Path is not a regular file, directory or symlink: " + path);
+        }
+        DockerIgnore dockerignore = DockerIgnore.load(dockerignorePath);
         Path archive = null;
         try {
-            archive = createArchive(path, archiveBasePath);
+            archive = createArchive(path, archiveBasePath, dockerignore);
             String hash = md5Hex(archive);
             String key = organizationId + "/" + hash + "/" + CONTEXT_ARCHIVE_NAME;
             if (!objectExists(key)) {
@@ -202,13 +223,18 @@ final class ObjectStorage implements AutoCloseable {
         }
     }
 
-    private static Path createArchive(Path source, String archiveBasePath) throws IOException {
+    private static Path createArchive(Path source, String archiveBasePath, DockerIgnore dockerignore)
+            throws IOException {
         Path archive = Files.createTempFile("daytona-context-", ".tar");
         try (OutputStream out = Files.newOutputStream(archive);
              TarArchiveOutputStream tar = new TarArchiveOutputStream(out)) {
             tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX);
             tar.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX);
-            writeTree(tar, source, archiveBasePath);
+            if (dockerignore == null) {
+                writeTree(tar, source, archiveBasePath);
+            } else {
+                writeEntries(tar, source, archiveBasePath, dockerignore.contextEntries(source));
+            }
             tar.finish();
         } catch (IOException | RuntimeException e) {
             deleteQuietly(archive);
@@ -248,6 +274,17 @@ final class ObjectStorage implements AutoCloseable {
             }
         } else {
             writeEntry(tar, source, archiveBasePath);
+        }
+    }
+
+    /** Writes the entries a {@code .dockerignore} keeps, named as {@link #writeTree} names them. */
+    private static void writeEntries(TarArchiveOutputStream tar, Path source, String archiveBasePath, List<Path> entries)
+            throws IOException {
+        for (Path entry : entries) {
+            String name = entry.equals(source)
+                    ? archiveBasePath
+                    : archiveBasePath + "/" + toArchiveRelative(source, entry);
+            writeEntry(tar, entry, name);
         }
     }
 
@@ -309,7 +346,7 @@ final class ObjectStorage implements AutoCloseable {
     private static List<Path> sortedTree(Path root) throws IOException {
         try (Stream<Path> stream = Files.walk(root)) {
             List<Path> paths = new ArrayList<>();
-            stream.forEach(paths::add);
+            stream.filter(DockerIgnore::isContextFileType).forEach(paths::add);
             Collections.sort(paths);
             return paths;
         }
