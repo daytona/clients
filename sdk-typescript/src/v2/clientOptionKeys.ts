@@ -9,7 +9,7 @@ import { assertKnownOptions, assertLabels, assertOptionsObject, badRequest, envK
 import type { OptionKeys } from './options.js'
 import type {
   CreateRequestBaseOptions, CreateSandboxOptions, CreateSandboxFromSnapshotOptions,
-  CreateMacosSandboxOptions, CreateGpuSandboxOptions, CreateFromBuildOptions, FindByNameOptions, GetLimitsOptions,
+  CreateMacosSandboxOptions, CreateWindowsSandboxOptions, CreateGpuSandboxOptions, CreateFromBuildOptions, FindByNameOptions, GetLimitsOptions,
   ListSandboxesOptions, SearchSandboxesOptions, SandboxConnectOptions, Resources,
   MacosResources, PortMapping, VolumeMount, LifecyclePolicyOptions, SandboxSecretAttachment,
 } from './types.js'
@@ -26,6 +26,9 @@ export const SNAPSHOT_CREATE_KEYS = optionKeys<CreateSandboxFromSnapshotOptions>
 export const MACOS_CREATE_KEYS = optionKeys<CreateMacosSandboxOptions>()({
   ...BASE_KEYS, volumes: true, env: true, secrets: true, resources: true, persistent: true,
   reservation: true, autoRenew: true, model: true, caCertificates: true, networkPolicy: true, desktop: true,
+})
+export const WINDOWS_CREATE_KEYS = optionKeys<CreateWindowsSandboxOptions>()({
+  ...BASE_KEYS, env: true, resources: true, secrets: true, spot: true, persistent: true, networkPolicy: true,
 })
 export const GPU_CREATE_KEYS = optionKeys<CreateGpuSandboxOptions>()({
   ...BASE_KEYS, gpuType: true, gpuCount: true, volumes: true, env: true, resources: true,

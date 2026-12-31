@@ -97,8 +97,9 @@ func lifecyclePolicyClassSupport(opts *LifecyclePolicyOptions, info SandboxInfo)
 				return badRequest("lifecycle policy stop requires a persistent, non-GPU sandbox")
 			}
 		case LifecycleActionPause:
-			if !supportsPersistentLinux(info) {
-				return badRequest("lifecycle policy pause requires a persistent Linux sandbox")
+			// On Windows the API also requires pause to be enabled for the organization.
+			if !supportsPersistentLinux(info) && !supportsPersistentWindows(info) {
+				return badRequest("lifecycle policy pause requires a persistent Linux or Windows sandbox")
 			}
 		default:
 			return badRequest("lifecycle policy action must be stop, pause or delete")
@@ -114,4 +115,8 @@ func lifecycleWakeOnRequest(opts *LifecyclePolicyOptions) bool {
 func supportsPersistentLinux(info SandboxInfo) bool {
 	// Snapshot creates inherit persistence; only known ephemeral values refuse it.
 	return info.Class == SandboxClassLinux && (info.Persistent == nil || *info.Persistent)
+}
+
+func supportsPersistentWindows(info SandboxInfo) bool {
+	return info.Class == SandboxClassWindows && (info.Persistent == nil || *info.Persistent)
 }

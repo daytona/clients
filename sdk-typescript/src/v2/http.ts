@@ -60,7 +60,7 @@ const COLLECTION_STATIC_SEGMENTS: Readonly<Record<string, ReadonlySet<string>>> 
   'api-keys': new Set(['current']),
   invitations: new Set(['accept', 'decline', 'lookup']),
   reservations: new Set(['bulk']),
-  sandboxes: new Set(['batch-wait', 'from-snapshot', 'gpu', 'macos', 'search']),
+  sandboxes: new Set(['batch-wait', 'from-snapshot', 'gpu', 'macos', 'search', 'windows']),
 }
 
 function staticSegmentsForCollection(collection: string): ReadonlySet<string> {
@@ -2496,7 +2496,8 @@ export function lifecycleBody(
  * Reject lifecycle actions the sandbox class and persistence forbid.
  *
  * `delete` is legal everywhere; `stop` requires persistence and is unavailable on GPU.
- * `pause` requires a persistent Linux sandbox.
+ * `pause` requires a persistent Linux or Windows sandbox; on Windows the API also
+ * requires pause to be enabled for the organization.
  * Unknown persistence defers only the persistence requirement to the API.
  */
 export function assertLifecycleClassSupport(
@@ -2526,7 +2527,7 @@ function lifecycleActionAllowed(action: string, sandboxClass: string, persistent
     case 'stop':
       return persistent !== false && sandboxClass !== 'gpu'
     case 'pause':
-      return persistent !== false && sandboxClass === 'linux'
+      return persistent !== false && (sandboxClass === 'linux' || sandboxClass === 'windows')
     default:
       // Unknown values never reach here — lifecycleBody rejects them.
       return true

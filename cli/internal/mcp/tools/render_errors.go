@@ -101,7 +101,7 @@ func missingSandbox(ae *api.APIError) bool {
 		return false
 	}
 	switch id {
-	case "batch-wait", "from-snapshot", "macos", "search":
+	case "batch-wait", "from-snapshot", "macos", "search", "windows":
 		return false
 	}
 	return !strings.HasPrefix(rest, "ports/")

@@ -38,8 +38,9 @@ class SandboxLimits(BaseModel):
     concurrent: UsageLimit
     queued: UsageLimit
     total: UsageLimit
+    windows_concurrent: UsageLimit
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["concurrent", "queued", "total"]
+    __properties: ClassVar[List[str]] = ["concurrent", "queued", "total", "windows_concurrent"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -93,6 +94,9 @@ class SandboxLimits(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of total
         if self.total:
             _dict['total'] = self.total.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of windows_concurrent
+        if self.windows_concurrent:
+            _dict['windows_concurrent'] = self.windows_concurrent.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -112,7 +116,8 @@ class SandboxLimits(BaseModel):
         _obj = cls.model_validate({
             "concurrent": UsageLimit.from_dict(obj["concurrent"]) if obj.get("concurrent") is not None else None,
             "queued": UsageLimit.from_dict(obj["queued"]) if obj.get("queued") is not None else None,
-            "total": UsageLimit.from_dict(obj["total"]) if obj.get("total") is not None else None
+            "total": UsageLimit.from_dict(obj["total"]) if obj.get("total") is not None else None,
+            "windows_concurrent": UsageLimit.from_dict(obj["windows_concurrent"]) if obj.get("windows_concurrent") is not None else None
         })
         # store additional fields in additional_properties
         for _key in obj.keys():

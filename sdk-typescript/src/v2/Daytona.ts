@@ -25,14 +25,14 @@ import { auditActionList, projectApiKey, projectBudget, organizationLimits } fro
 import { LIMITS_KEYS, LIST_KEYS } from './clientOptionKeys.js'
 import { clientConnectionConfig } from './clientConfig.js'
 import { buildSandboxImage, createSandbox } from './clientCreate.js'
-import { linuxCreateRequest, snapshotCreateRequest, macosCreateRequest, gpuCreateRequest } from './clientCreateRequests.js'
+import { linuxCreateRequest, snapshotCreateRequest, macosCreateRequest, windowsCreateRequest, gpuCreateRequest } from './clientCreateRequests.js'
 import { getSandbox, listSandboxes, searchSandboxes, searchSandboxesIter, findSandboxesByName } from './clientSandboxes.js'
 import { SearchProbe } from './searchFirst.js'
 import type { SandboxClientContext } from './clientSandboxes.js'
 import type * as api from './gen/api-types.js'
 import { attachHub, detachHub, eventsHubConfig } from './events.js'
 import type { EventsHubConfig, WaitHub } from './events.js'
-import type { AuditActionList, ProjectApiKey, CreateFromBuildOptions, FindByNameOptions, LifecycleWaitOptions, WakeOptions, CreateMacosSandboxOptions, CreateGpuSandboxOptions, GpuType, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, DaytonaConfig, GetLimitsOptions, ListResult, ListSandboxesOptions, OrganizationLimits, ProjectBudget, SandboxConnectOptions, SandboxInfo, SearchResult, SearchSandboxesOptions, SandboxDto } from './types.js'
+import type { AuditActionList, ProjectApiKey, CreateFromBuildOptions, FindByNameOptions, LifecycleWaitOptions, WakeOptions, CreateMacosSandboxOptions, CreateWindowsSandboxOptions, CreateGpuSandboxOptions, GpuType, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, DaytonaConfig, GetLimitsOptions, ListResult, ListSandboxesOptions, OrganizationLimits, ProjectBudget, SandboxConnectOptions, SandboxInfo, SearchResult, SearchSandboxesOptions, SandboxDto } from './types.js'
 import { isBlank } from './pyText.js'
 import { iterPages } from './pages.js'
 
@@ -258,7 +258,7 @@ export class Daytona {
    * that is not a `DaytonaError` and cancellation propagate. So call
    * `sandbox.refreshData()` before reading them. The
    * same holds for {@link createFromSnapshot}, {@link createFromBuild},
-   * {@link createMacos} and {@link createGpu}.
+   * {@link createMacos}, {@link createWindows} and {@link createGpu}.
    *
    * An accepted create may wait queued for capacity (a `queued` status is
    * normal; no queue position or estimate is exposed) for up to
@@ -335,6 +335,39 @@ export class Daytona {
    */
   public async createMacos(image: string, options: CreateMacosSandboxOptions = {}): Promise<Sandbox> {
     return createSandbox(this.sandboxContext, macosCreateRequest(image, options))
+  }
+
+  /**
+   * Create a Windows sandbox (`POST /sandboxes/windows`) from a Windows image
+   * name or `img_…` id.
+   * Capacity refusals retry as on {@link create}, sharing `waitSeconds` with
+   * readiness and preserving the request body and idempotency key.
+   *
+   * `resources` sizes the sandbox as on {@link create} (cores and integer
+   * MiB). The sandbox boots with `cpuMax * 2` vCPUs; `cpuMax` is at most 16
+   * cores, which is also the default.
+   *
+   * `persistent` keeps the disk across stop and start. A lifecycle policy's
+   * `stop` and `pause` actions need a persistent sandbox, and the API accepts
+   * `pause` only where Windows pause is enabled for the organization.
+   * `wakeOnRequest` is Linux only.
+   *
+   * `networkPolicy` applies from the sandbox's first boot. The API refuses
+   * with `400` (`BadRequestError`) an `outboundProxy` and
+   * `passthroughDomains`. While domain rules are not available on Windows
+   * sandboxes, it also refuses `allowDomains`, and any policy together with
+   * `secrets`.
+   *
+   * An operation a Windows sandbox does not support throws
+   * `NotSupportedForClassError` (409). Every other option, the wait, and the
+   * returned handle behave as on {@link create}.
+   *
+   * Creating Windows sandboxes requires Windows access enabled for the
+   * organization; otherwise the API answers `403` `FEATURE_NOT_ENABLED`
+   * (thrown as `FeatureNotEnabledError`).
+   */
+  public async createWindows(image: string, options: CreateWindowsSandboxOptions = {}): Promise<Sandbox> {
+    return createSandbox(this.sandboxContext, windowsCreateRequest(image, options))
   }
 
   /**

@@ -61,6 +61,8 @@ it.each([
   ['pausing', 'linux', undefined, ['paused']],
   ['pausing', 'linux', false, ['stopped']],
   ['paused', 'macos', undefined, ['stopped']],
+  ['started', 'windows', undefined, ['started']],
+  ['paused', 'windows', undefined, ['paused']],
   ['stopping', 'linux', undefined, ['stopped']],
   ['stopped', 'linux', true, ['stopped']],
   ['unknown', 'linux', undefined, ['started', 'paused', 'stopped']],

@@ -88,6 +88,7 @@ from daytona.v2._gen.api.models.create_sso_setup_link_request import CreateSsoSe
 from daytona.v2._gen.api.models.create_top_up_session_request import CreateTopUpSessionRequest as CreateTopUpSessionRequest
 from daytona.v2._gen.api.models.create_v0_sandbox_import_request import CreateV0SandboxImportRequest as CreateV0SandboxImportRequest
 from daytona.v2._gen.api.models.create_volume_request import CreateVolumeRequest as CreateVolumeRequest
+from daytona.v2._gen.api.models.create_windows_sandbox_request import CreateWindowsSandboxRequest as CreateWindowsSandboxRequest
 from daytona.v2._gen.api.models.data_policy import DataPolicy as DataPolicy
 from daytona.v2._gen.api.models.data_policy_status import DataPolicyStatus as DataPolicyStatus
 from daytona.v2._gen.api.models.decline_invitation_request import DeclineInvitationRequest as DeclineInvitationRequest
@@ -100,6 +101,7 @@ from daytona.v2._gen.api.models.effective_lifecycle_policies import EffectiveLif
 from daytona.v2._gen.api.models.effective_lifecycle_policy import EffectiveLifecyclePolicy as EffectiveLifecyclePolicy
 from daytona.v2._gen.api.models.effective_linux_lifecycle_policies import EffectiveLinuxLifecyclePolicies as EffectiveLinuxLifecyclePolicies
 from daytona.v2._gen.api.models.effective_macos_lifecycle_policies import EffectiveMacosLifecyclePolicies as EffectiveMacosLifecyclePolicies
+from daytona.v2._gen.api.models.effective_windows_lifecycle_policies import EffectiveWindowsLifecyclePolicies as EffectiveWindowsLifecyclePolicies
 from daytona.v2._gen.api.models.entitlements import Entitlements as Entitlements
 from daytona.v2._gen.api.models.ephemeral_lifecycle_defaults import EphemeralLifecycleDefaults as EphemeralLifecycleDefaults
 from daytona.v2._gen.api.models.error_body import ErrorBody as ErrorBody

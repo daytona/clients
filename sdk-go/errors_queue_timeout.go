@@ -13,7 +13,7 @@ import "time"
 // ErrTimeout.
 //
 // A create (Create, CreateFromSnapshot, CreateFromBuild's sandbox step,
-// CreateGPU and CreateMacOS) returns it when the sandbox was never placed
+// CreateGPU, CreateMacOS and CreateWindows) returns it when the sandbox was never placed
 // before its CreateTimeout: Operation is "create", State is error, RawState
 // failed and Reason queue_timed_out. The sandbox stays readable as failed for
 // a day; a retry with the same idempotency key within one hour of the timeout

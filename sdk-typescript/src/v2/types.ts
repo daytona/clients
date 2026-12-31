@@ -318,7 +318,7 @@ export type SnapshotClass = 'linux' | 'unknown'
 export type ImageOrigin = 'registry' | 'dockerfile' | 'capture' | (string & {})
 export type SnapshotKind = (typeof API_SNAPSHOT_KINDS)[number] | 'unknown'
 
-export type SandboxClass = 'linux' | 'macos' | 'gpu'
+export type SandboxClass = 'linux' | 'macos' | 'windows' | 'gpu'
 
 /**
  * GPU types the platform offers, for `createGpu()` and a sandbox's
@@ -897,6 +897,39 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
 }
 
 /**
+ * Options for a Windows create. Every option shared with {@link CreateSandboxOptions}
+ * behaves as it does there unless its own comment says otherwise. There is no
+ * `volumes`, `user`, `desktop`, `kvm`, `cpuArch` or `cpuType`.
+ */
+export interface CreateWindowsSandboxOptions extends CreateRequestBaseOptions {
+  /**
+   * Keep the disk across stop and start. The `stop` and `pause` lifecycle
+   * actions need it; the API accepts `pause` only where Windows pause is
+   * enabled for the organization.
+   * Omitted or null uses the server default (false).
+   */
+  readonly persistent?: boolean
+  /**
+   * Environment variables, readable by any code in the sandbox: pass credentials
+   * for HTTPS APIs as `secrets` instead, which reach only HTTPS requests to each
+   * secret's allowed domains and never enter the sandbox.
+   */
+  readonly env?: Readonly<Record<string, string>>
+  /** Cores and MiB. `cpuMax` is at most 16 cores, which is also the default. */
+  readonly resources?: Resources
+  readonly secrets?: readonly (string | SandboxSecretAttachment)[]
+  readonly spot?: boolean
+  /**
+   * Network policy, as on `create`, effective from the sandbox's first boot.
+   * The API refuses `outboundProxy` and `passthroughDomains` with
+   * `BadRequestError`. While domain rules are not available on Windows
+   * sandboxes, it also refuses `allowDomains`, and any policy together with
+   * `secrets`.
+   */
+  readonly networkPolicy?: NetworkPolicyInput | null
+}
+
+/**
  * Options for a GPU create. Every option shared with {@link CreateSandboxOptions}
  * behaves as it does there. GPU sandboxes are never persistent and run on fixed
  * hardware, so there is no `persistent`, `spot`, `cpuArch` or `cpuType`.
@@ -1020,7 +1053,7 @@ export interface SandboxConnectOptions {
 
 export interface SandboxDto {
   id: string
-  /** Sandbox class (`linux` | `macos`); the authoritative class when present. */
+  /** Sandbox class (`linux` | `macos` | `windows` | `gpu`); the authoritative class when present. */
   class?: SandboxClass | string
   name?: string
   image?: { readonly id: string; readonly name?: string | null } | null

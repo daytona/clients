@@ -83,12 +83,12 @@ func searchSequences(query url.Values, options SearchSandboxesOptions) error {
 		values := make([]string, 0, len(options.Classes))
 		for _, class := range options.Classes {
 			switch class {
-			case SandboxClassLinux, SandboxClassMacOS, SandboxClassGPU:
+			case SandboxClassLinux, SandboxClassMacOS, SandboxClassWindows, SandboxClassGPU:
 				values = append(values, string(class))
 			case SandboxClassUnknown:
 				fallthrough
 			default:
-				return badRequest("classes must be linux, macos or gpu")
+				return badRequest("classes must be linux, macos, windows or gpu")
 			}
 		}
 		query.Set("class", strings.Join(values, ","))

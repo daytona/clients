@@ -22,6 +22,7 @@ from typing import Any, ClassVar, Dict, List
 from daytona.v2._gen.api.models.effective_gpu_lifecycle_policies import EffectiveGpuLifecyclePolicies
 from daytona.v2._gen.api.models.effective_linux_lifecycle_policies import EffectiveLinuxLifecyclePolicies
 from daytona.v2._gen.api.models.effective_macos_lifecycle_policies import EffectiveMacosLifecyclePolicies
+from daytona.v2._gen.api.models.effective_windows_lifecycle_policies import EffectiveWindowsLifecyclePolicies
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -40,8 +41,9 @@ class EffectiveLifecyclePolicies(BaseModel):
     gpu: EffectiveGpuLifecyclePolicies
     linux: EffectiveLinuxLifecyclePolicies
     macos: EffectiveMacosLifecyclePolicies
+    windows: EffectiveWindowsLifecyclePolicies
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["gpu", "linux", "macos"]
+    __properties: ClassVar[List[str]] = ["gpu", "linux", "macos", "windows"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -95,6 +97,9 @@ class EffectiveLifecyclePolicies(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of macos
         if self.macos:
             _dict['macos'] = self.macos.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of windows
+        if self.windows:
+            _dict['windows'] = self.windows.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -114,7 +119,8 @@ class EffectiveLifecyclePolicies(BaseModel):
         _obj = cls.model_validate({
             "gpu": EffectiveGpuLifecyclePolicies.from_dict(obj["gpu"]) if obj.get("gpu") is not None else None,
             "linux": EffectiveLinuxLifecyclePolicies.from_dict(obj["linux"]) if obj.get("linux") is not None else None,
-            "macos": EffectiveMacosLifecyclePolicies.from_dict(obj["macos"]) if obj.get("macos") is not None else None
+            "macos": EffectiveMacosLifecyclePolicies.from_dict(obj["macos"]) if obj.get("macos") is not None else None,
+            "windows": EffectiveWindowsLifecyclePolicies.from_dict(obj["windows"]) if obj.get("windows") is not None else None
         })
         # store additional fields in additional_properties
         for _key in obj.keys():

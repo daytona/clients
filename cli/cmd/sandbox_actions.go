@@ -138,7 +138,7 @@ func sandboxActionPersistenceNote(verb string) string {
 		if verb == "stop" {
 			note += "Stop also cancels a pending start, resume or restart: the sandbox returns to stopped (paused for a pending resume) and keeps its data.\n"
 		}
-		return note + "Create a persistent sandbox with `sandbox create --persistent` or `sandbox create-macos --persistent`."
+		return note + "Create a persistent sandbox with `sandbox create --persistent`, `sandbox create-macos --persistent` or `sandbox create-windows --persistent`."
 	case "delete":
 		return "\nDelete also cancels a queued or booting create, and deletes the sandbox and its data even while a start or resume is pending; use `sandbox stop` to cancel only the pending start."
 	default:

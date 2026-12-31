@@ -2519,6 +2519,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sandboxes/windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a Windows sandbox
+         * @description Creates a Windows sandbox when Windows sandboxes are available to the organization.
+         */
+        post: operations["create_windows_sandbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sandboxes/{sandbox_id}": {
         parameters: {
             query?: never;
@@ -5544,6 +5564,95 @@ export interface components {
             /** @description The volume type. Defaults to `disk`. */
             type?: null | components["schemas"]["VolumeType"];
         };
+        /** @description Settings for creating a Windows sandbox from an image. */
+        CreateWindowsSandboxRequest: {
+            /**
+             * Format: double
+             * @description Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots
+             *     at. A positive multiple of 0.5, up to 16 cores. Defaults to 16 cores.
+             */
+            cores_max?: number | null;
+            /**
+             * Format: double
+             * @description Reserved CPU, in cores (1 core = 2 vCPUs).
+             */
+            cpu?: number | null;
+            /**
+             * Format: int64
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.
+             */
+            create_timeout_seconds?: number | null;
+            /**
+             * Format: int32
+             * @description Per-sandbox disk limit in MiB, up to the most disk a sandbox can have.
+             *     Defaults to 256 GiB (262144 MiB), or to `disk_mib` when that is larger,
+             *     within the same limits; when restoring a snapshot, it must equal the
+             *     captured disk size or be absent.
+             */
+            disk_max_mib?: number | null;
+            /**
+             * Format: int32
+             * @description Writable disk size in MiB.
+             */
+            disk_mib?: number | null;
+            /** @description Environment variables defined when the sandbox is created. */
+            env?: {
+                [key: string]: string;
+            };
+            /** @description Key used to replay the same create operation safely. */
+            idempotency_key?: string | null;
+            /**
+             * @description The sandbox's identity token fetch endpoint (`fetch`). Requires
+             *     permission to read the project's secrets when set.
+             */
+            identity?: null | components["schemas"]["SandboxIdentitySettings"];
+            /** @description Image ID or name. */
+            image: string;
+            /** @description User-defined labels. */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Automatic timeout and idle-expiry behavior. */
+            lifecycle_policy?: null | components["schemas"]["UpdateSandboxLifecyclePolicyRequest"];
+            /**
+             * Format: int32
+             * @description Per-sandbox memory limit in MiB. Defaults to the most memory a sandbox
+             *     can have.
+             */
+            memory_max_mib?: number | null;
+            /**
+             * Format: int32
+             * @description Reserved memory in MiB.
+             */
+            memory_mib?: number | null;
+            /** @description Sandbox name. A name is generated when omitted. */
+            name?: string | null;
+            /** @description Outbound network rules applied to the sandbox. */
+            network_policy?: null | components["schemas"]["SetSandboxNetworkPolicyRequest"];
+            /** @description Whether writable state persists across stops. Defaults to `false`. */
+            persistent?: boolean;
+            /** @description Ports exposed when the sandbox starts. */
+            ports?: components["schemas"]["PortMapping"][];
+            /**
+             * @description The region to create the sandbox in. Any listed region, including
+             *     `earth` (anywhere). When omitted: the project's default region, then
+             *     the organization's, then `earth`.
+             */
+            region_id?: string | null;
+            /**
+             * @description Project secrets to attach. Each is a secret name, injected under an
+             *     environment variable of the same name, or an object that names the
+             *     variable: `{"name": "tenant-a-openai", "env": "OPENAI_API_KEY"}`.
+             */
+            secrets?: components["schemas"]["SandboxSecretAttachment"][];
+            /** @description Whether to use discounted interruptible capacity. Defaults to `false`. */
+            spot?: boolean;
+            /**
+             * Format: int64
+             * @description Seconds to wait before returning. Defaults to 3; `0` returns immediately.
+             */
+            wait_seconds?: number | null;
+        };
         /** @description The data policy of an organization, project or sandbox. `standard`: the default. `zdr`: zero data retention, which is not available yet: no sandbox can be created under it. */
         DataPolicy: ("standard" | "zdr") | (string & {});
         /** @description Whether the current data policy applies in every region. `pending`: at least one region has not applied it yet; read it again to check. `effective`: every region applies it. */
@@ -5607,6 +5716,8 @@ export interface components {
              *     block always shows the platform defaults.
              */
             macos: components["schemas"]["EffectiveMacosLifecyclePolicies"];
+            /** @description Effective Windows sandbox policies. */
+            windows: components["schemas"]["EffectiveWindowsLifecyclePolicies"];
         };
         EffectiveLifecyclePolicy: {
             /**
@@ -5637,6 +5748,12 @@ export interface components {
             persistent: components["schemas"]["EffectiveLifecyclePolicy"];
         };
         EffectiveMacosLifecyclePolicies: {
+            /** @description The effective ephemeral policy. */
+            ephemeral: components["schemas"]["EffectiveLifecyclePolicy"];
+            /** @description The effective persistent policy. */
+            persistent: components["schemas"]["EffectiveLifecyclePolicy"];
+        };
+        EffectiveWindowsLifecyclePolicies: {
             /** @description The effective ephemeral policy. */
             ephemeral: components["schemas"]["EffectiveLifecyclePolicy"];
             /** @description The effective persistent policy. */
@@ -9103,7 +9220,7 @@ export interface components {
              */
             token_type: string;
         };
-        SandboxClass: ("linux" | "gpu" | "macos") | (string & {});
+        SandboxClass: ("linux" | "windows" | "gpu" | "macos") | (string & {});
         /** @description The result of an accepted sandbox create. */
         SandboxCreateOperation: {
             /**
@@ -9474,6 +9591,8 @@ export interface components {
              * @description The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.
              */
             total: components["schemas"]["UsageLimit"];
+            /** @description The concurrent Windows sandbox limit and current usage. */
+            windows_concurrent: components["schemas"]["UsageLimit"];
         };
         /** @description The requested sandboxes, after the optional wait. */
         SandboxList: {
@@ -22317,6 +22436,114 @@ export interface operations {
                 };
             };
             /** @description Sandbox search is temporarily unavailable (`SEARCH_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_windows_sandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWindowsSandboxRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted: the Windows sandbox create */
+            202: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxCreateOperation"];
+                };
+            };
+            /** @description The body, create timeout, or wait duration is invalid (`BAD_REQUEST` or `CREATE_TTL_OUT_OF_RANGE`). The network policy is invalid (`BAD_REQUEST`). The network policy sets an outbound proxy (`BAD_REQUEST`, "bad request: outbound_proxy is not supported on windows sandboxes") or lists TLS passthrough domains (`BAD_REQUEST`, "bad request: passthrough_domains is not supported on windows sandboxes"). While domain policies are not available on Windows sandboxes, the network policy has domain rules (`BAD_REQUEST`, "bad request: allow_domains is not supported on windows sandboxes") or the sandbox has secrets (`BAD_REQUEST`, "bad request: network_policy is not supported on windows sandboxes with secrets"). Domain rules explicitly disable default deny (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description The organization is suspended (`ORG_SUSPENDED`), or the project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`) */
+            402: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The organization does not have Windows sandboxes available (`FEATURE_NOT_ENABLED`) */
+            403: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Image not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The image or requested sandbox configuration conflicts with the request (`CONFLICT`) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request body is too large (`CREATE_BODY_TOO_LARGE`). The request metadata is too large (`PAYLOAD_TOO_LARGE`) */
+            413: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Windows capacity could not be verified (`BAD_GATEWAY`) */
+            502: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Sandbox creation is temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];

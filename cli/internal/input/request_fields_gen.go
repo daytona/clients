@@ -372,6 +372,73 @@ var requestFields = map[string]*Fields{
 		"size_gib": nil,
 		"type":     nil,
 	}},
+	"api.CreateWindowsSandboxRequest": &Fields{Object: map[string]*Fields{
+		"cores_max":              nil,
+		"cpu":                    nil,
+		"create_timeout_seconds": nil,
+		"disk_max_mib":           nil,
+		"disk_mib":               nil,
+		"env":                    &Fields{IsMap: true, Map: nil},
+		"idempotency_key":        nil,
+		"identity": &Fields{Object: map[string]*Fields{
+			"aws_role": &Fields{Object: map[string]*Fields{
+				"allowed_domains": &Fields{IsList: true, List: nil},
+				"role_arn":        nil,
+			}},
+			"fetch": &Fields{Object: map[string]*Fields{
+				"audiences": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
+					"alg":      nil,
+					"audience": nil,
+				}}},
+				"aws_session_tags": &Fields{Object: map[string]*Fields{
+					"transitive_tag_keys": &Fields{IsList: true, List: nil},
+				}},
+				"claim_labels":       &Fields{IsList: true, List: nil},
+				"expiration_seconds": nil,
+				"hop_limit":          nil,
+				"sub_template":       nil,
+			}},
+		}},
+		"image":  nil,
+		"labels": &Fields{IsMap: true, Map: nil},
+		"lifecycle_policy": &Fields{Object: map[string]*Fields{
+			"idle_expiry_seconds": nil,
+			"on_idle_timeout":     nil,
+			"on_timeout":          nil,
+			"timeout_seconds":     nil,
+			"wake_on_request":     nil,
+		}},
+		"memory_max_mib": nil,
+		"memory_mib":     nil,
+		"name":           nil,
+		"network_policy": &Fields{Object: map[string]*Fields{
+			"allow_cidrs":   &Fields{IsList: true, List: nil},
+			"allow_domains": &Fields{IsList: true, List: nil},
+			"block_all":     nil,
+			"outbound_proxy": &Fields{Object: map[string]*Fields{
+				"credentials_secret": nil,
+				"identity":           nil,
+				"transparent_tcp":    nil,
+				"url":                nil,
+			}},
+			"passthrough_domains": &Fields{IsList: true, List: nil},
+		}},
+		"persistent": nil,
+		"ports": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
+			"port":  nil,
+			"proto": nil,
+		}}},
+		"region_id": nil,
+		"secrets": &Fields{IsList: true, List: &Fields{Choice: &Choice{Scalars: []string{"string"}, Object: map[string]*Fields{
+			"env":  nil,
+			"name": nil,
+		}, Required: []string{"name"}, Kinds: map[string][]string{
+			"env":  []string{"null", "string"},
+			"name": []string{"string"},
+		}}}},
+		"spot":         nil,
+		"wait_seconds": nil,
+	}},
 	"api.SetSandboxLabelsRequest": &Fields{Object: map[string]*Fields{
 		"labels": &Fields{IsMap: true, Map: nil},
 	}},

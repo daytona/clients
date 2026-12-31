@@ -1020,14 +1020,15 @@ def assert_lifecycle_class_support(
 
 
 def _lifecycle_action_allowed(action: str, sandbox_class: str, persistent: Optional[bool]) -> bool:
-    """Available lifecycle actions for Linux and macOS sandboxes."""
+    """Whether a sandbox of this class and persistence can run the action."""
     match action:
         case "delete":
             return True
         case "stop":
             return persistent is not False and sandbox_class != "gpu"
         case "pause":
-            return persistent is not False and sandbox_class == "linux"
+            # On Windows the API also requires pause to be enabled for the organization.
+            return persistent is not False and sandbox_class in ("linux", "windows")
         case _:
             # Unknown values never reach here — lifecycle_body rejects them.
             return True
@@ -2796,10 +2797,13 @@ def search_params(query: SearchSandboxesOptions) -> Dict[str, JsonValue]:
             joined = _comma_list(f.name, value)
             # The contract's classes only: SDK inputs are closed.
             if f.name == "sandbox_class" and any(
-                item not in ("linux", "macos", "gpu") for item in joined.split(",")
+                item not in ("linux", "macos", "windows", "gpu") for item in joined.split(",")
             ):
                 raise create_error(
-                    'sandbox_class entries must be "linux", "macos" or "gpu"', 400, "BAD_REQUEST", "SDK"
+                    'sandbox_class entries must be "linux", "macos", "windows" or "gpu"',
+                    400,
+                    "BAD_REQUEST",
+                    "SDK",
                 )
             params[wire] = query_text(joined, f.name)
         elif f.name == "labels":

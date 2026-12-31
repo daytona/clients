@@ -14,10 +14,11 @@ import (
 
 // lifecycleActionsFor lists the lifecycle-policy actions a sandbox accepts:
 // delete everywhere, stop on persistent non-GPU sandboxes, and pause on
-// persistent Linux sandboxes. Unknown classes leave support to the server.
+// persistent Linux and Windows sandboxes (on Windows the API also requires
+// pause to be enabled for the organization). Unknown classes leave support to the server.
 func lifecycleActionsFor(class string, persistent bool) []string {
 	switch class {
-	case workload.ClassLinux:
+	case workload.ClassLinux, workload.ClassWindows:
 		if persistent {
 			return []string{"stop", "pause", "delete"}
 		}
@@ -53,15 +54,15 @@ func validateLifecycleActions(class string, persistent bool, policy gen.UpdateSa
 			}
 		}
 		label := "a " + class
-		if class == workload.ClassMacOS || class == workload.ClassLinux {
+		if class != workload.ClassGPU {
 			label = map[bool]string{true: "a persistent ", false: "an ephemeral "}[persistent] + class
 		}
 		e := cerr.Usage("%s %q is not available for %s sandbox (allowed: %s)", flag, string(*action), label, strings.Join(allowed, ", "))
 		switch string(*action) {
 		case "pause":
-			return e.WithHint("the pause lifecycle action requires a persistent Linux sandbox (`sandbox create --persistent`)")
+			return e.WithHint("the pause lifecycle action requires a persistent Linux or Windows sandbox (`sandbox create --persistent` or `sandbox create-windows --persistent`)")
 		case "stop":
-			return e.WithHint("the stop lifecycle action requires a persistent non-GPU sandbox (`sandbox create --persistent` or `sandbox create-macos --persistent`)")
+			return e.WithHint("the stop lifecycle action requires a persistent non-GPU sandbox (`sandbox create --persistent`, `sandbox create-macos --persistent` or `sandbox create-windows --persistent`)")
 		}
 		return e
 	}
@@ -103,6 +104,8 @@ func validateLifecycleBody(sf createSurface, body input.Body) error {
 	switch {
 	case sf.macos:
 		class = workload.ClassMacOS
+	case sf.windows:
+		class = workload.ClassWindows
 	case sf.gpu:
 		class = workload.ClassGPU
 	}

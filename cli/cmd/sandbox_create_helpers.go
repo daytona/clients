@@ -236,7 +236,7 @@ func passthroughDomainUsage(prefix string) string {
 }
 
 // setNetworkPolicy maps the network-policy flags onto `network_policy`
-// on Linux and macOS creates. A domain list implies default-deny: an
+// on Linux, macOS and Windows creates. A domain list implies default-deny: an
 // omitted --block-all is left for the API to normalize to true, and an
 // explicit --block-all=false beside --allow-domain is the same usage error the
 // API answers with NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL.

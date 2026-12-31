@@ -355,7 +355,7 @@ func TestCreateGPU_refusesInvalidInputBeforeAnyRequest(t *testing.T) {
 		"blank image":      {" ", CreateGPUOptions{}, "image must be a non-empty string"},
 		"invalid type":     {"img_abc", CreateGPUOptions{GPUType: []GPUType{"\xff"}}, "GPUType entries must be valid UTF-8"},
 		"stop on timeout":  {"img_abc", CreateGPUOptions{LifecyclePolicy: &LifecyclePolicyOptions{OnTimeout: LifecycleActionStop}}, "stop requires a persistent, non-GPU sandbox"},
-		"pause on timeout": {"img_abc", CreateGPUOptions{LifecyclePolicy: &LifecyclePolicyOptions{OnTimeout: LifecycleActionPause}}, "pause requires a persistent Linux sandbox"},
+		"pause on timeout": {"img_abc", CreateGPUOptions{LifecyclePolicy: &LifecyclePolicyOptions{OnTimeout: LifecycleActionPause}}, "pause requires a persistent Linux or Windows sandbox"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given

@@ -62,6 +62,8 @@ func TestForkWaitUsesFreshSourceStateAndClass(t *testing.T) {
 		{"linux", "paused", nil, "stopped", "paused"},
 		{"linux", "paused", &diskOnly, "paused", "stopped"},
 		{"linux", "stopped", nil, "paused", "stopped"},
+		{"windows", "running", nil, "paused", "running"},
+		{"windows", "paused", nil, "pending", "paused"},
 		{"macos", "running", nil, "stopped", "running"},
 		{"macos", "paused", nil, "pending", "stopped"},
 		{"macos", "stopped", nil, "pending", "stopped"},

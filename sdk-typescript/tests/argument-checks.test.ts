@@ -151,8 +151,6 @@ const REFUSED: readonly (readonly [string, Call])[] = [
   ['search sandboxClass an object', (client) => client.v2.search({ sandboxClass: { linux: 'x' } as never })],
   ['search sandboxClass [1]', (client) => client.v2.search({ sandboxClass: [1] as never })],
   ['search sandboxClass bogus', (client) => client.v2.search({ sandboxClass: 'bogus' as never })],
-  // Refused as in Python and Go, whether or not the contract names the class.
-  ['search sandboxClass windows', (client) => client.v2.search({ sandboxClass: 'windows' as never })],
   ['search createdStartAt not RFC 3339', (client) => client.v2.search({ createdStartAt: 'yesterday' })],
   ['volumes.create name U+001C', (client) => client.v2.volumes.create({ name: '\u001c' })],
   ['create volumes[].volumeId U+001C', (client) => client.v2.create({ volumes: [{ volumeId: '\u001c', mountPath: '/m' }] })],
