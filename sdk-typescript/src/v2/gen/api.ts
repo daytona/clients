@@ -2519,6 +2519,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sandboxes/windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a Windows sandbox
+         * @description Creates a Windows sandbox when Windows sandboxes are available to the organization.
+         */
+        post: operations["create_windows_sandbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sandboxes/{sandbox_id}": {
         parameters: {
             query?: never;
@@ -2776,7 +2796,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pause a sandbox */
+        /**
+         * Pause a sandbox
+         * @description Saves the memory and processes of a running persistent sandbox, so a resume
+         *     continues where it stopped. A paused macOS sandbox keeps its disk, saved
+         *     memory and network address. Where the organization frees paused compute,
+         *     another sandbox may use its slot, CPU cores and memory once the Mac confirms
+         *     the pause, and its resume returns `409 NO_FREE_SLOT` until there is room
+         *     again.
+         */
         post: operations["pause_sandbox"];
         delete?: never;
         options?: never;
@@ -3037,7 +3065,7 @@ export interface paths {
         put?: never;
         /**
          * Create a snapshot from a sandbox
-         * @description Creates a Linux memory snapshot containing memory and disk (`full`). macOS returns `NOT_SUPPORTED_FOR_CLASS`; create an image to capture its disk instead.
+         * @description Creates a memory snapshot containing memory and disk (`full`) of a Linux sandbox, or of a persistent Windows sandbox when Windows machine state is enabled for the organization. macOS returns `NOT_SUPPORTED_FOR_CLASS`; create an image to capture its disk instead.
          */
         post: operations["create_sandbox_snapshot"];
         delete?: never;
@@ -3086,7 +3114,8 @@ export interface paths {
         /**
          * Stop a sandbox
          * @description Stops a persistent sandbox and keeps its disk. A sandbox that is not
-         *     persistent cannot be stopped.
+         *     persistent cannot be stopped. Stopping a paused macOS sandbox discards
+         *     its saved memory, so resume it first to save your work.
          */
         post: operations["stop_sandbox"];
         delete?: never;
@@ -4679,8 +4708,9 @@ export interface components {
             cores_max?: number | null;
             /**
              * Format: double
-             * @description Reserved CPU, in cores (1 core = 2 vCPUs). Absent => 8 (16 vCPUs);
-             *     with `gpu_type` `gb10`, the CPU sandbox default.
+             * @description Reserved CPU, in cores (1 core = 2 vCPUs). Absent => 8 (16 vCPUs), or
+             *     4 (8 vCPUs) for one `t4`; with `gpu_type` `gb10`, the CPU sandbox
+             *     default.
              */
             cpu?: number | null;
             /**
@@ -4698,8 +4728,10 @@ export interface components {
             disk_max_mib?: number | null;
             /**
              * Format: int32
-             * @description Reserved disk in MiB. Absent => 524288 (512 GiB); with `gpu_type`
-             *     `gb10`, the CPU sandbox default.
+             * @description Reserved disk in MiB. Absent => 262144 (256 GiB) per GPU card, 131072
+             *     (128 GiB) for `t4`, at most 524288 (512 GiB) in total. With several
+             *     types in `gpu_type`, the smallest of their values; with `gb10`, the CPU
+             *     sandbox default.
              */
             disk_mib?: number | null;
             /** @description Environment variables defined when the sandbox is created. */
@@ -4755,8 +4787,10 @@ export interface components {
             /**
              * Format: int32
              * @description Reserved memory in MiB: the guest's size, at least 2048 per GPU card by
-             *     default. Absent => 196608 (192 GiB); with `gpu_type` `gb10`, the CPU
-             *     sandbox default and no per-card minimum.
+             *     default. Absent => 131072 (128 GiB) per GPU card, 98304 (96 GiB) for
+             *     `rtx-5090` and 32768 (32 GiB) for `t4`, at most 196608 (192 GiB) in
+             *     total. With several types in `gpu_type`, the smallest of their values;
+             *     with `gb10`, the CPU sandbox default and no per-card minimum.
              */
             memory_mib?: number | null;
             /** @description Sandbox name. A name is generated when omitted. */
@@ -4830,8 +4864,9 @@ export interface components {
             builder_sandbox?: components["schemas"]["BuilderSandbox"];
             /**
              * Format: binary
-             * @description The build-context tar, at most 64 MiB. Upload a larger context, up to
-             *     1 GiB, with `POST /build-contexts` and build it with `context_upload_id`.
+             * @description The build-context tar, at most 64 MiB, sent as the last part. Upload a
+             *     larger context, up to 1 GiB, with `POST /build-contexts` and build it
+             *     with `context_upload_id`.
              */
             context: string;
             /** @description The CPU architecture: `amd64` or `arm64`. Omit it to use the region default. */
@@ -4847,6 +4882,7 @@ export interface components {
              * Format: int64
              * @description The idle retention window in seconds for an anonymous image. Omitted
              *     or -1 uses the server maximum. Reuse only extends retention; promote to keep it.
+             *     The older part name `idle` is also accepted; send the window once.
              */
             idle_expiry_seconds?: number | null;
             /**
@@ -5013,7 +5049,7 @@ export interface components {
              *     first boot. Change it later with `PUT /sandboxes/{id}/network-policy`.
              */
             network_policy?: null | components["schemas"]["SetSandboxNetworkPolicyRequest"];
-            /** @description Keep the sandbox's disk and machine across stop and start, and its memory across pause and resume. A start can run on any Mac of the organization. After a start on a different Mac, iCloud asks the user to sign in again. A reservation end or a Mac failure stops a sandbox that has started and never deletes it. */
+            /** @description Keep the sandbox's disk and machine across stop and start, and its memory across pause and resume. A start can run on any Mac of the organization, except a start of a paused sandbox whose Mac released its compute: that start stays on its Mac and is refused with `409 NO_FREE_SLOT` while the Mac is full. After a start on a different Mac, iCloud asks the user to sign in again. A reservation end or a Mac failure stops a sandbox that has started and never deletes it. */
             persistent?: boolean;
             /** @description Ports exposed when the sandbox starts. */
             ports?: components["schemas"]["PortMapping"][];
@@ -5544,6 +5580,95 @@ export interface components {
             /** @description The volume type. Defaults to `disk`. */
             type?: null | components["schemas"]["VolumeType"];
         };
+        /** @description Settings for creating a Windows sandbox from an image. */
+        CreateWindowsSandboxRequest: {
+            /**
+             * Format: double
+             * @description Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots
+             *     at. A positive multiple of 0.5, up to 16 cores. Defaults to 16 cores.
+             */
+            cores_max?: number | null;
+            /**
+             * Format: double
+             * @description Reserved CPU, in cores (1 core = 2 vCPUs).
+             */
+            cpu?: number | null;
+            /**
+             * Format: int64
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.
+             */
+            create_timeout_seconds?: number | null;
+            /**
+             * Format: int32
+             * @description Per-sandbox disk limit in MiB, up to the most disk a sandbox can have.
+             *     Defaults to 256 GiB (262144 MiB), or to `disk_mib` when that is larger,
+             *     within the same limits. It does not change the size of the disk Windows
+             *     sees, which is the image's.
+             */
+            disk_max_mib?: number | null;
+            /**
+             * Format: int32
+             * @description Writable disk size in MiB.
+             */
+            disk_mib?: number | null;
+            /** @description Environment variables defined when the sandbox is created. */
+            env?: {
+                [key: string]: string;
+            };
+            /** @description Key used to replay the same create operation safely. */
+            idempotency_key?: string | null;
+            /**
+             * @description The sandbox's identity token fetch endpoint (`fetch`). Requires
+             *     permission to read the project's secrets when set.
+             */
+            identity?: null | components["schemas"]["SandboxIdentitySettings"];
+            /** @description Image ID or name. */
+            image: string;
+            /** @description User-defined labels. */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Automatic timeout and idle-expiry behavior. */
+            lifecycle_policy?: null | components["schemas"]["UpdateSandboxLifecyclePolicyRequest"];
+            /**
+             * Format: int32
+             * @description Per-sandbox memory limit in MiB. Defaults to the most memory a sandbox
+             *     can have.
+             */
+            memory_max_mib?: number | null;
+            /**
+             * Format: int32
+             * @description Reserved memory in MiB.
+             */
+            memory_mib?: number | null;
+            /** @description Sandbox name. A name is generated when omitted. */
+            name?: string | null;
+            /** @description Outbound network rules applied to the sandbox. */
+            network_policy?: null | components["schemas"]["SetSandboxNetworkPolicyRequest"];
+            /** @description Whether writable state persists across stops. Defaults to `false`. */
+            persistent?: boolean;
+            /** @description Ports exposed when the sandbox starts. */
+            ports?: components["schemas"]["PortMapping"][];
+            /**
+             * @description The region to create the sandbox in. Any listed region, including
+             *     `earth` (anywhere). When omitted: the project's default region, then
+             *     the organization's, then `earth`.
+             */
+            region_id?: string | null;
+            /**
+             * @description Project secrets to attach. Each is a secret name, injected under an
+             *     environment variable of the same name, or an object that names the
+             *     variable: `{"name": "tenant-a-openai", "env": "OPENAI_API_KEY"}`.
+             */
+            secrets?: components["schemas"]["SandboxSecretAttachment"][];
+            /** @description Whether to use discounted interruptible capacity. Defaults to `false`. */
+            spot?: boolean;
+            /**
+             * Format: int64
+             * @description Seconds to wait before returning. Defaults to 3; `0` returns immediately.
+             */
+            wait_seconds?: number | null;
+        };
         /** @description The data policy of an organization, project or sandbox. `standard`: the default. `zdr`: zero data retention, which is not available yet: no sandbox can be created under it. */
         DataPolicy: ("standard" | "zdr") | (string & {});
         /** @description Whether the current data policy applies in every region. `pending`: at least one region has not applied it yet; read it again to check. `effective`: every region applies it. */
@@ -5607,6 +5732,8 @@ export interface components {
              *     block always shows the platform defaults.
              */
             macos: components["schemas"]["EffectiveMacosLifecyclePolicies"];
+            /** @description Effective Windows sandbox policies. */
+            windows: components["schemas"]["EffectiveWindowsLifecyclePolicies"];
         };
         EffectiveLifecyclePolicy: {
             /**
@@ -5637,6 +5764,12 @@ export interface components {
             persistent: components["schemas"]["EffectiveLifecyclePolicy"];
         };
         EffectiveMacosLifecyclePolicies: {
+            /** @description The effective ephemeral policy. */
+            ephemeral: components["schemas"]["EffectiveLifecyclePolicy"];
+            /** @description The effective persistent policy. */
+            persistent: components["schemas"]["EffectiveLifecyclePolicy"];
+        };
+        EffectiveWindowsLifecyclePolicies: {
             /** @description The effective ephemeral policy. */
             ephemeral: components["schemas"]["EffectiveLifecyclePolicy"];
             /** @description The effective persistent policy. */
@@ -5874,8 +6007,8 @@ export interface components {
             /** @description The concurrent GPU limit and current usage, counted in GPU cards: every running GPU sandbox counts its GPU count. */
             concurrent: components["schemas"]["UsageLimit"];
         };
-        /** @description A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here. */
-        GpuType: ("gb10" | "h100" | "rtx-pro-6000" | "t4") | (string & {});
+        /** @description A GPU type the platform offers: `gb10` (NVIDIA DGX Spark GB10, the whole host), `h100` (NVIDIA H100), `rtx-5090` (NVIDIA RTX 5090), `rtx-pro-6000` (NVIDIA RTX Pro 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here. */
+        GpuType: ("gb10" | "h100" | "rtx-5090" | "rtx-pro-6000" | "t4") | (string & {});
         /** @description A GPU type slug, or several slugs in order of preference. */
         GpuTypeSelector: (components["schemas"]["GpuType"] | string) | (components["schemas"]["GpuType"][] | string[]);
         /** @description API health and build identity. */
@@ -6024,7 +6157,7 @@ export interface components {
             platform: boolean;
             /**
              * Format: int64
-             * @description Seconds the current build attempt waited for a builder; null when `build_started_at` is.
+             * @description Seconds the current build attempt waited for a builder; null when `build_started_at` is null.
              */
             queue_wait_seconds?: number | null;
             /** @description The home region. */
@@ -6337,7 +6470,7 @@ export interface components {
             platform: boolean;
             /**
              * Format: int64
-             * @description Seconds the current build attempt waited for a builder; null when `build_started_at` is.
+             * @description Seconds the current build attempt waited for a builder; null when `build_started_at` is null.
              */
             queue_wait_seconds?: number | null;
             /** @description The home region. */
@@ -6904,12 +7037,14 @@ export interface components {
             renewal_pending: boolean;
             /**
              * @description The cores, memory and disk space in use on this reservation's Mac.
-             *     Paused sandboxes and sandboxes with status `deleting` count.
+             *     A paused sandbox keeps its disk. Its cores and memory count, unless the organization frees paused compute: then they count until the Mac confirms it released them.
+             *     Saved memory counts toward disk usage only above the Mac's shared reserve.
+             *     A sandbox with status `deleting` can still count until the Mac confirms removal.
              */
             resources_used: components["schemas"]["MacResources"];
             /**
              * Format: int64
-             * @description macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).
+             * @description Sandbox slots in use on this Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`). A paused sandbox counts, unless the organization frees paused compute: then it counts until the Mac confirms it released the slot.
              */
             slots_used: number;
             /** @description The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report. */
@@ -9052,6 +9187,8 @@ export interface components {
             started_at?: string | null;
             /** @description Current lifecycle status. */
             status: string;
+            /** @description Why the sandbox is taking long to stop; absent when no reason is known. Not included in search results. `WINDOWS_UPDATE`: Windows is installing updates and turns off when it is done, which can take up to an hour. Deleting the sandbox ends it at once and removes its files. */
+            stop_delay_reason?: components["schemas"]["SandboxStopDelayReason"];
             /**
              * Format: date-time
              * @description When the sandbox most recently stopped.
@@ -9103,7 +9240,7 @@ export interface components {
              */
             token_type: string;
         };
-        SandboxClass: ("linux" | "gpu" | "macos") | (string & {});
+        SandboxClass: ("linux" | "windows" | "gpu" | "macos") | (string & {});
         /** @description The result of an accepted sandbox create. */
         SandboxCreateOperation: {
             /**
@@ -9474,6 +9611,8 @@ export interface components {
              * @description The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.
              */
             total: components["schemas"]["UsageLimit"];
+            /** @description The concurrent Windows sandbox limit and current usage. */
+            windows_concurrent: components["schemas"]["UsageLimit"];
         };
         /** @description The requested sandboxes, after the optional wait. */
         SandboxList: {
@@ -9653,6 +9792,8 @@ export interface components {
             status?: string | null;
         };
         SandboxStatus: ("queued" | "pending" | "assigned" | "booting" | "running" | "pausing" | "paused" | "stopping" | "stopped" | "deleting" | "deleted" | "failed" | "lost") | (string & {});
+        /** @description Why a sandbox is taking long to stop. */
+        SandboxStopDelayReason: "WINDOWS_UPDATE" | (string & {});
         /** @description The longest sandbox timeout the organization allows now, and how high its own cap may go. */
         SandboxTimeoutLimits: {
             /**
@@ -12073,7 +12214,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `builder_sandbox` (a JSON object; set `builder_sandbox.region_id` to choose a region) before `context`, `cpu_arch`, `create_timeout_seconds`, and the file field `context` (a build-context tar). */
+        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`, in at most 2 MiB; `multipart/form-data` carries a build context of up to 64 MiB. Send any of the optional fields `name`, `idle_expiry_seconds`, `dockerfile` (a path within the context), `builder_sandbox` (a JSON object; set `builder_sandbox.region_id` to choose a region), `cpu_arch` and `create_timeout_seconds` that you use first, within the first 64 KiB of the body, and the file field `context` (a build-context tar) last. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateImageRequest"];
@@ -12091,7 +12232,7 @@ export interface operations {
                     "application/json": components["schemas"]["AsyncOperation"];
                 };
             };
-            /** @description The request body or target region is invalid (`BAD_REQUEST`), the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`), or the create timeout is out of range (`CREATE_TTL_OUT_OF_RANGE`) */
+            /** @description The request body or target region is invalid (`BAD_REQUEST`): among others, a Content-Type header with a byte other than tab or visible ASCII, a JSON body that is not an object or is above 2 MiB, a multipart field after the context part, a field before the context part ending past the first 64 KiB of the body, a field before the context part that is not UTF-8 or names another charset, a second idle window, or multipart framing the router cannot read (a preamble not ended by CRLF, a malformed part header). The image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`), or the create timeout is out of range (`CREATE_TTL_OUT_OF_RANGE`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21770,7 +21911,7 @@ export interface operations {
                     "application/json": components["schemas"]["SandboxCreateOperation"];
                 };
             };
-            /** @description The body, create timeout, or wait duration is invalid (`BAD_REQUEST`, `CREATE_TTL_OUT_OF_RANGE`, or `DEFAULT_IMAGE_NOT_CONFIGURED` when no image is given and no default image is set) */
+            /** @description The body, create timeout, or wait duration is invalid (`BAD_REQUEST`, `CREATE_TTL_OUT_OF_RANGE`, or `DEFAULT_IMAGE_NOT_CONFIGURED` when no image is given and no default image is set). The image can start only in the region the message names, because that region belongs to an organization or because of zero data retention (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21811,7 +21952,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The image or requested sandbox configuration conflicts with the request (`CONFLICT`) */
+            /** @description The image or requested sandbox configuration conflicts with the request (`CONFLICT`). The image is still being built or uploaded, is only available in another region, which the message names, or must be imported or built again (`IMAGE_NOT_READY`). No region in the requested broad region can start the image; the message says where it can start or what to do, when known (`REGION_UNAVAILABLE`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -22009,7 +22150,7 @@ export interface operations {
                     "application/json": components["schemas"]["SandboxCreateOperation"];
                 };
             };
-            /** @description The body, create timeout, or wait duration is invalid, the GPU type is unknown, the GPU count is above what the type allows, the memory request is below the per-GPU minimum, or no GPU machine in the region could ever hold the request (`BAD_REQUEST` or `CREATE_TTL_OUT_OF_RANGE`), or the network policy's domain rules explicitly disable default deny (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`) */
+            /** @description The body, create timeout, or wait duration is invalid, the GPU type is unknown, the GPU count is above what the type allows, the memory request is below the per-GPU minimum, or no GPU machine in the region could ever hold the request (`BAD_REQUEST` or `CREATE_TTL_OUT_OF_RANGE`), or the network policy's domain rules explicitly disable default deny (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). The image can start only in the region the message names, because that region belongs to an organization or because of zero data retention (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -22050,7 +22191,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The image or requested sandbox configuration conflicts with the request (`CONFLICT`) */
+            /** @description The image or requested sandbox configuration conflicts with the request (`CONFLICT`). The image is still being built or uploaded, is only available in another region, which the message names, or must be imported or built again (`IMAGE_NOT_READY`). No region in the requested broad region can start the image; the message says where it can start or what to do, when known (`REGION_UNAVAILABLE`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -22317,6 +22458,114 @@ export interface operations {
                 };
             };
             /** @description Sandbox search is temporarily unavailable (`SEARCH_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_windows_sandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWindowsSandboxRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted: the Windows sandbox create */
+            202: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxCreateOperation"];
+                };
+            };
+            /** @description The body, create timeout, or wait duration is invalid (`BAD_REQUEST` or `CREATE_TTL_OUT_OF_RANGE`). The network policy is invalid (`BAD_REQUEST`). The network policy sets an outbound proxy (`BAD_REQUEST`, "bad request: outbound_proxy is not supported on windows sandboxes") or lists TLS passthrough domains (`BAD_REQUEST`, "bad request: passthrough_domains is not supported on windows sandboxes"). While domain policies are not available on Windows sandboxes, the network policy has domain rules (`BAD_REQUEST`, "bad request: allow_domains is not supported on windows sandboxes") or the sandbox has secrets (`BAD_REQUEST`, "bad request: network_policy is not supported on windows sandboxes with secrets"). Domain rules explicitly disable default deny (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description The organization is suspended (`ORG_SUSPENDED`), or the project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`) */
+            402: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The required permission is missing (`FORBIDDEN`). The organization does not have Windows sandboxes available (`FEATURE_NOT_ENABLED`) */
+            403: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Image not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The image or requested sandbox configuration conflicts with the request (`CONFLICT`) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request body is too large (`CREATE_BODY_TOO_LARGE`). The request metadata is too large (`PAYLOAD_TOO_LARGE`) */
+            413: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Windows capacity could not be verified (`BAD_GATEWAY`) */
+            502: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Sandbox creation is temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -23018,7 +23267,7 @@ export interface operations {
                     "application/json": components["schemas"]["AsyncOperation"];
                 };
             };
-            /** @description The image name or retention settings are invalid, or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`), the idle window is out of range (`IDLE_OUT_OF_RANGE`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`) */
+            /** @description The image name or retention settings are invalid, or the Linux capture region is invisible or outside project policy (`BAD_REQUEST`), or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`), the idle window is out of range (`IDLE_OUT_OF_RANGE`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -23040,7 +23289,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support image capture (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running (`CONFLICT`), the sandbox was booted from an image this project does not own (`CONFLICT`), or the image name already exists (`IMAGE_NAME_TAKEN`). A macOS sandbox is not persistent or not stopped (`CONFLICT`). The sandbox is still starting (Linux, Windows) or stopping (macOS); retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the capture later (`DISK_NOT_READY`). The macOS image is larger than the organization's image size limit (`IMAGE_TOO_LARGE`). */
+            /** @description The sandbox class does not support image capture (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not placed (`CONFLICT`), the sandbox is not running (`CONFLICT`), the sandbox was booted from an image this project does not own (`CONFLICT`), or the image name already exists (`IMAGE_NAME_TAKEN`). A macOS sandbox is not persistent or not stopped (`CONFLICT`). The sandbox is still starting (Linux, Windows) or stopping (macOS); retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the capture later (`DISK_NOT_READY`). The macOS image is larger than the organization's image size limit (`IMAGE_TOO_LARGE`). */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -23434,7 +23683,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support pausing (`NOT_SUPPORTED_FOR_CLASS`); a Windows sandbox can be paused only when the organization has Windows pause enabled. The sandbox has attached volumes, is not running, its configuration does not allow pausing, or its host cannot pause it right now (`CONFLICT`) */
+            /** @description The sandbox class does not support pausing (`NOT_SUPPORTED_FOR_CLASS`); a Windows sandbox can be paused only when the organization has Windows pause enabled. The sandbox has attached volumes, is not running, its configuration does not allow pausing, its host cannot pause it right now, or its Mac lacks disk space for the saved memory (`CONFLICT`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -24326,7 +24575,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support resuming (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not paused, its saved state is unavailable, or its Mac reservation is ending (`CONFLICT`) */
+            /** @description The sandbox class does not support resuming (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not paused, its saved state is unavailable, or its Mac reservation is ending (`CONFLICT`). If the Mac lacks a free sandbox slot, CPU cores or memory (`NO_FREE_SLOT`), the sandbox remains paused */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -24603,7 +24852,7 @@ export interface operations {
                     "application/json": components["schemas"]["AsyncOperation"];
                 };
             };
-            /** @description The snapshot name is invalid, or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`) */
+            /** @description The snapshot name is invalid, the sandbox is a Windows sandbox with a network policy, or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -24625,7 +24874,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support snapshots (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, its saved state is unavailable, it has an attached volume, it is a GPU sandbox whose resources a checkpoint restore could not keep, or the snapshot name already exists (`CONFLICT`). Sandbox secrets changed during the operation; retry (`SECRETS_TRANSITION_IN_PROGRESS`). The sandbox is still starting; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
+            /** @description The sandbox class does not support snapshots (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, its saved state is unavailable, it has an attached volume, it is a GPU sandbox whose resources a checkpoint restore could not keep, it is a Windows sandbox that is not persistent or whose host cannot take a snapshot right now, or the snapshot name already exists (`CONFLICT`). Sandbox secrets changed during the operation; retry (`SECRETS_TRANSITION_IN_PROGRESS`). The sandbox is still starting; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -24707,7 +24956,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox cannot be started in its current configuration (`CONFLICT`). The sandbox's disk is not ready yet; retry the start later (`DISK_NOT_READY`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`), or found no Mac to reserve (`NO_MAC_AVAILABLE`). */
+            /** @description The sandbox cannot be started in its current configuration (`CONFLICT`). The sandbox's disk is not ready yet; retry the start later (`DISK_NOT_READY`). The Macs of the organization have no space for this size, or its reservation still waits for a replacement Mac (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). A paused macOS sandbox whose Mac lacks a free sandbox slot, CPU cores or memory stays paused with its saved memory (`NO_FREE_SLOT`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`), or found no Mac to reserve (`NO_MAC_AVAILABLE`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];

@@ -1044,6 +1044,7 @@ func (e GpuCatalogStatus) Valid() bool {
 const (
 	Gb10       GpuType = "gb10"
 	H100       GpuType = "h100"
+	Rtx5090    GpuType = "rtx-5090"
 	RtxPro6000 GpuType = "rtx-pro-6000"
 	T4         GpuType = "t4"
 )
@@ -1054,6 +1055,8 @@ func (e GpuType) Valid() bool {
 	case Gb10:
 		return true
 	case H100:
+		return true
+	case Rtx5090:
 		return true
 	case RtxPro6000:
 		return true
@@ -2047,9 +2050,10 @@ func (e SandboxAccessOperation) Valid() bool {
 
 // Defines values for SandboxClass.
 const (
-	SandboxClassGpu   SandboxClass = "gpu"
-	SandboxClassLinux SandboxClass = "linux"
-	SandboxClassMacos SandboxClass = "macos"
+	SandboxClassGpu     SandboxClass = "gpu"
+	SandboxClassLinux   SandboxClass = "linux"
+	SandboxClassMacos   SandboxClass = "macos"
+	SandboxClassWindows SandboxClass = "windows"
 )
 
 // Valid indicates whether the value is a known member of the SandboxClass enum.
@@ -2060,6 +2064,8 @@ func (e SandboxClass) Valid() bool {
 	case SandboxClassLinux:
 		return true
 	case SandboxClassMacos:
+		return true
+	case SandboxClassWindows:
 		return true
 	default:
 		return false
@@ -2159,6 +2165,21 @@ func (e SandboxStatus) Valid() bool {
 	case SandboxStatusStopped:
 		return true
 	case SandboxStatusStopping:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SandboxStopDelayReason.
+const (
+	WINDOWSUPDATE SandboxStopDelayReason = "WINDOWS_UPDATE"
+)
+
+// Valid indicates whether the value is a known member of the SandboxStopDelayReason enum.
+func (e SandboxStopDelayReason) Valid() bool {
+	switch e {
+	case WINDOWSUPDATE:
 		return true
 	default:
 		return false
@@ -3424,8 +3445,9 @@ type CreateGpuSandboxRequest struct {
 	// the CPU sandbox cap instead. Set equal to `cpu` for a fixed shape.
 	CoresMax *float64 `json:"cores_max,omitempty"`
 
-	// Cpu Reserved CPU, in cores (1 core = 2 vCPUs). Absent => 8 (16 vCPUs);
-	// with `gpu_type` `gb10`, the CPU sandbox default.
+	// Cpu Reserved CPU, in cores (1 core = 2 vCPUs). Absent => 8 (16 vCPUs), or
+	// 4 (8 vCPUs) for one `t4`; with `gpu_type` `gb10`, the CPU sandbox
+	// default.
 	Cpu *float64 `json:"cpu,omitempty"`
 
 	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.
@@ -3437,8 +3459,10 @@ type CreateGpuSandboxRequest struct {
 	// disk capture, it must equal the captured disk size or be absent.
 	DiskMaxMib *int32 `json:"disk_max_mib,omitempty"`
 
-	// DiskMib Reserved disk in MiB. Absent => 524288 (512 GiB); with `gpu_type`
-	// `gb10`, the CPU sandbox default.
+	// DiskMib Reserved disk in MiB. Absent => 262144 (256 GiB) per GPU card, 131072
+	// (128 GiB) for `t4`, at most 524288 (512 GiB) in total. With several
+	// types in `gpu_type`, the smallest of their values; with `gb10`, the CPU
+	// sandbox default.
 	DiskMib *int32 `json:"disk_mib,omitempty"`
 
 	// Env Environment variables defined when the sandbox is created.
@@ -3486,8 +3510,10 @@ type CreateGpuSandboxRequest struct {
 	MemoryMaxMib *int32 `json:"memory_max_mib,omitempty"`
 
 	// MemoryMib Reserved memory in MiB: the guest's size, at least 2048 per GPU card by
-	// default. Absent => 196608 (192 GiB); with `gpu_type` `gb10`, the CPU
-	// sandbox default and no per-card minimum.
+	// default. Absent => 131072 (128 GiB) per GPU card, 98304 (96 GiB) for
+	// `rtx-5090` and 32768 (32 GiB) for `t4`, at most 196608 (192 GiB) in
+	// total. With several types in `gpu_type`, the smallest of their values;
+	// with `gb10`, the CPU sandbox default and no per-card minimum.
 	MemoryMib *int32 `json:"memory_mib,omitempty"`
 
 	// Name Sandbox name. A name is generated when omitted.
@@ -3554,8 +3580,9 @@ type CreateImageMultipartRequest struct {
 	// `context`. Only `region_id` is accepted.
 	BuilderSandbox *BuilderSandbox `json:"builder_sandbox,omitempty"`
 
-	// Context The build-context tar, at most 64 MiB. Upload a larger context, up to
-	// 1 GiB, with `POST /build-contexts` and build it with `context_upload_id`.
+	// Context The build-context tar, at most 64 MiB, sent as the last part. Upload a
+	// larger context, up to 1 GiB, with `POST /build-contexts` and build it
+	// with `context_upload_id`.
 	Context openapi_types.File `json:"context"`
 
 	// CpuArch The CPU architecture: `amd64` or `arm64`. Omit it to use the region default.
@@ -3569,6 +3596,7 @@ type CreateImageMultipartRequest struct {
 
 	// IdleExpirySeconds The idle retention window in seconds for an anonymous image. Omitted
 	// or -1 uses the server maximum. Reuse only extends retention; promote to keep it.
+	// The older part name `idle` is also accepted; send the window once.
 	IdleExpirySeconds *int64 `json:"idle_expiry_seconds,omitempty"`
 
 	// Name The project-unique image name. Omit it to create an anonymous image.
@@ -3705,7 +3733,7 @@ type CreateMacosSandboxRequest struct {
 	// first boot. Change it later with `PUT /sandboxes/{id}/network-policy`.
 	NetworkPolicy *SetSandboxNetworkPolicyRequest `json:"network_policy,omitempty"`
 
-	// Persistent Keep the sandbox's disk and machine across stop and start, and its memory across pause and resume. A start can run on any Mac of the organization. After a start on a different Mac, iCloud asks the user to sign in again. A reservation end or a Mac failure stops a sandbox that has started and never deletes it.
+	// Persistent Keep the sandbox's disk and machine across stop and start, and its memory across pause and resume. A start can run on any Mac of the organization, except a start of a paused sandbox whose Mac released its compute: that start stays on its Mac and is refused with `409 NO_FREE_SLOT` while the Mac is full. After a start on a different Mac, iCloud asks the user to sign in again. A reservation end or a Mac failure stops a sandbox that has started and never deletes it.
 	Persistent *bool `json:"persistent,omitempty"`
 
 	// Ports Ports exposed when the sandbox starts.
@@ -4182,6 +4210,82 @@ type CreateVolumeRequest struct {
 	Type *VolumeType `json:"type,omitempty"`
 }
 
+// CreateWindowsSandboxRequest Settings for creating a Windows sandbox from an image.
+type CreateWindowsSandboxRequest struct {
+	// CoresMax Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots
+	// at. A positive multiple of 0.5, up to 16 cores. Defaults to 16 cores.
+	CoresMax *float64 `json:"cores_max,omitempty"`
+
+	// Cpu Reserved CPU, in cores (1 core = 2 vCPUs).
+	Cpu *float64 `json:"cpu,omitempty"`
+
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 86400 (one day) where timed-out creates are kept, otherwise 3600 (one hour); `-1` uses the maximum.
+	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
+
+	// DiskMaxMib Per-sandbox disk limit in MiB, up to the most disk a sandbox can have.
+	// Defaults to 256 GiB (262144 MiB), or to `disk_mib` when that is larger,
+	// within the same limits. It does not change the size of the disk Windows
+	// sees, which is the image's.
+	DiskMaxMib *int32 `json:"disk_max_mib,omitempty"`
+
+	// DiskMib Writable disk size in MiB.
+	DiskMib *int32 `json:"disk_mib,omitempty"`
+
+	// Env Environment variables defined when the sandbox is created.
+	Env *map[string]string `json:"env,omitempty"`
+
+	// IdempotencyKey Key used to replay the same create operation safely.
+	IdempotencyKey *string `json:"idempotency_key,omitempty"`
+
+	// Identity The sandbox's identity token fetch endpoint (`fetch`). Requires
+	// permission to read the project's secrets when set.
+	Identity *SandboxIdentitySettings `json:"identity,omitempty"`
+
+	// Image Image ID or name.
+	Image string `json:"image"`
+
+	// Labels User-defined labels.
+	Labels *map[string]string `json:"labels,omitempty"`
+
+	// LifecyclePolicy Automatic timeout and idle-expiry behavior.
+	LifecyclePolicy *UpdateSandboxLifecyclePolicyRequest `json:"lifecycle_policy,omitempty"`
+
+	// MemoryMaxMib Per-sandbox memory limit in MiB. Defaults to the most memory a sandbox
+	// can have.
+	MemoryMaxMib *int32 `json:"memory_max_mib,omitempty"`
+
+	// MemoryMib Reserved memory in MiB.
+	MemoryMib *int32 `json:"memory_mib,omitempty"`
+
+	// Name Sandbox name. A name is generated when omitted.
+	Name *string `json:"name,omitempty"`
+
+	// NetworkPolicy Outbound network rules applied to the sandbox.
+	NetworkPolicy *SetSandboxNetworkPolicyRequest `json:"network_policy,omitempty"`
+
+	// Persistent Whether writable state persists across stops. Defaults to `false`.
+	Persistent *bool `json:"persistent,omitempty"`
+
+	// Ports Ports exposed when the sandbox starts.
+	Ports *[]PortMapping `json:"ports,omitempty"`
+
+	// RegionId The region to create the sandbox in. Any listed region, including
+	// `earth` (anywhere). When omitted: the project's default region, then
+	// the organization's, then `earth`.
+	RegionId *string `json:"region_id,omitempty"`
+
+	// Secrets Project secrets to attach. Each is a secret name, injected under an
+	// environment variable of the same name, or an object that names the
+	// variable: `{"name": "tenant-a-openai", "env": "OPENAI_API_KEY"}`.
+	Secrets *[]SandboxSecretAttachment `json:"secrets,omitempty"`
+
+	// Spot Whether to use discounted interruptible capacity. Defaults to `false`.
+	Spot *bool `json:"spot,omitempty"`
+
+	// WaitSeconds Seconds to wait before returning. Defaults to 3; `0` returns immediately.
+	WaitSeconds *int64 `json:"wait_seconds,omitempty"`
+}
+
 // DataPolicy The data policy of an organization, project or sandbox. `standard`: the default. `zdr`: zero data retention, which is not available yet: no sandbox can be created under it.
 type DataPolicy string
 
@@ -4252,6 +4356,9 @@ type EffectiveLifecyclePolicies struct {
 	// Macos A macOS create does not take the project's lifecycle defaults, so this
 	// block always shows the platform defaults.
 	Macos EffectiveMacosLifecyclePolicies `json:"macos"`
+
+	// Windows Effective Windows sandbox policies.
+	Windows EffectiveWindowsLifecyclePolicies `json:"windows"`
 }
 
 // EffectiveLifecyclePolicy defines model for EffectiveLifecyclePolicy.
@@ -4289,6 +4396,15 @@ type EffectiveLinuxLifecyclePolicies struct {
 
 // EffectiveMacosLifecyclePolicies defines model for EffectiveMacosLifecyclePolicies.
 type EffectiveMacosLifecyclePolicies struct {
+	// Ephemeral The effective ephemeral policy.
+	Ephemeral EffectiveLifecyclePolicy `json:"ephemeral"`
+
+	// Persistent The effective persistent policy.
+	Persistent EffectiveLifecyclePolicy `json:"persistent"`
+}
+
+// EffectiveWindowsLifecyclePolicies defines model for EffectiveWindowsLifecyclePolicies.
+type EffectiveWindowsLifecyclePolicies struct {
 	// Ephemeral The effective ephemeral policy.
 	Ephemeral EffectiveLifecyclePolicy `json:"ephemeral"`
 
@@ -4498,7 +4614,7 @@ type GpuLimits struct {
 	Concurrent UsageLimit `json:"concurrent"`
 }
 
-// GpuType A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100), `rtx-pro-6000` (NVIDIA RTX PRO 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
+// GpuType A GPU type the platform offers: `gb10` (NVIDIA DGX Spark GB10, the whole host), `h100` (NVIDIA H100), `rtx-5090` (NVIDIA RTX 5090), `rtx-pro-6000` (NVIDIA RTX Pro 6000) or `t4` (NVIDIA T4). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
 type GpuType string
 
 // GpuTypeSelector A GPU type slug, or several slugs in order of preference.
@@ -4643,7 +4759,7 @@ type Image struct {
 	// project, and platform images cannot be renamed, converted, or deleted.
 	Platform bool `json:"platform"`
 
-	// QueueWaitSeconds Seconds the current build attempt waited for a builder; null when `build_started_at` is.
+	// QueueWaitSeconds Seconds the current build attempt waited for a builder; null when `build_started_at` is null.
 	QueueWaitSeconds *int64 `json:"queue_wait_seconds,omitempty"`
 
 	// RegionId The home region.
@@ -4909,7 +5025,7 @@ type ImageListItem struct {
 	// project, and platform images cannot be renamed, converted, or deleted.
 	Platform bool `json:"platform"`
 
-	// QueueWaitSeconds Seconds the current build attempt waited for a builder; null when `build_started_at` is.
+	// QueueWaitSeconds Seconds the current build attempt waited for a builder; null when `build_started_at` is null.
 	QueueWaitSeconds *int64 `json:"queue_wait_seconds,omitempty"`
 
 	// RegionId The home region.
@@ -5463,10 +5579,12 @@ type MacReservation struct {
 	RenewalPending bool `json:"renewal_pending"`
 
 	// ResourcesUsed The cores, memory and disk space in use on this reservation's Mac.
-	// Paused sandboxes and sandboxes with status `deleting` count.
+	// A paused sandbox keeps its disk. Its cores and memory count, unless the organization frees paused compute: then they count until the Mac confirms it released them.
+	// Saved memory counts toward disk usage only above the Mac's shared reserve.
+	// A sandbox with status `deleting` can still count until the Mac confirms removal.
 	ResourcesUsed MacResources `json:"resources_used"`
 
-	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).
+	// SlotsUsed Sandbox slots in use on this Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`). A paused sandbox counts, unless the organization frees paused compute: then it counts until the Mac confirms it released the slot.
 	SlotsUsed int64 `json:"slots_used"`
 
 	// Software The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.
@@ -5592,10 +5710,12 @@ type MacReservationListItem struct {
 	RenewalPending bool `json:"renewal_pending"`
 
 	// ResourcesUsed The cores, memory and disk space in use on this reservation's Mac.
-	// Paused sandboxes and sandboxes with status `deleting` count.
+	// A paused sandbox keeps its disk. Its cores and memory count, unless the organization frees paused compute: then they count until the Mac confirms it released them.
+	// Saved memory counts toward disk usage only above the Mac's shared reserve.
+	// A sandbox with status `deleting` can still count until the Mac confirms removal.
 	ResourcesUsed MacResources `json:"resources_used"`
 
-	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).
+	// SlotsUsed Sandbox slots in use on this Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`). A paused sandbox counts, unless the organization frees paused compute: then it counts until the Mac confirms it released the slot.
 	SlotsUsed int64 `json:"slots_used"`
 
 	// Software The software on this reservation's Mac and the create options it supports. Macs are updated separately, so the Macs of one organization can support different options. Null unless `status` is `active` and the Mac is online. A Mac that has just stopped reporting can still show its last report.
@@ -7835,6 +7955,9 @@ type Sandbox struct {
 	// Status Current lifecycle status.
 	Status string `json:"status"`
 
+	// StopDelayReason Why the sandbox is taking long to stop; absent when no reason is known. Not included in search results. `WINDOWS_UPDATE`: Windows is installing updates and turns off when it is done, which can take up to an hour. Deleting the sandbox ends it at once and removes its files.
+	StopDelayReason *SandboxStopDelayReason `json:"stop_delay_reason,omitempty"`
+
 	// StoppedAt When the sandbox most recently stopped.
 	StoppedAt *time.Time `json:"stopped_at,omitempty"`
 
@@ -8214,6 +8337,9 @@ type SandboxLimits struct {
 	// Total The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	Total UsageLimit `json:"total"`
+
+	// WindowsConcurrent The concurrent Windows sandbox limit and current usage.
+	WindowsConcurrent UsageLimit `json:"windows_concurrent"`
 }
 
 // SandboxList The requested sandboxes, after the optional wait.
@@ -8386,6 +8512,9 @@ type SandboxListItem struct {
 
 	// Status Current lifecycle status.
 	Status string `json:"status"`
+
+	// StopDelayReason Why the sandbox is taking long to stop; absent when no reason is known. Not included in search results. `WINDOWS_UPDATE`: Windows is installing updates and turns off when it is done, which can take up to an hour. Deleting the sandbox ends it at once and removes its files.
+	StopDelayReason *SandboxStopDelayReason `json:"stop_delay_reason,omitempty"`
 
 	// StoppedAt When the sandbox most recently stopped.
 	StoppedAt *time.Time `json:"stopped_at,omitempty"`
@@ -8567,6 +8696,9 @@ type SandboxSecrets struct {
 
 // SandboxStatus defines model for SandboxStatus.
 type SandboxStatus string
+
+// SandboxStopDelayReason Why a sandbox is taking long to stop.
+type SandboxStopDelayReason string
 
 // SandboxTimeoutLimits The longest sandbox timeout the organization allows now, and how high its own cap may go.
 type SandboxTimeoutLimits struct {
@@ -11457,6 +11589,9 @@ type CreateGpuSandboxJSONRequestBody = CreateGpuSandboxRequest
 
 // CreateMacosSandboxJSONRequestBody defines body for CreateMacosSandbox for application/json ContentType.
 type CreateMacosSandboxJSONRequestBody = CreateMacosSandboxRequest
+
+// CreateWindowsSandboxJSONRequestBody defines body for CreateWindowsSandbox for application/json ContentType.
+type CreateWindowsSandboxJSONRequestBody = CreateWindowsSandboxRequest
 
 // MintSandboxAccessTokenJSONRequestBody defines body for MintSandboxAccessToken for application/json ContentType.
 type MintSandboxAccessTokenJSONRequestBody = MintSandboxAccessTokenJSONBody
