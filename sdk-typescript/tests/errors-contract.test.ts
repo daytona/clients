@@ -33,6 +33,13 @@ describe('v2 error surface', () => {
     expect(errorFromEnvelopeBody('{}', 'application/json', 403, 'x').constructor).toBe(v2.ForbiddenError)
   })
 
+  it.each([429, 400])('reads a proxy rate limit as a RateLimitError by its code (HTTP %i)', (status) => {
+    const body = '{"code":"RATE_LIMITED","source":"DAYTONA_PROXY","message":"slow down","retry_after_seconds":7}'
+    const error = errorFromEnvelopeBody(body, 'application/json', status, 'x')
+    expect(error.constructor).toBe(v2.RateLimitError)
+    expect(error).toMatchObject({ source: 'DAYTONA_PROXY', code: 'RATE_LIMITED', retryAfterSeconds: 7 })
+  })
+
   it.each([
     'DaytonaAuthenticationError',
     'DaytonaAuthorizationError',

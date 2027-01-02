@@ -31,6 +31,16 @@ def test_category_names_match_the_typescript_sdk() -> None:
     assert parse_error_payload(403, {}).__class__ is v2.ForbiddenError
 
 
+@pytest.mark.parametrize("status", [429, 400])
+def test_proxy_rate_limit_is_a_rate_limit_error_by_its_code(status: int) -> None:
+    error = parse_error_payload(
+        status,
+        {"code": "RATE_LIMITED", "source": "DAYTONA_PROXY", "message": "slow down", "retry_after_seconds": 7},
+    )
+    assert error.__class__ is v2.RateLimitError
+    assert (error.source, error.code, error.retry_after_seconds) == ("DAYTONA_PROXY", "RATE_LIMITED", 7)
+
+
 def test_errors_carry_only_code_not_a_second_spelling() -> None:
     error = v2.NotFoundError("missing", status_code=404, code="NOT_FOUND", source="DAYTONA_API")
     assert error.code == "NOT_FOUND"

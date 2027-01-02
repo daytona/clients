@@ -118,7 +118,7 @@ const CodeProjectBudgetExceeded = "PROJECT_BUDGET_EXCEEDED"
 // ErrProjectBudgetExceeded matches code PROJECT_BUDGET_EXCEEDED, independently of its source.
 var ErrProjectBudgetExceeded = codeSentinel{"PROJECT_BUDGET_EXCEEDED", 402}
 
-// CodeRateLimited is RATE_LIMITED (API).
+// CodeRateLimited is RATE_LIMITED (API, PROXY).
 const CodeRateLimited = "RATE_LIMITED"
 
 // ErrRateLimited matches code RATE_LIMITED, independently of its source.
@@ -203,7 +203,7 @@ func catalogStatus5(source, code string) int {
 			return 402
 		}
 	case "RATE_LIMITED":
-		if source == "DAYTONA_API" {
+		if source == "DAYTONA_API" || source == "DAYTONA_PROXY" {
 			return 429
 		}
 	}

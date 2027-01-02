@@ -209,6 +209,7 @@ func TestDaemonClassifiesProxyAndGuestEnvelopes(t *testing.T) {
 		{"proxy missing", "DAYTONA_PROXY", "NOT_FOUND", 404, true, sandboxtools.NotDelivered},
 		{"proxy gateway", "DAYTONA_PROXY", "BAD_GATEWAY", 502, true, sandboxtools.DeliveryUnknown},
 		{"proxy busy", "DAYTONA_PROXY", "SERVICE_UNAVAILABLE", 503, true, sandboxtools.DeliveryUnknown},
+		{"proxy rate limited", "DAYTONA_PROXY", "RATE_LIMITED", 429, true, sandboxtools.NotDelivered},
 		{"web acl", "DAYTONA_API", "RATE_LIMITED", 429, true, sandboxtools.NotDelivered},
 		{"guest unauthorized", "DAYTONA_DAEMON", "UNAUTHORIZED", 401, false, 0},
 		{"guest route", "DAYTONA_DAEMON", "NOT_FOUND", 404, false, 0},

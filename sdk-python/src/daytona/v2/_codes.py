@@ -342,7 +342,7 @@ API_ERROR_CODES = frozenset(
     }
 )
 
-PROXY_ERROR_CODES = frozenset({SANDBOX_NOT_RUNNING, SANDBOX_WAKING, SANDBOX_START_FAILED})
+PROXY_ERROR_CODES = frozenset({SANDBOX_NOT_RUNNING, SANDBOX_WAKING, SANDBOX_START_FAILED, RATE_LIMITED})
 
 ROUTER_ERROR_CODES = frozenset(
     {
@@ -579,7 +579,9 @@ DAEMON_CODE_EXTRAS: Dict[str, Tuple[str, ...]] = {
     CURSOR_EXPIRED: ("firstAvailableCursor",),
 }
 
-PROXY_CODE_EXTRAS: Dict[str, Tuple[str, ...]] = {}
+PROXY_CODE_EXTRAS: Dict[str, Tuple[str, ...]] = {
+    RATE_LIMITED: ("retry_after_seconds",),
+}
 
 ROUTER_CODE_EXTRAS: Dict[str, Tuple[str, ...]] = {
     REGION_MISMATCH: ("stated", "actual"),

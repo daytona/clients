@@ -1151,6 +1151,7 @@ PROXY_ERROR_CLASSES: Dict[str, Type[DaytonaError]] = {
     codes.SANDBOX_NOT_RUNNING: SandboxNotRunningError,
     codes.SANDBOX_WAKING: SandboxWakingError,
     codes.SANDBOX_START_FAILED: SandboxStartFailedError,
+    codes.RATE_LIMITED: RateLimitError,
 }
 
 ROUTER_ERROR_CLASSES: Dict[str, Type[DaytonaError]] = {
