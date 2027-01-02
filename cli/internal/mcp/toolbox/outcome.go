@@ -60,6 +60,8 @@ func classify(ctx context.Context, resp *http.Response, limit int64) (*http.Resp
 			delivery = sandboxtools.NotDelivered
 		case resp.StatusCode == 404 && envelope.Code == "NOT_FOUND":
 			delivery = sandboxtools.NotDelivered
+		case resp.StatusCode == 429 && envelope.Code == "RATE_LIMITED":
+			delivery = sandboxtools.NotDelivered
 		}
 	}
 	if parsed && envelope.Source == "DAYTONA_API" && envelope.Code == "RATE_LIMITED" && resp.StatusCode == 429 {
