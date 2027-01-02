@@ -33,7 +33,7 @@ func TestProxyOutcomeUsesGenericRetryWhenHeaderIsInvalid(t *testing.T) {
 func TestProxyRateLimitKeepsItsRetryHint(t *testing.T) {
 	// Given.
 	resp := &http.Response{StatusCode: http.StatusTooManyRequests,
-		Header: http.Header{"Content-Type": {"application/json"}, "Retry-After": {"7"}},
+		Header: http.Header{"Content-Type": {"application/json"}, "Retry-After": {"99"}},
 		Body: io.NopCloser(strings.NewReader(`{"source":"DAYTONA_PROXY","code":"RATE_LIMITED",` +
 			`"message":"organization rate limit exceeded (toolbox-requests); retry after the indicated delay","retry_after_seconds":7}`))}
 	// When.
