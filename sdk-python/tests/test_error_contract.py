@@ -31,9 +31,10 @@ def test_category_names_match_the_typescript_sdk() -> None:
     assert parse_error_payload(403, {}).__class__ is v2.ForbiddenError
 
 
-def test_proxy_rate_limit_is_a_rate_limit_error() -> None:
+@pytest.mark.parametrize("status", [429, 400])
+def test_proxy_rate_limit_is_a_rate_limit_error_by_its_code(status: int) -> None:
     error = parse_error_payload(
-        429,
+        status,
         {"code": "RATE_LIMITED", "source": "DAYTONA_PROXY", "message": "slow down", "retry_after_seconds": 7},
     )
     assert error.__class__ is v2.RateLimitError
